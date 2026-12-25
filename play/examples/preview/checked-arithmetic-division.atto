@@ -1,0 +1,35 @@
+// SYNTAX PREVIEW — NOT browser-lowered with the pinned public Rust/Wasm compiler.
+// Current target: atto-spec language/cross-backend-semantics-reconciliation-v1.md
+// (November 23 numeric reconciliation supersedes the earlier float int/int rule).
+// The browser compiler must be qualified before this example becomes executable.
+// The portable int profile is checked signed i64 (-2^63 .. 2^63-1).
+// Every +, -, * or unary - checks EACH intermediate result; never wrap.
+// int / int returns int, truncated toward zero. Use explicit floating operands
+// for IEEE division; zero division and signed quotient overflow are ordinary errors.
+fnc quotient(int numerator, int denominator): int {
+  return numerator / denominator;
+}
+
+fnc checked_numerator(int numerator, int denominator): int {
+  return (numerator + 1) / denominator;
+}
+
+pub fnc main(): int {
+  val positive: int = quotient(5, 2);
+  val negative: int = quotient(-5, 2);
+  val xor_bits: int = 12 ^^ 10;
+  val left_bit: int = 1 <<< 63;
+  val boolean_xor: bool = Xor(true, false);
+  if positive eq 2 && negative eq -2 && xor_bits eq 6 && boolean_xor then
+    ^ 42;
+  fi
+  return 1;
+}
+
+// Use explicit floating operands for a fractional result.
+// INVALID: val overflow: int = 9223372036854775807 + 1; // checked fault.
+// INVALID: val masked: int = 1 <<< 64; // shift count must be 0..63.
+// INVALID: val xor_bool = true ^^ false; // Boolean XOR is Xor(bool,bool).
+// INVALID: return 12 ^ 10; // ^ is return, NEVER infix XOR.
+// INVALID: 8 << 2; // << is typed channel/stream I/O, not shift.
+// Profiles lacking both typed division error paths must reject unproved inputs.

@@ -1,0 +1,121 @@
+name: Build, test and deploy the public AttoLang site
+on:
+  # Every push to main builds, tests and deploys. No approvals or manual gates.
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-pages-deploy
+  cancel-in-progress: false
+jobs:
+  build-and-test:
+    # Only main ever builds a production artifact (a dispatch may pick any ref).
+    if: github.ref == 'refs/heads/main' && github.repository == 'atto-lang/atto-lang.github.io'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Release-package, architecture and smoke tests
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          node --test .github/scripts/*.test.mjs
+          node --test play/architecture/tests/*.test.mjs
+          node play/architecture/scripts/verify.mjs
+          node play/architecture/scripts/smoke-node.mjs
+      - name: Run real Wasm and Chromium tests
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          npm --prefix play test
+          npm --prefix play run test:browser
+          npm --prefix play run test:e2e
+          npm --prefix play run test:project
+      - name: Validate the eleven-paper publication source
+        run: node scripts/check-whitepapers.mjs
+      - name: Build reviewed documentation with GitHub Pages Jekyll
+        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
+        with:
+          source: ./
+          destination: ./_whitepapers-build
+      - name: Validate rendered documentation before publication
+        env:
+          ATTO_RENDERED_SITE_ROOT: _whitepapers-build
+        run: node scripts/check-whitepapers-build.mjs
+      - name: Stage allowlisted production assets and rerun Chromium
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          ATTO_RENDERED_SITE_ROOT: _whitepapers-build
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          # The committed compiler receipt is the release pin.
+          export APPROVED_COMPILER_SHA256="$(jq -r .compiler_sha256 play/public/atto_compiler.receipt.json)"
+          node .github/scripts/package-playground.mjs
+          ATTO_STATIC_ROOT="$PWD/_site/play" npm --prefix play run test:e2e
+          ATTO_STATIC_ROOT="$PWD/_site/play" npm --prefix play run test:project
+          cmp play/public/atto_compiler.wasm _site/play/public/atto_compiler.wasm
+          test -s _site/whitepapers/index.html
+          test -s _site/whitepapers/11-async-programming-and-structured-concurrency.html
+          test -s _site/whitepapers/assets/11-structured-concurrency.svg
+          test -s _site/index.html
+          test -s _site/atto-the-pl/index.html
+          test -s _site/assets/site.css
+          test -s _site/assets/atto-logo-blue.png
+          test -s _site/assets/atto-social-preview.png
+          test -s _site/logos/index.html
+          test -s _site/logos/logos.css
+          test -s _site/logos/square/atto-orbitron-aqua-rose.png
+          test -s _site/logos/landscape/atto-bricolage-grotesque-lagoon-copper.png
+          test -s _site/logos/core/atto.png
+          test -s _site/logos/core/atto-blue.png
+          grep -q 'Atto wordmarks, sixteen ways' _site/logos/index.html
+          grep -q 'Open the playground' _site/index.html
+          test -s _site/release-manifest.json
+          node .github/scripts/verify-staged-release.mjs
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: _site
+  deploy:
+    needs: build-and-test
+    # Never deploy a non-main ref, even from a manual dispatch.
+    if: github.ref == 'refs/heads/main' && github.repository == 'atto-lang/atto-lang.github.io'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      # Smoke-check the live site serves exactly what was just built.
+      - name: Live HTTPS check of the deployed site
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          export ATTO_PUBLIC_COMPILER_SHA256="$(jq -r .compiler_sha256 play/public/atto_compiler.receipt.json)"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if node .github/scripts/audit-live-playground.mjs; then
+              echo "LIVE_HTTP_VERIFIED at $EXPECTED_SOURCE_SHA"
+              exit 0
+            fi
+            echo "live check attempt $attempt failed" >&2
+            if [ "$attempt" -lt 8 ]; then sleep 15; fi
+          done
+          exit 1

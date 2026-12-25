@@ -1,0 +1,97 @@
+// SYNTAX PREVIEW — NOT browser-lowered; proposed supervisor hook and ADT constructors.
+// Contract: atto-lang/atto-spec language/adt-actor-supervision-v1.md.
+// Application DATA is nominal and typed in both directions. A supervisor's
+// application service is separate from its privileged priority CONTROL lane.
+// ChildFailureNotice is runtime-owned, never application-constructible.
+
+define enum WorkerMsg {
+  Run { job_id: int, value: int, reply_to: ActorRef<SupervisorInbox> },
+  CheckStatus { reply_to: ActorRef<SupervisorInbox> }
+}
+
+define enum WorkerEvent {
+  Completed { job_id: int, result: int },
+  Ready
+}
+
+define actor SupervisorInbox
+  receives WorkerEvent
+  sends never
+as
+  receive(ActorMail<WorkerEvent> mail): void {
+    do match mail.value over
+      on Completed { job_id, result } -> {
+        stdio.println(job_id);
+        stdio.println(result);
+      }
+      on Ready -> { stdio.println("ready"); }
+    end
+  }
+end
+
+define actor Worker
+  receives WorkerMsg
+  sends WorkerEvent
+as
+  receive(ActorMail<WorkerMsg> mail): void {
+    do match mail.value over
+      on Run { job_id, value, reply_to } -> {
+        if value eq 0 then panic new Error("worker failed"); fi
+        do match reply_to.send(WorkerEvent.Completed { job_id: job_id, result: value }) over
+          on Ok(_) -> {}
+          on Err(_) -> { stdio.println("reply not admitted"); }
+        end
+      }
+      on CheckStatus { reply_to } -> {
+        do match reply_to.send(WorkerEvent.Ready) over
+          on Ok(_) -> {}
+          on Err(_) -> { stdio.println("reply not admitted"); }
+        end
+      }
+    end
+  }
+end
+
+define supervisor Root as
+  // Root owns the child lifecycle and a separate application inbox.
+  let inbox = spawn SupervisorInbox();
+  let child = spawn Worker();
+
+  susp run(): int {
+    // The ActorRef names the actor class, not the message payload type.
+    // The send result acknowledges admission, not successful processing.
+    do match child.send(WorkerMsg.Run { job_id: 7, value: 41, reply_to: inbox }) over
+      on Ok(_) -> {}
+      on Err(_) -> { return 1; }
+    end
+    // Change value to 0 to illustrate the panic path instead of Completed.
+    stop! child;
+    await child.get_done();
+    stop! inbox;
+    await inbox.get_done();
+    return 0;
+  }
+
+  on_child_failure(ChildFailureNotice notice): void {
+    stdio.println(notice.kind);
+    // Runtime authenticates child/parent IDs and current generation.
+    // Only the immediate parent decides restart, stop or escalation.
+  }
+end
+
+pub susp fnc main(): int {
+  using Root() as supervisor {
+    return await supervisor.run();
+  }
+}
+
+// INVALID: child.send("wrong payload type").
+// INVALID: child.send(WorkerEvent.Ready) (wrong nominal enum family).
+// INVALID: omitting CheckStatus or Ready from a closed-sum match.
+// INVALID: forging CONTROL notice in a user actor mailbox.
+// INVALID: actor intercepting its own panic or replaying old generation notice.
+// The reply_to ActorRef is a local capability, not raw serializable bytes.
+// Remote transport requires separate authenticated capability negotiation.
+// Wire target: versioned MessagePack DATA with stable family/variant IDs,
+// typed fields and size/depth limits; validate before mailbox admission.
+// Wire bytes alone never authenticate CONTROL. Codec/guest parity is unverified.

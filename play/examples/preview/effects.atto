@@ -1,0 +1,41 @@
+// SYNTAX PREVIEW — effects are not browser-lowered or certified cross-backend.
+// A "using" signature declares an upper bound on transitive effects; it does
+// not grant I/O, allocation, shared-state or foreign execution capabilities.
+// A pure function cannot perform externally observable I/O.
+// Ordinary throw, raise, panic and cancellation remain distinct transitions.
+// The exception annotations below are proposed and need parser/type tests.
+// Core nominal markers: Throwable, Raisable and Panicable.
+// Error implements all three; a subclass inherits them. Every operand must
+// BOTH extend Error and implement the matching operation's interface.
+// throw value -> Throwable; raise value -> Raisable; panic value -> Panicable.
+// Just implementing a marker on an unrelated class is insufficient.
+// throws(T), raises(T), panics(T) additionally constrain the declared error
+// family; they do not convert throw into raise or panic.
+// The pinned public browser compiler executes the bounded defer/recover
+// fixture with actual throw and raise. This is not general effects parity.
+// This preview does NOT assert general support for every 'new Error' or
+// effect clause, panic, or user classes implementing these marker interfaces.
+
+pure fnc add(int a, int b): int {
+  return a + b;
+}
+
+fnc checked_value(bool valid): int throws(Error) {
+  if !valid then
+    throw new Error("invalid value");
+  fi
+  return 42;
+}
+
+fnc escalate(): void raises(Error) {
+  raise new Error("escalated");
+}
+
+fnc fatal_error(): void panics(Error) {
+  panic new Error("unrecoverable");
+}
+
+pub suspends fnc main(): int using io, suspend {
+  writech stdio.out, "effectful output";
+  return add(20, 22); // 42
+}

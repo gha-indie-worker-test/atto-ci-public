@@ -1,0 +1,59 @@
+name: Qualify the next AttoLang browser compiler
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/browser-compiler-candidate.yml'
+      - 'play/tests/project-compiler-candidate.mjs'
+      - 'play/tests/browser-project-e2e.mjs'
+      - 'play/create/**'
+      - 'play/examples/patterns/**'
+      - 'play/pattern-catalog.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPILER_HEAD: 54ca81eef9228f9ce47d7fc78578986f26af93f6
+      COMPILER_TREE: b7cffcaa70a253b6ccf8375be3c2a0250ca30b13
+      ATTO_RUST_WASM_SHA256: 78a0abc0dfa71e1c0cb1f77c3aa82572b30fadf1253fc9c4ead4ad2c7df37a3a
+      ATTO_EXPECT_GROUPED_IMPORTS: '1'
+      ATTO_EXPECT_BROWSER_CONSTRUCTS: '1'
+      ATTO_EXPECT_ALL_IMPORT_KINDS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Build the exact public Rust tree and execute guest and browser tests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='WEBSITE_SOURCE %H %T'
+          compiler_source="$RUNNER_TEMP/atto-source"
+          git init -q "$compiler_source"
+          git -C "$compiler_source" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$COMPILER_HEAD"
+          git -C "$compiler_source" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$compiler_source" rev-parse HEAD)" = "$COMPILER_HEAD"
+          test "$(git -C "$compiler_source" rev-parse 'HEAD^{tree}')" = "$COMPILER_TREE"
+          git -C "$compiler_source" log -1 --format='COMPILER_SOURCE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          rustup run 1.85.1 rustc --version
+          (
+            cd "$compiler_source"
+            cargo +1.85.1 rustc --locked --offline --release --lib --target wasm32-unknown-unknown -- -C link-arg=--max-memory=67108864
+          )
+          export ATTO_RUST_WASM_COMPILER="$compiler_source/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
+          printf '%s  %s\n' "$ATTO_RUST_WASM_SHA256" "$ATTO_RUST_WASM_COMPILER" | sha256sum -c -
+          node play/tests/project-compiler-candidate.mjs
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          npm --prefix play run test:project
+          git diff --exit-code HEAD --
