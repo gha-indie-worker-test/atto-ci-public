@@ -1,0 +1,27 @@
+name: Mirror gate - atto-source.llvm hot deploy (source 6e745491b6d4325ddd7e3eabccc67b2909c8940e)
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          path: _common
+          persist-credentials: false
+      - name: Build compiler and run hot deploy gate
+        run: |
+          set -euo pipefail
+          echo "SOURCE_REPO=atto-lang/atto-source.llvm SOURCE_SHA=6e745491b6d4325ddd7e3eabccc67b2909c8940e"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev cmake ninja-build
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/_common" \
+            timeout 2400 scripts/test-atto-actor-hot-deploy-v1.sh
