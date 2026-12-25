@@ -1,0 +1,22 @@
+name: Mirror gate - atto-source.rs#2317 panic cleanup (source 76b6e162ebae50a9b170f546fb950722d4346696)
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and run panic/unwind gate
+        run: |
+          set -euo pipefail
+          echo "SOURCE_REPO=atto-lang/atto-source.rs SOURCE_SHA=76b6e162ebae50a9b170f546fb950722d4346696"
+          node --version; cargo --version
+          cargo build --bin attoc
+          cargo test --lib
+          for t in preview_defer_recover task_cleanup_interleavings deferred_final_scalar_matrix owned_unwind_v1 scoped_telemetry_guest; do cargo test --test $t; done
+          export ATTOC=$PWD/target/debug/attoc
+          for m in defer_recover_guest.mjs owned-unwind-v1.test.mjs closed-match-literal-defer-guest.mjs default-prelude-unwind-guest.mjs susp_may_guest.mjs; do echo "== $m"; node tests/$m; done
