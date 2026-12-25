@@ -1,0 +1,52 @@
+name: "shard-route gate llvm@1d189bb2 common@9e449bba"
+on:
+  push:
+    branches: ['mirror/llvm-2493-shard-route']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  common-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 9e449bba0be64c78bef8baa991a4eb3bb3ec4440
+          persist-credentials: false
+      - name: Host test, z3 ladder, stdlib profiles
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 9e449bba0be64c78bef8baa991a4eb3bb3ec4440
+          node --version
+          node --test tests/actor-shard-route.test.mjs tests/library-layers.test.mjs
+          node src/library-layers.mjs . >/dev/null
+          rustc --edition=2021 --test -D warnings tests/stdlib_profiles.rs -o "$RUNNER_TEMP/sp" && "$RUNNER_TEMP/sp"
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          result="$(z3 verification/formal/shard-route-ladder-v1.smt2)"; printf '%s\n' "$result"
+          test "$result" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"
+  llvm-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 9e449bba0be64c78bef8baa991a4eb3bb3ec4440
+          path: _common
+          persist-credentials: false
+      - name: Build oreslang-llvmc and run the shard route guest gate
+        run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=1d189bb2efe310ca7e86731c08fba71b573d25bc"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev cmake ninja-build jq
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/_common" \
+            timeout 900 scripts/test-atto-stdlib-shard-route-v1.sh
