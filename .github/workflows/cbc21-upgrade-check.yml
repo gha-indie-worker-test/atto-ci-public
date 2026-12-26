@@ -1,0 +1,30 @@
+name: cbc21 compile-time upgrade check
+on: { push: { branches: ['ci/cbc21-upgrade-check-*'] } }
+permissions: { contents: read }
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - name: Verify the snapshot tree against the source commit
+        run: |
+          set -euo pipefail
+          echo "source=atto-lang/atto-source.llvm@0ea835a4fe2442b2ef1b14708e8969fb798c6e43"
+          git fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm 0ea835a4fe2442b2ef1b14708e8969fb798c6e43
+          git diff --stat FETCH_HEAD HEAD -- . ':!.github/workflows' | tee diff.txt; test ! -s diff.txt; rm diff.txt
+      - name: Build compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang llvm-dev cmake ninja-build >/dev/null
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc --parallel "$(nproc)"
+      - name: Upgrade check and hot deploy gates
+        run: |
+          set -euo pipefail
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang CXX=clang++
+          timeout 1200 scripts/test-atto-actor-hot-deploy-v1.sh > hot.log 2>&1 & p=$!
+          a=0; timeout 600 scripts/test-atto-actor-upgrade-check-v1.sh || a=$?
+          b=0; wait $p || b=$?
+          cat hot.log; echo "upgrade_check_rc=$a hot_deploy_rc=$b"; test $a = 0 && test $b = 0
