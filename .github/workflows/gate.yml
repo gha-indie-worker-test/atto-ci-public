@@ -1,0 +1,25 @@
+name: "java shard guest 8b1f9d7d0ec3dddb3f7a73c821be5b7c339378fe"
+on: push
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: shard-route, runs: 1, tests: 'AttoStdlib*RouteGuestTest,AttoActorCohortGuestTest'}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {distribution: temurin, java-version: '25', cache: maven}
+      - name: Focused tests
+        run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=8b1f9d7d0ec3dddb3f7a73c821be5b7c339378fe"; java -version
+          mvn -B -ntp test -Dtest='${{ matrix.tests }}' 2>&1 | tee run.log | grep -aE 'Tests run|ERROR|BUILD'
+          for i in $(seq 2 ${{ matrix.runs }}); do mvn -B -ntp surefire:test -Dtest='${{ matrix.tests }}' | grep -aE 'Tests run|ERROR|BUILD'; done
