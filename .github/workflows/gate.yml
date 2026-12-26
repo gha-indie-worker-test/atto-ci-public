@@ -1,0 +1,23 @@
+name: Mirror gate rs-2317-panic-v2 (source 132119d07eca4aa4547a0555d0ad65fe16db53fd)
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: lib, run: "cargo test --lib"}
+          - {name: unwind, run: "cargo test --test preview_defer_recover --test task_cleanup_interleavings --test deferred_final_scalar_matrix --test owned_unwind_v1 --test scoped_telemetry_guest"}
+          - {name: guests, run: "cargo build --bin attoc && export ATTOC=$PWD/target/debug/attoc && for m in defer_recover_guest.mjs owned-unwind-v1.test.mjs closed-match-literal-defer-guest.mjs default-prelude-unwind-guest.mjs susp_may_guest.mjs; do node tests/$m; done"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          ${{ matrix.run }}
