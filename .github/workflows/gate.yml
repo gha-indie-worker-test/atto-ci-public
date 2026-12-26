@@ -1,0 +1,49 @@
+name: llvm-guest-panic e20eb95a5846
+on: push
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [panic, hotdeploy, e2e, e2e-sanitize, tenant, ctest, ctest-base]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.part == 'ctest-base'
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 158f0d6c6224d719ff65abb18aee81e4c1ae8c67
+          persist-credentials: false
+      - name: build and run ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=e20eb95a584636581d8c58eac1e4770a267ab7c0"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev lld cmake ninja-build python3 >/dev/null
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc --parallel 4 2>&1 | tail -3
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE=
+          case "${{ matrix.part }}" in
+            panic) scripts/test-atto-actor-guest-panic-v1.sh ;;
+            hotdeploy) scripts/test-atto-actor-hot-deploy-v1.sh | grep -v '^SOURCE_ACTOR' ;;
+            e2e) python3 -I tests/source_actor_e2e.py --compiler build/oreslang-llvmc --clang clang --root . ;;
+            e2e-sanitize) ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 python3 -I tests/source_actor_e2e.py --compiler build/oreslang-llvmc --clang clang --root . --sanitize ;;
+            tenant)
+              rustc -O --edition=2021 scripts/audit_no_gc_ir.rs -o build/audit
+              python3 -I tests/test_source_actor_owned_ir.py
+              rustc --edition=2021 --test -D warnings tests/source_actor_e2e.rs -o build/rt && build/rt
+              python3 -I tests/atto_actor_tenant_e2e.py --compiler build/oreslang-llvmc --clang clang --auditor build/audit --root .
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 python3 -I tests/atto_actor_tenant_e2e.py --compiler build/oreslang-llvmc --clang clang --auditor build/audit --root . --sanitize ;;
+            ctest*)
+              cmake --build build --parallel 4 -- -k 0 >build.log 2>&1 || true
+              grep "^FAILED" build.log | sed "s/^/BUILDFAIL /" || true
+              ctest --test-dir build -R actor --timeout 120 -j4 --output-on-failure >ct.log 2>&1 || true
+              grep -E "Test +#" ct.log | sed -E "s/.*Test +#[0-9]+: /CT /; s/ +[0-9.]+ sec.*//" | sort
+              grep "tests passed" ct.log ;;
+          esac
