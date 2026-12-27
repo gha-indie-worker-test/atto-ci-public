@@ -1,0 +1,23 @@
+name: cbc21 java upgrade check
+on: { push: { branches: ['ci/cbc21-java-upgrade-check-*'] } }
+permissions: { contents: read }
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - name: Verify the snapshot tree against the source commit
+        run: |
+          set -euo pipefail
+          echo "source=atto-lang/atto-source.java@0af0b93674e869fd9985d4d9879a6c7ff8ca833b"
+          git fetch -q --depth 1 https://github.com/atto-lang/atto-source.java 0af0b93674e869fd9985d4d9879a6c7ff8ca833b
+          git diff --stat FETCH_HEAD HEAD -- . ':!.github/workflows' > "$RUNNER_TEMP/d"; cat "$RUNNER_TEMP/d"; test ! -s "$RUNNER_TEMP/d"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: graalvm, java-version: '25' }
+      - name: Upgrade check and live upgrade tests
+        run: |
+          set -euo pipefail
+          mvn -B -ntp test -Dtest='AttoActorStateManifestV1Test,AttoActorUpgradeCheckCliTest,SourceActorHotUpgradeGuestTest,SourceActorHotUpgradeTest,AttoActorStateMigratorV1*,ActorHotUpgradeTest' | tail -60
+          grep -h '<testcase' target/surefire-reports/TEST-*AttoActor*.xml | grep -oE 'name="[^"]+" classname="[^"]+"'
