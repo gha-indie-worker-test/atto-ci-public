@@ -1,0 +1,43 @@
+name: net actor state slab heap @ fe1f23441569cb5ebdb8c3b2db60efa0200ba5f0
+on: push
+permissions: {contents: read}
+jobs:
+  suite:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, windows-2022]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: {dotnet-version: '10.0.x'}
+      - shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run -c Release --project verification/Ores.Net.Tests 2>&1 | tee suite.log
+          grep -F 'PASS AttoActorStateHeapTests' suite.log
+          grep -E 'SUITE_LEDGER ran=[0-9]+ failed=0' suite.log
+  arm32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: {dotnet-version: '10.0.x'}
+      - run: |
+          set -euo pipefail
+          dotnet publish verification/StateHeap32 -c Release -r linux-arm --self-contained -o out
+          docker run --rm --privileged tonistiigi/binfmt --install arm
+          docker run --rm --platform linux/arm/v7 -v "$PWD/out:/app:ro" debian:bookworm-slim /app/Ores.Net.Tests | tee arm.log
+          grep -F 'STATE_HEAP_PASS pointer=32 arch=Arm' arm.log
+  aot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: {dotnet-version: '10.0.x'}
+      - run: |
+          set -euo pipefail
+          dotnet publish verification/StateHeap32 -c Release -r linux-x64 -p:PublishAot=true -o out
+          ./out/Ores.Net.Tests | tee aot.log
+          grep -F 'STATE_HEAP_PASS pointer=64 arch=X64 aot=True' aot.log
