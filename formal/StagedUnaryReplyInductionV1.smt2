@@ -1,0 +1,128 @@
+; Logical per-request staged unary reply state, arbitrary mathematical IDs.
+; Phases: 0 pending, 1 staged, 2 success, 3 failure/MissingReply, 4 cancel.
+; Events: 0 stage, 1 normal turn end, 2 failed turn, 3 cancel/revoke.
+; Authorization is abstract, not proof of authentic transport/physical credits.
+(set-logic QF_LIA)
+(declare-const p Int)
+(declare-const op Int)
+(declare-const actor Int)
+(declare-const sender Int)
+(declare-const generation Int)
+(declare-const receivedGeneration Int)
+(declare-const request Int)
+(declare-const receivedRequest Int)
+(declare-const nominal Int)
+(declare-const receivedNominal Int)
+(declare-const otherPhase Int)
+(declare-const otherRequest Int)
+(assert (<= 0 p 4))
+(assert (<= 0 op 3))
+(assert (<= 0 otherPhase 4))
+(define-fun authorized () Bool
+  (and (= actor sender) (= generation receivedGeneration)
+       (= request receivedRequest) (= nominal receivedNominal)))
+(define-fun terminal ((x Int)) Bool (>= x 2))
+(define-fun advance ((x Int) (event Int) (auth Bool)) Int
+  (ite (or (not auth) (terminal x)) x
+    (ite (= event 0) (ite (= x 0) 1 x)
+      (ite (= event 1) (ite (= x 1) 2 3)
+        (ite (= event 2) 3 4)))))
+(define-fun next () Int (advance p op authorized))
+(define-fun otherNext () Int
+  (advance otherPhase op
+    (and (= actor sender) (= generation receivedGeneration)
+         (= otherRequest receivedRequest) (= nominal receivedNominal))))
+; P1 closed invariant
+(push)
+(assert (not (<= 0 next 4)))
+(check-sat)
+(pop)
+; P2 exact authority / identity mismatch is inert
+(push)
+(assert (not authorized))
+(assert (distinct next p))
+(check-sat)
+(pop)
+; P3 terminal absorption: induction over every subsequent event
+(push)
+(assert (terminal p))
+(assert (distinct next p))
+(check-sat)
+(pop)
+; P4 only staged normal completion may transition to success
+(push)
+(assert (not (terminal p)))
+(assert (= next 2))
+(assert (not (and authorized (= p 1) (= op 1))))
+(check-sat)
+(pop)
+; P5 stage alone cannot publish a terminal response
+(push)
+(assert (not (terminal p)))
+(assert (= op 0))
+(assert (terminal next))
+(check-sat)
+(pop)
+; P6 a failed staged turn cannot publish successful reply
+(push)
+(assert authorized) (assert (= p 1)) (assert (= op 2))
+(assert (distinct next 3))
+(check-sat)
+(pop)
+; P7 missing response at normal end fails, never fabricates a value
+(push)
+(assert authorized) (assert (= p 0)) (assert (= op 1))
+(assert (distinct next 3))
+(check-sat)
+(pop)
+; P8 cancellation of any live request is terminal cancellation
+(push)
+(assert authorized) (assert (not (terminal p))) (assert (= op 3))
+(assert (distinct next 4))
+(check-sat)
+(pop)
+; P9 independent request with same actor/generation/type is unchanged
+(push)
+(assert authorized) (assert (distinct request otherRequest))
+(assert (distinct otherNext otherPhase))
+(check-sat)
+(pop)
+; P10 duplicate staging is inert
+(push)
+(assert authorized) (assert (= p 1)) (assert (= op 0))
+(assert (distinct next p))
+(check-sat)
+(pop)
+; M1 missing identity check admits wrong generation
+(push)
+(assert (= actor sender)) (assert (= request receivedRequest))
+(assert (= nominal receivedNominal)) (assert (distinct generation receivedGeneration))
+(assert (= p 0)) (assert (= op 0))
+(assert (distinct (advance p op true) next))
+(check-sat)
+(pop)
+; M2 publish immediately at stage
+(push)
+(assert authorized) (assert (= p 0)) (assert (= op 0))
+(assert (terminal (ite (and authorized (= op 0)) 2 next)))
+(check-sat)
+(pop)
+; M3 successful reply on failure after stage
+(push)
+(assert authorized) (assert (= p 1)) (assert (= op 2))
+(assert (= (ite (and (= p 1) (= op 2)) 2 next) 2))
+(check-sat)
+(pop)
+; M4 omit independent request identity when selecting next state
+(push)
+(assert authorized) (assert (distinct request otherRequest))
+(assert (= otherPhase 0)) (assert (= op 0))
+(assert (distinct (advance otherPhase op authorized) otherPhase))
+(check-sat)
+(pop)
+; M5 terminal resurrection by forgetting terminal fence
+(push)
+(assert authorized) (assert (= p 4)) (assert (= op 0))
+(assert (distinct (advance 0 op authorized) p))
+(check-sat)
+(pop)

@@ -1,0 +1,65 @@
+; Java long/bool continuation frame: arithmetic specification only.
+; No claim of compiler, arena, scheduler or memory-model refinement.
+(set-option :timeout 10000)
+(set-logic QF_BV)
+(declare-const l (_ BitVec 32))
+(declare-const o (_ BitVec 32))
+(define-fun nonnegative () Bool (and (bvsge l #x00000000) (bvsge o #x00000000)))
+(define-fun slots () (_ BitVec 64) (bvadd ((_ sign_extend 32) l) ((_ sign_extend 32) o)))
+(define-fun size () (_ BitVec 64) (bvadd (_ bv28 64) (bvmul (_ bv9 64) slots)))
+(define-fun admitted () Bool (and nonnegative (bvsle slots (_ bv4096 64))))
+; 1. Every admitted input has a positive byte count within the declared maximum.
+(push)
+(assert admitted)
+(assert (or (bvslt size (_ bv28 64)) (bvsgt size (_ bv36892 64))))
+(check-sat)
+(pop)
+; 2. Narrowing admitted byte counts to signed int preserves their value.
+(push)
+(assert admitted)
+(assert (distinct size ((_ sign_extend 32) ((_ extract 31 0) size))))
+(check-sat)
+(pop)
+; 3. Equivalent subtraction-first guard uses only safe unsigned arithmetic.
+(push)
+(assert (xor admitted (and nonnegative (bvule l (_ bv4096 32)) (bvule o (bvsub (_ bv4096 32) l)))))
+(check-sat)
+(pop)
+; 4. Non-vacuity: full 4096-slot frame is admitted.
+(push)
+(assert admitted)
+(assert (= slots (_ bv4096 64)))
+(assert (= size (_ bv36892 64)))
+(check-sat)
+(pop)
+; 5. Mutation control: former narrow addition admits a layout the corrected guard rejects.
+(push)
+(assert nonnegative)
+(assert (bvsle (bvadd l o) (_ bv4096 32)))
+(assert (not admitted))
+(check-sat)
+(pop)
+
+; Cell interval lemmas use unbounded integer arithmetic. They apply after
+; the bitvector admission and narrowing checks above establish the bound.
+(reset)
+(set-option :timeout 10000)
+(set-logic QF_LIA)
+(declare-const n Int)
+(declare-const i Int)
+(declare-const j Int)
+(assert (and (<= 0 n) (<= n 4096)))
+(define-fun size () Int (+ 28 (* 9 n)))
+(define-fun offset () Int (+ 28 (* 9 i)))
+; 6. Each valid cell fits in its frame and its signed 32-bit offset.
+(push)
+(assert (and (<= 0 i) (< i n)))
+(assert (or (< offset 28) (> (+ offset 9) size) (> offset 2147483647)))
+(check-sat)
+(pop)
+; 7. Distinct ordered cells do not overlap.
+(push)
+(assert (and (<= 0 i) (< i j) (< j n)))
+(assert (> (+ offset 9) (+ 28 (* 9 j))))
+(check-sat)
+(pop)

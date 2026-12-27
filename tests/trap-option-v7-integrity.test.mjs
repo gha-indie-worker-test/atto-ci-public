@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {verify,checkout} from '../bin/verify-trap-option-v7.mjs';
+const root=new URL('../fixtures/option-result-trap/v7/',import.meta.url);
+const read=n=>readFileSync(new URL(n,root));
+const manifest=read('manifest.json');
+const names=readdirSync(root).filter(n=>n.endsWith('.atto'));
+test('pinned source, not guest execution',()=>assert.deepEqual(checkout(),{source_fixtures_verified:14,target_profiles:13,candidate_cells:182,guest_executions:0,evidence_kind:'SOURCE_INTEGRITY_ONLY'}));
+test('reject changed expected value',()=>assert.throws(()=>verify(Buffer.from(manifest.toString().replace('"result": 42','"result": 0')),read,names),/manifest drift/));
+test('reject duplicate JSON field',()=>assert.throws(()=>verify(Buffer.from(manifest.toString().replace('"status":','"status": "PASS", "status":')),read,names),/manifest drift/));
+test('reject mutated source',()=>assert.throws(()=>verify(manifest,n=>n==='preserve-option.atto'?Buffer.concat([read(n),Buffer.from(' ')]):read(n),names),/fixture drift/));
+test('reject omitted fixture',()=>assert.throws(()=>verify(manifest,read,names.slice(1)),/fixture set drift/));
+test('reject unregistered fixture',()=>assert.throws(()=>verify(manifest,read,[...names,'unregistered.atto']),/fixture set drift/));

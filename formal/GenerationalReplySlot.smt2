@@ -1,0 +1,60 @@
+; One bounded host reply slot. A successful claim changes pending to false.
+; The index is the already encoded, nonzero low word. Endpoints are abstract IDs.
+(set-logic QF_BV)
+(define-sort Word () (_ BitVec 32))
+(declare-const slot Word)
+(declare-const gen Word)
+(declare-const remembered Word)
+(declare-const caller Word)
+(declare-const callee Word)
+(declare-const sender Word)
+(declare-const from_callee Bool)
+(declare-const pending Bool)
+(define-fun handle ((g Word) (i Word)) (_ BitVec 64) (concat g i))
+(define-fun authorized () Bool (= sender (ite from_callee callee caller)))
+(define-fun claim ((live Bool) (receipt Word) (current Word)) Bool
+  (and live authorized (= receipt current)))
+(define-fun renewed () Word (bvadd gen #x00000001))
+(define-fun reusable () Bool (and (not pending) (distinct gen #xffffffff)))
+(assert (distinct slot #x00000000))
+(assert (distinct caller callee))
+; packing preserves both words
+(push)
+(assert (or (distinct ((_ extract 63 32) (handle gen slot)) gen) (distinct ((_ extract 31 0) (handle gen slot)) slot)))
+(check-sat)
+(pop)
+; reused slot handle differs
+(push)
+(assert reusable) (assert (= (handle gen slot) (handle renewed slot)))
+(check-sat)
+(pop)
+; any prior issued receipt denied after reuse
+(push)
+(assert reusable) (assert (bvule remembered gen)) (assert (claim true remembered renewed))
+(check-sat)
+(pop)
+; wrong role denied
+(push)
+(assert (distinct sender (ite from_callee callee caller))) (assert (claim true gen gen))
+(check-sat)
+(pop)
+; settled slot cannot be claimed twice
+(push)
+(assert (claim pending gen gen)) (assert (claim (and pending (not (claim pending gen gen))) gen gen))
+(check-sat)
+(pop)
+; last generation reachable
+(push)
+(assert reusable) (assert (= renewed #xffffffff)) (assert (claim true renewed renewed))
+(check-sat)
+(pop)
+; max generation cannot reissue
+(push)
+(assert (= gen #xffffffff)) (assert reusable)
+(check-sat)
+(pop)
+; unchecked increment wraps
+(push)
+(assert (= gen #xffffffff)) (assert (= renewed #x00000000))
+(check-sat)
+(pop)

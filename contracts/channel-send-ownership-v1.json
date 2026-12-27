@@ -1,0 +1,462 @@
+{
+  "version": 1,
+  "status": "TARGET_NOT_EXECUTED",
+  "note": "Illustrative source fragments use a typed compatible endpoint and contextual fixtures; not standalone compilable programs. Conditional cases require both positive and negative witnesses. Abstract model separate from actual guest execution.",
+  "targets": [
+    "java-jvm",
+    "java-native-image",
+    "llvm-native",
+    "net-nativeaot",
+    "forge",
+    "rs",
+    "wasm",
+    "js",
+    "cranelift",
+    "atto",
+    "hdl",
+    "realtime"
+  ],
+  "cases": [
+    {
+      "id": "S01",
+      "source_or_scenario": "const string x = \"foo\"; x >> ch; use(x);",
+      "expected": "accept",
+      "obligation": "static immutable storage; no source consumption",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S02",
+      "source_or_scenario": "ch << x; use(x);",
+      "expected": "accept",
+      "obligation": "same checked send IR as S01",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S03",
+      "source_or_scenario": "x >> ch;",
+      "expected": "reject",
+      "obligation": "unique non-Copy mutable payload without explicit action",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S04",
+      "source_or_scenario": "take! x >> ch; use(x);",
+      "expected": "reject",
+      "obligation": "use after move",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S05",
+      "source_or_scenario": "ch << take! x;",
+      "expected": "accept",
+      "obligation": "unique transfer, no conflicting loan",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S06",
+      "source_or_scenario": "borrow! x >> ch;",
+      "expected": "reject",
+      "obligation": "ordinary channel cannot retain scoped loan",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S07",
+      "source_or_scenario": "ch << borrow! mut x;",
+      "expected": "reject",
+      "obligation": "ordinary channel cannot retain mutable loan",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S08",
+      "source_or_scenario": "take! x >> ch;",
+      "expected": "reject",
+      "obligation": "active conflicting loan",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S09",
+      "source_or_scenario": "val s = share! x; s >> ch; s >> other;",
+      "expected": "accept",
+      "obligation": "frozen shared handle retained twice",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S10",
+      "source_or_scenario": "val s = share! x; mutate(x);",
+      "expected": "reject",
+      "obligation": "old writable authority invalidated",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S11",
+      "source_or_scenario": "copy! x >> ch;",
+      "expected": "conditional",
+      "obligation": "independent outer slots, safe retained immutable identities",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S12",
+      "source_or_scenario": "copy!! x >> ch;",
+      "expected": "conditional",
+      "obligation": "deep copy with budget, topology and payload proof",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S13",
+      "source_or_scenario": "try writech ch, take! x",
+      "expected": "accept",
+      "obligation": "Full/Closed return original identity; old place stays moved",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S14",
+      "source_or_scenario": "cancel before admission",
+      "expected": "runtime",
+      "obligation": "no publish; recover owned payload or lifecycle dispose exactly once",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S15",
+      "source_or_scenario": "commit before cancel",
+      "expected": "runtime",
+      "obligation": "no rollback, double delivery or disposal",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S16",
+      "source_or_scenario": "losing select send arm with take! x",
+      "expected": "runtime",
+      "obligation": "reservation released; no move committed",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S17",
+      "source_or_scenario": "stale completion after actor restart",
+      "expected": "runtime",
+      "obligation": "no publication or stale local write",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S18",
+      "source_or_scenario": "send stack-backed string descriptor",
+      "expected": "conditional",
+      "obligation": "valid lifetime or permitted owned storage required",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S19",
+      "source_or_scenario": "send cross-domain shared handle",
+      "expected": "conditional",
+      "obligation": "independent domain proof required",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S20",
+      "source_or_scenario": "integer shift and nested generic closers",
+      "expected": "accept",
+      "obligation": "no I/O reinterpretation",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S21",
+      "source_or_scenario": "side-effecting payload and endpoint operands in both directions",
+      "expected": "runtime",
+      "obligation": "once each in written order; ownership preparation completes before any write attempt or registration",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S22",
+      "source_or_scenario": "read into val string via prefix and binder forms",
+      "expected": "conditional",
+      "obligation": "actual checked result type must match; exact-once init",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S23",
+      "source_or_scenario": "read into runtime const",
+      "expected": "reject",
+      "obligation": "E_CONST_EFFECT under current spec",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S24",
+      "source_or_scenario": "send immediate scalar/static string",
+      "expected": "runtime",
+      "obligation": "no mandatory boxing, Future or guest heap allocation",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S25",
+      "source_or_scenario": "pending send and receive with actor frame teardown",
+      "expected": "runtime",
+      "obligation": "logical owner storage reclaimed; no physical carrier pointers",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S26",
+      "source_or_scenario": "ordinary send of forbidden capability",
+      "expected": "reject",
+      "obligation": "copy/share/take do not launder endpoint payload restrictions",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S27",
+      "source_or_scenario": "copy! x >> foo; foo << copy! x;",
+      "expected": "conditional",
+      "obligation": "AST groups unary copy as payload, not copy of send result; formatter round-trip retains grouping",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S28",
+      "source_or_scenario": "copy!! x >> foo; take! x >> foo; share! x >> foo;",
+      "expected": "conditional",
+      "obligation": "deep copy, take and freeze/retain bind before channel write; maximal munch and whitespace preserved",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S29",
+      "source_or_scenario": "copy! x.field >> foo; copy! make_value() >> foo;",
+      "expected": "conditional",
+      "obligation": "postfix member/call binds inside unary ownership operand; evaluate once",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S30",
+      "source_or_scenario": "copy! payload() >> endpoint()",
+      "expected": "runtime",
+      "obligation": "trace payload, copy-complete, endpoint, write-attempt, commit; exact order and count",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S31",
+      "source_or_scenario": "endpoint() << copy! payload()",
+      "expected": "runtime",
+      "obligation": "trace endpoint, payload, copy-complete, write-attempt, commit; exact order and count",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S32",
+      "source_or_scenario": "forward copy fails before endpoint evaluation",
+      "expected": "runtime",
+      "obligation": "trace payload, copy-failure only; no endpoint evaluation, send attempt, waiter, or publication",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S33",
+      "source_or_scenario": "reverse endpoint expression fails before copy",
+      "expected": "runtime",
+      "obligation": "trace endpoint-failure only; no payload evaluation, copy or send attempt",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S34",
+      "source_or_scenario": "forward endpoint expression fails after take/copy/share preparation",
+      "expected": "runtime",
+      "obligation": "retire/recover temporary once; no write attempt; completed move/freeze not silently undone",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S35",
+      "source_or_scenario": "prepared send finds channel full/closed or immediate rejection",
+      "expected": "runtime",
+      "obligation": "copy/take/share preparation precedes attempt; no message on precommit failure; original/snapshot ownership follows contract",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S36",
+      "source_or_scenario": "copy! send suspends and retries admission",
+      "expected": "runtime",
+      "obligation": "payload and copy execute once before registration; identical prepared owner across retry/wake; at most one publication",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S37",
+      "source_or_scenario": "copy! send with cancellation racing commit",
+      "expected": "runtime",
+      "obligation": "prepared ownership settled exactly once; no copy after publication or retry clone",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S38",
+      "source_or_scenario": "select guard with explicit take or share and losing arm",
+      "expected": "runtime",
+      "obligation": "no irreversible speculative take/freeze; release reservation and any permitted snapshot; selected payload prepared before publication",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S39",
+      "source_or_scenario": "borrow! mut x >> foo and foo << borrow! x",
+      "expected": "reject",
+      "obligation": "correct unary grouping, ordinary queued borrow rejected before codegen",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S40",
+      "source_or_scenario": "copy! (x >> foo) versus (copy! x) >> foo",
+      "expected": "conditional",
+      "obligation": "explicit parentheses preserve different AST; outcome-copy checked independently, never silently normalized into payload-copy",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S41",
+      "source_or_scenario": "copy! send optimized versus unoptimized AOT builds",
+      "expected": "runtime",
+      "obligation": "match prepared-value identity semantics, ownership, effect/failure trace and cleanup; no copying original after publication",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S42",
+      "source_or_scenario": "both direction spellings adjacent to receive binders, nested generic closers, numeric shifts",
+      "expected": "conditional",
+      "obligation": "parser/formatter retains existing grammar and does not reclassify operators by token text alone",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S43",
+      "source_or_scenario": "two compatible channels retain one frozen region; original sender drops ordinary shared handle",
+      "expected": "runtime",
+      "obligation": "both admitted handles remain usable; no payload cloning; lifetime follows strong ownership rather than sender variable",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S44",
+      "source_or_scenario": "shared send rejected or cancelled before admission",
+      "expected": "runtime",
+      "obligation": "release exactly the pending strong retain; source and other admitted handles stay valid",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S45",
+      "source_or_scenario": "shared send admission followed by receiver transfer and release",
+      "expected": "runtime",
+      "obligation": "queue-to-receiver handoff transfers existing retain without extra retain or premature release",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S46",
+      "source_or_scenario": "last strong owner releases shared payload",
+      "expected": "runtime",
+      "obligation": "payload storage reclaimed once; weak handles cannot keep payload alive or revive it",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S47",
+      "source_or_scenario": "explicit revocable-region retirement while queued or retained",
+      "expected": "conditional",
+      "obligation": "logical admission/read revoked; retained storage remains live until all strong handles and active read leases retire; distinguish independent share from revocable profile",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S48",
+      "source_or_scenario": "static immutable string and shared handle optimized native send",
+      "expected": "runtime",
+      "obligation": "prove no graph copy and no mandatory managed heap or tracing collection; contextual allocation and deterministic release independently instrumented",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S49",
+      "source_or_scenario": "reuse shared storage slot after last strong handle and reader lease",
+      "expected": "runtime",
+      "obligation": "monotonic incarnation identity; no stale generation read, revoke, release, or weak upgrade",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S50",
+      "source_or_scenario": "duplicate release of one shared handle while another remains live",
+      "expected": "runtime",
+      "obligation": "unique affine handle identity prevents decrement of another owner's retain",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S51",
+      "source_or_scenario": "reader lease ends after all strong handles are released",
+      "expected": "runtime",
+      "obligation": "no revival and no slot reuse until last active lease releases; real payload reclamation once",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S52",
+      "source_or_scenario": "generation and per-generation handle identity exhaustion",
+      "expected": "runtime",
+      "obligation": "no wrap or ABA; bounded resource failure or proven safe retirement",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S53",
+      "source_or_scenario": "native release/read/recycle contention at O0/O2",
+      "expected": "runtime",
+      "obligation": "generation and handle validation linearized with mutation; actual contextual allocator and payload lifetime must be verified",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S54",
+      "source_or_scenario": "standalone typed send lowering witness on both written directions",
+      "expected": "runtime",
+      "obligation": "source/prepare/ticket/recovery identities distinct and actual operand evaluation order witnessed; no register before successful evaluation and prepare",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S55",
+      "source_or_scenario": "pending retry, cancellation, full/closed, failed endpoint evaluation and cleanup CFG",
+      "expected": "runtime",
+      "obligation": "all feasible runtime edges covered; retry preserves prepared payload; rejection recover/dispose once, no admission abort before registration",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S56",
+      "source_or_scenario": "take! send followed by later use and ordinary call before take! send",
+      "expected": "conditional",
+      "obligation": "compiler ownership traversal matches lexical effect order; no native emission for use after take; legal earlier observations preserved",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S57",
+      "source_or_scenario": "static select write candidate with outer move hidden by branch-state restoration",
+      "expected": "conditional",
+      "obligation": "selected-only proof or fail-closed diagnostic; branch restoration does not undo runtime ownership effects",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S58",
+      "source_or_scenario": "compiler send inventory and ordered action records: missing, duplicated, out-of-range, null payload, ambiguous offsets",
+      "expected": "reject",
+      "obligation": "checker and emitter agree on complete lexical action inventory; malformed records fail before native emission; source correspondence and guest execution independently verified",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S59",
+      "source_or_scenario": "immediate and waiting send outcome coverage in actual lowered CFG",
+      "expected": "runtime",
+      "obligation": "every feasible full/closed/cancellation/commit/retry outcome has exactly one corresponding edge under the chosen endpoint contract; omitted feasible edges and duplicate settlement fail",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S60",
+      "source_or_scenario": "recovery or disposal of rejected prepared owner under checked endpoint policy",
+      "expected": "runtime",
+      "obligation": "the emitted settlement matches the typed endpoint result and rejection cause; no source resurrection or unregistered ticket settlement",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S61",
+      "source_or_scenario": "two pending sends with mismatched prepared owner and admission ticket",
+      "expected": "reject",
+      "obligation": "verify owner/ticket association before commit or abort; mismatched settlement cannot alter either owner, pending association or recipient state; no unregistered cleanup ticket",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S62",
+      "source_or_scenario": "backend claims paired send verification while inventory contains legacy direct-send or ticket-only settlement",
+      "expected": "reject",
+      "obligation": "strict checked adapter rejects legacy events throughout bounded typed inventory, not only reached guest paths; independent evidence binds complete event inventory to source, MIR and runtime",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "S63",
+      "source_or_scenario": "full-width active and issued ownership/reader identity lanes at capacity and final release",
+      "expected": "runtime",
+      "obligation": "prove active identity subset of issued, no within-generation identity reuse, peer lane unaffected by mint/release, exclusive finalization only after both active lanes empty; actual backend metadata and weak-memory behavior independently validated",
+      "status": "NOT_EXECUTED"
+    }
+  ]
+}

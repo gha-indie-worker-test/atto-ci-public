@@ -1,0 +1,2 @@
+# Complete generation identity selection
+Locally executed Z3 4.13.3.0: six UNSAT, two SAT (weakened gate and reachability). Exact blob ec7259e0def0b0001d4b7263b509e3b039a12b2b. Independent Rust module execution on carrier 47218068225 checks 768 boundary transitions and 128 contention rounds per build. The SMT model abstracts the atomic transition, not a mechanized Rust refinement or proof of disk durability. Structural digest validation does not authenticate artifacts or authorize execution.

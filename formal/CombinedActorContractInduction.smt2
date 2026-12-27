@@ -1,0 +1,47 @@
+; Abstract combined signature/field witness for one nominal actor and pinned
+; snapshot. Each requirement is classified exactly once, and the supplied
+; good bit entails exact provenance, kind, type, ownership and unique slot.
+; This proves atomic metadata publication, not source authentication, body
+; checking, concurrent runtime authority, or compiler implementation refinement.
+(set-logic QF_LIA)
+(declare-const n Int)
+(declare-const m Int)
+(declare-const f Int)
+(declare-const bad Int)
+(declare-const mp Int)
+(declare-const fp Int)
+(declare-const live Bool)
+(declare-const method Bool)
+(declare-const good Bool)
+(declare-const complete Bool)
+(declare-const pins Bool)
+(declare-const nominal Bool)
+(declare-const sameSnapshot Bool)
+(define-fun inv ((n Int) (m Int) (f Int) (b Int) (mp Int) (fp Int) (ok Bool)) Bool
+  (and (<= 0 m) (<= 0 f) (= n (+ m f)) (<= 0 b) (<= b n)
+       (<= 0 mp) (<= mp m) (<= 0 fp) (<= fp f)
+       (<= (+ mp fp) (- n b)) (= ok (= b 0))
+       (=> ok (and (= mp m) (= fp f)))))
+(define-fun m2 () Int (+ m (ite method 1 0)))
+(define-fun f2 () Int (+ f (ite method 0 1)))
+(define-fun b2 () Int (+ bad (ite good 0 1)))
+(define-fun mp2 () Int (+ mp (ite (and live good method) 1 0)))
+(define-fun fp2 () Int (+ fp (ite (and live good (not method)) 1 0)))
+(define-fun live2 () Bool (and live good))
+(define-fun publish () Bool (and pins nominal sameSnapshot complete live (> n 0)))
+(push) (assert (not (inv 0 0 0 0 0 0 true))) (check-sat) (pop)
+(push) (assert (inv n m f bad mp fp live))
+       (assert (not (inv (+ n 1) m2 f2 b2 mp2 fp2 live2))) (check-sat) (pop)
+(push) (assert (inv n m f bad mp fp live)) (assert publish)
+       (assert (or (> bad 0) (not (= mp m)) (not (= fp f)))) (check-sat) (pop)
+(push) (assert publish) (assert (not sameSnapshot)) (check-sat) (pop)
+(push) (assert publish) (assert (or (not pins) (not nominal) (not complete))) (check-sat) (pop)
+(push) (assert (not live)) (assert (or live2 (not (= mp2 mp)) (not (= fp2 fp)))) (check-sat) (pop)
+; Positive mixed witness with arbitrary large finite inventory.
+(push) (assert (inv n m f bad mp fp live)) (assert publish) (assert (> m 1000000)) (assert (> f 1000000)) (check-sat) (pop)
+; Mutants: reset rejection, publish only methods, mix snapshots, publish early.
+(push) (assert (inv n m f bad mp fp live)) (assert (not live)) (assert good)
+       (assert (not (inv (+ n 1) m2 f2 b2 mp2 fp2 good))) (check-sat) (pop)
+(push) (assert (inv n m f bad mp fp live)) (assert (= mp m)) (assert (> f fp)) (assert (> m 0)) (check-sat) (pop)
+(push) (assert (inv n m f bad mp fp live)) (assert live) (assert (> n 0)) (assert pins) (assert nominal) (assert complete) (assert (not sameSnapshot)) (check-sat) (pop)
+(push) (assert (inv n m f bad mp fp live)) (assert live) (assert (> n 0)) (assert pins) (assert nominal) (assert sameSnapshot) (assert (not complete)) (check-sat) (pop)

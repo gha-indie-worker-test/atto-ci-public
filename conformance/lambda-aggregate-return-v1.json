@@ -1,0 +1,250 @@
+{
+  "schema": "atto.lambda-aggregate-return-v1",
+  "authority": "https://github.com/atto-lang/atto-spec/blob/9ee58e1597bb2058c9e715f99c1ef3254a5d38af/language/lambda-aggregate-body-v1.md",
+  "authority_blob": "35ef528f8d65a1b7abcba8800f91bd1b4722a5d3",
+  "status": "TARGET_NOT_EXECUTED",
+  "profiles": [
+    {
+      "backend": "java",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "llvm",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "rs",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "wasm",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "net",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "forge",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "cranelift",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "js",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "atto",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "hdl",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "backend": "realtime",
+      "status": "NOT_EXECUTED"
+    }
+  ],
+  "requirements": [
+    "Each vector is an independent complete source candidate; execute real compiler, validate actual result and type identity.",
+    "Positive zero-width cases require typed IR/signature evidence in addition to exit status; unused values cannot prove preservation of logical arity.",
+    "For negatives require positioned diagnostic matching intended rejection and no executable artifact; unsupported target is not semantic PASS.",
+    "Strict AOT and zero-GC qualification requires target-specific execution with no implicit managed allocation or runtime code generation; Map may allocate from current context.",
+    "Formatter must preserve grouped Map boundary and semantic AST; never rewrite grouped empty braces into block.",
+    "HDL and realtime require capability-specific admission and cannot claim parity from unsupported rejection."
+  ],
+  "vectors": [
+    {
+      "id": "explicit-empty-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> ({=>});\n    val m = f(7);\n    return m.get(\"absent\").unwrap_or(42);\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "typed empty Map; missing-key observable"
+    },
+    {
+      "id": "fat-entry-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> ({\"answer\" => x * 2});\n    val m = f(21);\n    return m.get(\"answer\").unwrap_or(0);\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "grouped Map fat Entry"
+    },
+    {
+      "id": "slim-entry-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> ({\"answer\" -> x * 2});\n    val m = f(21);\n    return m.get(\"answer\").unwrap_or(0);\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "grouped Map slim Entry"
+    },
+    {
+      "id": "block-map-return",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> { return {=>}; };\n    val m = f(7);\n    return m.get(\"absent\").unwrap_or(42);\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "block return enters normal expression context"
+    },
+    {
+      "id": "contextual-empty-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> ({});\n    val m = f(7);\n    return m.get(\"absent\").unwrap_or(42);\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "grouped contextual empty braces"
+    },
+    {
+      "id": "dot-record",
+      "source": "pub fnc main(): int {\n    const f = |int x| -> .{answer: x * 2};\n    val r = f(21);\n    return r.answer;\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "closed Record projection"
+    },
+    {
+      "id": "grouped-record",
+      "source": "pub fnc main(): int {\n    const f = |int x| -> ({answer: x * 2});\n    val r = f(21);\n    return r.answer;\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "grouped ordinary brace Record"
+    },
+    {
+      "id": "brace-colon-empty-record",
+      "source": "pub fnc main(): int {\n    const Fnc<Record, (int)> f = |int x| -> {:};\n    val r = f(7);\n    return 42;\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "explicit Record; result kind checked"
+    },
+    {
+      "id": "dot-empty-tuple",
+      "source": "pub fnc main(): int {\n    const Fnc<Tuple[], (int)> f = |int x| -> .();\n    val t = f(7);\n    return 42;\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "zero-slot Tuple"
+    },
+    {
+      "id": "bar-empty-tuple",
+      "source": "pub fnc main(): int {\n    const Fnc<Tuple[], (int)> f = |int x| -> (||);\n    val t = f(7);\n    return 42;\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "bar alias zero-slot Tuple"
+    },
+    {
+      "id": "one-unit-tuple",
+      "source": "pub fnc main(): int {\n    const Fnc<Tuple[Unit], (int)> f = |int x| -> .(.);\n    val t = f(7);\n    return 42;\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "one logical Unit slot despite zero payload"
+    },
+    {
+      "id": "explicit-unit",
+      "source": "pub fnc main(): int {\n    const Fnc<Unit, (int)> f = |int x| -> (.);\n    val u = f(7);\n    return 42;\n}\n",
+      "expect": {
+        "outcome": "guest",
+        "exit": 42
+      },
+      "obligation": "explicit Unit"
+    },
+    {
+      "id": "ungrouped-empty-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> {=>};\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "ordinary lambda brace opens block; malformed block",
+        "artifact": false
+      },
+      "obligation": "must reject before artifact"
+    },
+    {
+      "id": "ungrouped-nonempty-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> {\"answer\" => x};\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "ordinary lambda brace opens block; not implicit aggregate",
+        "artifact": false
+      },
+      "obligation": "no speculative fallback"
+    },
+    {
+      "id": "malformed-map-marker",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> ({=>, \"answer\" => x});\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "empty-map marker followed by entry",
+        "artifact": false
+      },
+      "obligation": "marker cannot introduce nonempty map"
+    },
+    {
+      "id": "explicit-map-not-record",
+      "source": "pub fnc main(): int {\n    const Fnc<Record, (int)> f = |int x| -> ({=>});\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "explicit Map cannot satisfy Record",
+        "artifact": false
+      },
+      "obligation": "type mismatch after syntax admission"
+    },
+    {
+      "id": "explicit-record-not-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> .{};\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "explicit Record cannot satisfy Map",
+        "artifact": false
+      },
+      "obligation": "type mismatch after syntax admission"
+    },
+    {
+      "id": "explicit-unit-not-tuple",
+      "source": "pub fnc main(): int {\n    const Fnc<Tuple[], (int)> f = |int x| -> (.);\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "explicit Unit cannot satisfy Tuple",
+        "artifact": false
+      },
+      "obligation": "zero physical width does not erase type"
+    },
+    {
+      "id": "singleton-unit-not-empty-tuple",
+      "source": "pub fnc main(): int {\n    const Fnc<Tuple[], (int)> f = |int x| -> .(.);\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "Tuple arity mismatch",
+        "artifact": false
+      },
+      "obligation": "one logical slot differs from zero"
+    },
+    {
+      "id": "block-not-map",
+      "source": "pub fnc main(): int {\n    const Fnc<Map<string,int>, (int)> f = |int x| -> {};\n    return 0;\n}\n",
+      "expect": {
+        "outcome": "reject",
+        "diagnostic": "nonvoid Map return missing",
+        "artifact": false
+      },
+      "obligation": "empty block never contextual Map"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# Explicit fnc callable bodies v1
+
+21 immutable source targets: 12 positive (including four synthetic borrowed Html tests) and 9 negative. Html fixtures use pre-escaped text to test borrowed child survival and wrapping, not a general sanitizer. Every backend cell is NOT_EXECUTED; a missing profile or wrong diagnostic cannot qualify. Compiler-level scalar and static/owned coverage are separate. HDL can report unsupported with reason, not PASS. Actual receipts must bind compiler head/tree, exact fixture blob, emitted artifact, target, diagnostics and guest result; full signed i64 oracle preferred. Spec authority: atto-spec#826, pending integration.
+
+The abstract SMT model was executed locally using libz3; eight UNSAT obligations and three SAT negative controls. It models typed head admission and one checked scalar call with an abstract loan, not a production compiler refinement, scheduler or full closure ownership proof.
+
+A second abstract lifecycle model proves an inductive invariant over any finite sequence of synchronous call events: no eager body invocation, admitted borrow acquisition, once-only evaluation and cleanup, no publication on failure and no duplicate release. Six UNSAT queries and three SAT negative controls executed locally via libz3 on blob `8f37da9d3784c659a761d881d85837eb6db218ce`. This does not prove compiler refinement, actual alias/identity semantics, scheduling, liveness or HTML safety.

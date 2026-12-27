@@ -1,0 +1,3 @@
+# Canonical builtin import v2 candidate
+
+This adds a new fixture version, not a rewrite of the November identity.passthrough v1 evidence. The current public source is a file-root identity function and the current v2 typed selector is `import fnc identity from core.identity;`. All 14 shared catalog backends remain NOT_EXECUTED. Mini-only exclusions do not imply full-profile rejection. The unused import case preserves source resolution even if verified AOT reachability eliminates the function body. Full guest execution, artifact identity, no-artifact rejection, and independent link evidence are required. The canonical source pin now points to merged common-source main. Every fixture is individually Git-blob pinned; real guest evidence remains required.

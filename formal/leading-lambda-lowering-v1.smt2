@@ -1,0 +1,102 @@
+; Abstract contract, not an extracted compiler proof.
+; Full signed-i64 operands; frame indices abstracted as mathematical integers.
+(set-logic ALL)
+(set-option :produce-models true)
+(set-option :timeout 20000)
+(declare-datatypes () ((Result (success (value (_ BitVec 64))) (failure (reason (_ BitVec 2))))))
+(define-fun failed ((r Result)) Bool ((_ is failure) r))
+(define-fun then-result ((a Result) (b Result)) Result (ite (failed a) a b))
+(define-fun sext65 ((x (_ BitVec 64))) (_ BitVec 65) ((_ sign_extend 1) x))
+(define-fun narrow65 ((x (_ BitVec 65))) (_ BitVec 64) ((_ extract 63 0) x))
+(define-fun fits65 ((x (_ BitVec 65))) Bool (= x (sext65 (narrow65 x))))
+(define-fun overflow () Result (failure #b01))
+(define-fun add ((x (_ BitVec 64)) (y (_ BitVec 64))) Result
+  (let ((w (bvadd (sext65 x) (sext65 y)))) (ite (fits65 w) (success (narrow65 w)) overflow)))
+(define-fun sub ((x (_ BitVec 64)) (y (_ BitVec 64))) Result
+  (let ((w (bvsub (sext65 x) (sext65 y)))) (ite (fits65 w) (success (narrow65 w)) overflow)))
+(define-fun neg ((x (_ BitVec 64))) Result (sub #x0000000000000000 x))
+(define-fun mul ((x (_ BitVec 64)) (y (_ BitVec 64))) Result
+  (let ((w (bvmul ((_ sign_extend 64) x) ((_ sign_extend 64) y))))
+    (let ((low ((_ extract 63 0) w)))
+      (ite (= w ((_ sign_extend 64) low)) (success low) overflow))))
+(declare-const x (_ BitVec 64))
+(declare-const y (_ BitVec 64))
+(declare-const z (_ BitVec 64))
+(define-fun sign ((v (_ BitVec 64))) (_ BitVec 1) ((_ extract 63 63) v))
+(define-fun add-sign-rule ((a (_ BitVec 64)) (b (_ BitVec 64))) Result
+  (let ((r (bvadd a b)))
+    (ite (and (= (sign a) (sign b)) (distinct (sign a) (sign r))) overflow (success r))))
+(define-fun sub-sign-rule ((a (_ BitVec 64)) (b (_ BitVec 64))) Result
+  (let ((r (bvsub a b)))
+    (ite (and (distinct (sign a) (sign b)) (distinct (sign a) (sign r))) overflow (success r))))
+; Primitive equivalence: widened operation vs independently stated sign rule.
+(echo "PROOF add-sign-equivalence")
+(push) (assert (distinct (add x y) (add-sign-rule x y))) (check-sat) (pop)
+(echo "PROOF sub-sign-equivalence")
+(push) (assert (distinct (sub x y) (sub-sign-rule x y))) (check-sat) (pop)
+(echo "PROOF neg-minimum")
+(push) (assert (distinct (neg x) (ite (= x #x8000000000000000) overflow (success (bvneg x))))) (check-sat) (pop)
+; The wide multiplication result is arbitrary here: the narrowing test is
+; independent of how that wide product was calculated. Exact signed 64x64
+; multiplication itself fits in 128 bits by the operand range.
+(declare-const wide (_ BitVec 128))
+(define-fun fits-bounds ((w (_ BitVec 128))) Bool
+  (and (bvsge w #xffffffffffffffff8000000000000000)
+       (bvsle w #x00000000000000007fffffffffffffff)))
+(echo "PROOF multiply-narrowing-range")
+(push) (assert (distinct (= wide ((_ sign_extend 64) ((_ extract 63 0) wide))) (fits-bounds wide))) (check-sat) (pop)
+; Slot placement: arbitrary valid arity/capture counts with capacity 8.
+(declare-const arity Int)
+(declare-const captures Int)
+(declare-const fi Int)
+(declare-const ci Int)
+(declare-const frame (Array Int (_ BitVec 64)))
+(declare-const formalValue (_ BitVec 64))
+(declare-const snapshotValue (_ BitVec 64))
+(declare-const shadowed Bool)
+(define-fun legal () Bool
+  (and (<= 0 fi) (< fi arity) (<= 0 ci) (< ci captures)
+       (<= (+ arity captures) 8)))
+(define-fun loweredFrame () (Array Int (_ BitVec 64))
+  (store (store frame fi formalValue) (+ arity ci) snapshotValue))
+(echo "PROOF frame-slot-separation")
+(push) (assert legal) (assert (or (= fi (+ arity ci)) (< (+ arity ci) 0) (>= (+ arity ci) 8))) (check-sat) (pop)
+(echo "PROOF parameter-shadow-precedence")
+(push) (assert legal) (assert (distinct (select loweredFrame (ite shadowed fi (+ arity ci))) (ite shadowed formalValue snapshotValue))) (check-sat) (pop)
+(echo "PROOF immutable-snapshot-after-unrelated-write")
+(push) (assert legal) (assert (distinct (select loweredFrame (+ arity ci)) snapshotValue)) (check-sat) (pop)
+; Structural induction step: arbitrary equal child results, checked primitive
+; propagation. The two compositions use separate formulations.
+(declare-const a Result)
+(declare-const b Result)
+(declare-const c Result)
+(declare-const a2 Result)
+(declare-const b2 Result)
+(define-fun checked-add-result ((a Result) (b Result)) Result
+  (ite (failed a) a (ite (failed b) b (add (value a) (value b)))))
+(define-fun lowered-add-result ((a Result) (b Result)) Result
+  (ite (or (failed a) (failed b)) (ite (failed a) a b) (add-sign-rule (value a) (value b))))
+(echo "PROOF checked-add-composition")
+(push) (assert (= a a2)) (assert (= b b2)) (assert (distinct (checked-add-result a b) (lowered-add-result a2 b2))) (check-sat) (pop)
+(echo "PROOF eager-first-failure")
+(push) (assert (distinct (then-result a (then-result b c)) (ite (failed a) a (ite (failed b) b c)))) (check-sat) (pop)
+(echo "PROOF evaluation-sequence-associativity")
+(push) (assert (distinct (then-result (then-result a b) c) (then-result a (then-result b c)))) (check-sat) (pop)
+(echo "PROOF unused-argument-failure-preserved")
+(push) (assert (failed a)) (assert (distinct (then-result a (success x)) a)) (check-sat) (pop)
+; Mutation witnesses. SAT is required, so vacuous or weakened assertions fail.
+(echo "MUTANT capture-wins-over-formal")
+(push) (assert legal) (assert shadowed) (assert (distinct (select loweredFrame (+ arity ci)) formalValue)) (check-sat) (pop)
+(echo "MUTANT overlapping-capture-slot")
+(push) (assert legal) (assert (= fi ci)) (assert (distinct (select (store (store frame fi formalValue) ci snapshotValue) fi) formalValue)) (check-sat) (pop)
+(echo "MUTANT drop-unused-argument")
+(push) (assert (failed a)) (assert (distinct (then-result a (success x)) (success x))) (check-sat) (pop)
+(echo "MUTANT wrapping-add")
+(push) (assert (distinct (add x y) (success (bvadd x y)))) (check-sat) (pop)
+(echo "MUTANT reassociate-overflow")
+(push)
+(assert (= x #x7fffffffffffffff)) (assert (= y #x0000000000000001)) (assert (= z #xffffffffffffffff))
+(assert (distinct (checked-add-result (add x y) (success z)) (checked-add-result (success x) (add y z))))
+(check-sat) (pop)
+(echo "MUTANT multiply-zero-erases-failure")
+(push) (assert (failed a)) (assert (distinct (then-result a (mul x #x0000000000000000)) (success #x0000000000000000))) (check-sat) (pop)

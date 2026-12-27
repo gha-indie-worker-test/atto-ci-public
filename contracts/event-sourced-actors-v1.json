@@ -1,0 +1,531 @@
+{
+  "contract": "atto-event-sourced-actors",
+  "version": 1,
+  "status": "PROPOSED_NOT_RATIFIED",
+  "normative_spec": "https://github.com/atto-lang/atto-spec/pull/578",
+  "evidence_policy": {
+    "allowed_statuses": [
+      "PASSED",
+      "FAILED",
+      "EXPECTED_REJECT",
+      "UNSUPPORTED",
+      "NOT_EXECUTED"
+    ],
+    "initial_status": "NOT_EXECUTED",
+    "zero_step_ci": "NOT_EXECUTED",
+    "host_model_is_guest_evidence": false,
+    "source_integrity_is_guest_evidence": false,
+    "require_exact_source_commit_and_tree": true,
+    "require_compiler_binary_digest": true,
+    "require_runtime_and_provider_version": true,
+    "require_named_test_and_raw_execution_receipt": true,
+    "require_positive_and_negative_controls": true,
+    "event_sourcing_requires_append_only_domain_events": true,
+    "snapshot_changefeed_is_not_event_sourcing": true,
+    "require_per_stream_digest_chain": true,
+    "rollback_detection_requires_independent_head_anchor": true,
+    "failover_retry_requires_current_owner_receipt_resolution": true,
+    "stale_activation_cannot_read_receipts_by_old_epoch": true
+  },
+  "backend_profiles": [
+    "java",
+    "rs",
+    "llvm",
+    "forge",
+    "wasm",
+    "wasmtime",
+    "net",
+    "cranelift",
+    "js",
+    "atto"
+  ],
+  "distinction": {
+    "snapshot_persistence": "Stores latest state/checkpoint and revision; it is not an event journal.",
+    "state_changefeed": "Replicates state revisions or complete snapshots; it is not necessarily a domain-event history.",
+    "event_sourcing": "Stores ordered domain events and reconstructs state using a deterministic reducer."
+  },
+  "host_reference_status": "NOT_EXECUTED",
+  "compiled_guest_status": "NOT_EXECUTED",
+  "cases": [
+    {
+      "id": "ES01",
+      "name": "Append one event, restart and replay",
+      "expected": "Restart restores the same state and stream sequence.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Corrupt or omit the final committed event before restart; recovery must detect the missing committed prefix and refuse readiness.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES02",
+      "name": "Atomic multi-event append",
+      "expected": "Ordered event batch is contiguous and commits all-or-none.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Fail the transaction between event inserts in a batch; assert zero events, no revision advance and no receipt/outbox.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES03",
+      "name": "Concurrent expected-revision writers",
+      "expected": "Exactly one conflicting append commits.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Race two writers with the same expected sequence and distinct operation IDs; the losing writer must observe a conflict and leave no partial rows.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES04",
+      "name": "Identical retry after lost reply",
+      "expected": "Newly authorized owner resolves the original prior-epoch receipt without appending another event.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Retry the same operation ID with changed payload at the new epoch, then attempt receipt lookup and append from the stale old epoch; reject both stale/altered requests and preserve the single committed event.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES05",
+      "name": "Operation ID reused with changed payload/schema",
+      "expected": "Reject as conflict; no state, receipt or outbox mutation.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Reuse the operation ID with altered command bytes and then altered schema fingerprint; both attempts must conflict without mutation.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES06",
+      "name": "Stale writer epoch",
+      "expected": "Durable sink rejects stale append and stale-incarnation receipt lookup without a separate receipt-read capability.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Rotate the owner epoch, then submit both a fresh append and duplicate-receipt lookup using the old epoch; both actor-originated calls must be denied, while the new owner may resolve an exact prior receipt.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES07",
+      "name": "Crash before append commit",
+      "expected": "No event, receipt or outbox record is visible.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Inject failure before transaction commit; after reopen assert no event, operation receipt, revision update or outbox row exists.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES08",
+      "name": "Crash after commit before reply",
+      "expected": "Retry returns original durable receipt.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Commit an event and terminate before delivering the reply; retry must return the committed receipt and must not append a second event.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES09",
+      "name": "Reducer replay effect isolation",
+      "expected": "Replay cannot perform external I/O, send messages or schedule timers.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Install a reducer fixture that attempts network I/O, actor send or timer scheduling; replay must reject or make those effects unreachable.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES10",
+      "name": "Nondeterministic reducer",
+      "expected": "Static/effect gate rejects it or deterministic oracle finds divergence.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Use clock, random, environment or process identity as reducer input without recording it in the event; deterministic checks must detect divergent output or effect use.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES11",
+      "name": "Snapshot plus suffix equivalence",
+      "expected": "Verified snapshot plus contiguous suffix equals full replay.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Corrupt the checkpoint and compare full replay; recovery must reject that checkpoint and use an earlier verified prefix or fail closed.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES12",
+      "name": "Corrupt snapshot or event gap",
+      "expected": "Digest-chain alteration, reorder, duplicate or missing interior event is detected; recovery refuses readiness.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Alter a payload, previous-event digest, sequence or interior row and separately remove an event; verification must detect the broken chain/prefix and never skip the damaged entry.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES13",
+      "name": "Unknown required event schema",
+      "expected": "Recovery fails closed rather than skipping state-affecting data.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Replay an unknown state-affecting event type or unsupported schema version; decoder must stop instead of silently skipping it.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES14",
+      "name": "Deterministic schema upcaster",
+      "expected": "Pinned historical bytes upcast to canonical expected state.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Feed an upcaster duplicate fields, oversized payload or unsupported source version; it must deterministically reject and preserve original event bytes.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES15",
+      "name": "Outbox crash and retry",
+      "expected": "At-least-once publish plus consumer dedupe prevents duplicate logical effect.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Crash after publishing an outbox item but before marking it delivered; redelivery may occur but consumer deduplication must prevent a second logical effect.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES16",
+      "name": "Projection crash before offset commit",
+      "expected": "Event is redelivered and projection remains correct.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Crash projection processing before committing its offset; after restart the event may be redelivered but state and offset must remain consistent.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES17",
+      "name": "Projection cursor gap or expiry",
+      "expected": "Return explicit resync-required; do not invent a missing prefix.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Skip a stream sequence or present an expired cursor; projection must request resynchronization and must not advance beyond the verified prefix.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES18",
+      "name": "Oversized payload, batch or replay",
+      "expected": "Bounded refusal with no partial append.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Submit payload, batch or replay input one byte/item above configured limits; refusal must leave journal, receipt and outbox unchanged.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES19",
+      "name": "Cancellation during uncertain append",
+      "expected": "Outcome is unknown and resolved using the same operation identity.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Cancel or time out after append submission while commit status is uncertain; return OutcomeUnknown and resolve by the same idempotency key.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES20",
+      "name": "Forged cross-tenant stream identity",
+      "expected": "Reject at trusted durable storage boundary.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Forge the tenant or stream identity in an otherwise valid envelope; trusted storage must reject it before allocating guest state.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES21",
+      "name": "Sequence or revision exhaustion",
+      "expected": "Explicit failure; no wraparound.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Set sequence/revision to the maximum representable value and attempt another append; return explicit exhaustion without wraparound.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES22",
+      "name": "Compaction and dedupe horizon",
+      "expected": "No false replay or indefinite idempotency claim after expiry.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Expire or compact event/receipt history, then retry an old operation or request a pre-compaction cursor; report the exact expired-history condition, never pretend a new operation or complete replay.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES23",
+      "name": "Snapshot-only provider",
+      "expected": "Report snapshot-only and refuse event-sourced admission.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Configure a provider that only stores snapshots/changefeed rows; capability admission must refuse event-sourced mode.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "ES24",
+      "name": "Passivation with pending outbox",
+      "expected": "Restore committed history and resume effects under stable IDs.",
+      "positive_control": "Execute the scenario and assert the expected result.",
+      "negative_control": "Passivate with committed but unpublished outbox work, then reactivate; history must replay and effects resume with identical stable IDs.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    }
+  ]
+}

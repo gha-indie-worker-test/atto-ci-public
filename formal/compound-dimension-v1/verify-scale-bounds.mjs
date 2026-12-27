@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const path=fileURLToPath(new URL('./scale-bounds.smt2',import.meta.url));
+const digest=createHash('sha256').update(readFileSync(path)).digest('hex');
+assert.equal(digest,'8aabdb87a0141c839b2fa1664f31720d1cd7ea6f734d486543f30cde927d1026');
+const expected=["scale-2-exact-range UNSAT","unsat","scale-2-boundary UNSAT","unsat","scale-2-exact-downscale UNSAT","unsat","scale-2-inexact-negative-witness SAT","sat","scale-3-exact-range UNSAT","unsat","scale-3-boundary UNSAT","unsat","scale-3-exact-downscale UNSAT","unsat","scale-3-inexact-negative-witness SAT","sat","scale-5-exact-range UNSAT","unsat","scale-5-boundary UNSAT","unsat","scale-5-exact-downscale UNSAT","unsat","scale-5-inexact-negative-witness SAT","sat","scale-7-exact-range UNSAT","unsat","scale-7-boundary UNSAT","unsat","scale-7-exact-downscale UNSAT","unsat","scale-7-inexact-negative-witness SAT","sat","scale-8-exact-range UNSAT","unsat","scale-8-boundary UNSAT","unsat","scale-8-exact-downscale UNSAT","unsat","scale-8-inexact-negative-witness SAT","sat","scale-10-exact-range UNSAT","unsat","scale-10-boundary UNSAT","unsat","scale-10-exact-downscale UNSAT","unsat","scale-10-inexact-negative-witness SAT","sat","scale-1000-exact-range UNSAT","unsat","scale-1000-boundary UNSAT","unsat","scale-1000-exact-downscale UNSAT","unsat","scale-1000-inexact-negative-witness SAT","sat","scale-1000000-exact-range UNSAT","unsat","scale-1000000-boundary UNSAT","unsat","scale-1000000-exact-downscale UNSAT","unsat","scale-1000000-inexact-negative-witness SAT","sat"];
+assert.deepEqual(execFileSync('z3',['-smt2',path],{encoding:'utf8',timeout:30000,maxBuffer:65536}).trim().split(/\r?\n/),expected);
+console.log(JSON.stringify({scope:'SIGNED_SCALE_REFERENCE_ONLY',obligations:32,unsat:24,sat:8,proof_sha256:digest,backend_qualification:'NOT_PROVEN'}));

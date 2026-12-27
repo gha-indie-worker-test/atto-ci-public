@@ -1,0 +1,9 @@
+# Proposed bounded sequence-index outcome contract v1
+
+For this bounded nonescaping scalar profile (1–16 cells), compare the original signed i64 index with zero and length before narrowing or accessing storage. Valid reads return the selected value without mutation. Valid writes update exactly one slot. A denied operation has identity `index_out_of_bounds` in the shared test vocabulary and changes no slot or output at that operation. This does not roll back prior completed operations or effects of evaluating operands. It is not a decision about catch/trap semantics, a public numeric ABI, or a general collection type rule. Host faults, unsupported syntax, generic traps and runner failures cannot substitute for index denial.
+
+Current candidate mappings: Java checks non-internal guest failure and diagnostic text; Rust/Wasm uses panic global 10, LLVM/Forge/Cranelift/.NET uses process status 10, JS returns 10. These are profile-local adapters, not proof of a canonical cross-backend Error object. The Wasm-hosted compiler shares the Rust frontend. The immutable source manifest remains unchanged and makes no main-branch claim. The adjacent ledger captures historical candidate receipts, with missing runner identity explicitly marked. Its structural test does not re-execute or authenticate remote jobs.
+
+Formal model: six UNSAT obligations and six SAT mutation witnesses, including premature narrowing, missing lower/upper check, neighboring-slot corruption, mutation on denial and output before admission. Model only; implementation mutation testing and refinement remain outstanding. No claim of zero-GC, general arrays, dynamic length, aliasing or public FFI.
+
+Next: execute mutations in actual generated artifacts; reject each with independent oracles; adopt reviewed canonical error descriptors; expand normal compiler pipelines, review and merge.

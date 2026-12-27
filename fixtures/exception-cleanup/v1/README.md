@@ -1,0 +1,7 @@
+# Bounded exceptional cleanup reference v1
+
+Proposed contract for three sequential, conditionally acquired resources with nonthrowing release. Stop acquiring at first denial; body runs only after full acquisition; release only acquired owners, exactly once in reverse order; publish success only after releases. A caught body overflow produces 73; propagated body errors or acquisition denial leave prior output untouched. Status values here belong to this reference ABI only. Release observations are a simulated ownership ledger, not actual native resource reclamation.
+
+Executed locally with Clang ASan/UBSan at O0 and O2: 600 cases per mode (1,200 total); each mode 50 successes, 25 propagated failures and 525 acquisition denials. Seven compiled defective controls were rejected: ACQUIRE_AFTER_DENIAL, CATCH_ALL, EARLY_PUBLISH, WRONG_ORDER, LEAK, DOUBLE_RELEASE, WRITE_FAILURE. Z3 4.13.3.0 returned eight UNSAT queries and four SAT witness queries. The model describes a finite release schedule, not a proof that a compiler emits it. Model does not admit throwing cleanup, suspension, concurrent release, reentrancy, or actual ownership integration. Those require additional semantics and refinement evidence.
+
+The four tested artifact Git blobs were verified after commit: contract.h 070921a5c5cf05ac684d84573e5658bbbb48ef5c, reference.c a1344ff685dbcd6991eeafe25323441189d515aa, oracle.c b87990c1c64f1b7011bf6b9aadbf2b1e40c1d26a, cleanup.smt2 615c9558538a50f159752afbe0854656bce31420.

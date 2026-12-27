@@ -1,0 +1,58 @@
+; Full Atto only. Mathematical bitvector model; no compiler or container claim.
+; Bias signed i64 timestamps to unsigned monotone coordinates. Unsigned
+; differences between ordered coordinates are exact 64-bit distances.
+(set-logic QF_BV)
+(set-option :timeout 15000)
+(declare-const a (_ BitVec 64))
+(declare-const q (_ BitVec 64))
+(declare-const b (_ BitVec 64))
+(define-fun bias ((x (_ BitVec 64))) (_ BitVec 64) (bvxor x #x8000000000000000))
+(define-fun dist ((x (_ BitVec 64)) (y (_ BitVec 64))) (_ BitVec 64) (bvsub (bias y) (bias x)))
+(define-fun wide ((x (_ BitVec 64)) (y (_ BitVec 64))) (_ BitVec 65) (bvsub ((_ sign_extend 1) y) ((_ sign_extend 1) x)))
+; 1. Signed ordering and monotone unsigned coordinate ordering agree.
+(push)
+(assert (not (= (bvsle a b) (bvule (bias a) (bias b)))))
+(check-sat)
+(pop)
+; 2. Ordered distance is exact, including the complete MIN..MAX range.
+(push)
+(assert (bvsle a b))
+(assert (not (= ((_ zero_extend 1) (dist a b)) (wide a b))))
+(check-sat)
+(pop)
+; 3. Both distances from a bracketed query are exact and nonnegative.
+(push)
+(assert (and (bvsle a q) (bvsle q b)))
+(assert (or (bvslt (wide a q) (_ bv0 65)) (bvslt (wide q b) (_ bv0 65))
+            (not (= ((_ zero_extend 1) (dist a q)) (wide a q)))
+            (not (= ((_ zero_extend 1) (dist q b)) (wide q b)))))
+(check-sat)
+(pop)
+; 4. Unsigned <= gives the same earlier-on-tie choice as widened distance.
+(push)
+(assert (and (bvsle a q) (bvsle q b)))
+(assert (not (= (bvule (dist a q) (dist q b)) (bvsle (wide a q) (wide q b)))))
+(check-sat)
+(pop)
+; 5. The exact equal-distance tie chooses the earlier endpoint.
+(push)
+(assert (and (bvslt a b) (bvsle a q) (bvsle q b) (= (wide a q) (wide q b))))
+(assert (not (bvule (dist a q) (dist q b))))
+(check-sat)
+(pop)
+; Mutation controls: signed comparator and strict < both fail.
+(push)
+(assert (and (bvsle a q) (bvsle q b)))
+(assert (not (= (bvsle (dist a q) (dist q b)) (bvsle (wide a q) (wide q b)))))
+(check-sat)
+(pop)
+(push)
+(assert (and (bvslt a b) (bvsle a q) (bvsle q b) (= (wide a q) (wide q b))))
+(assert (not (bvult (dist a q) (dist q b))))
+(check-sat)
+(pop)
+; Mutation control: raw unsigned ordering is not signed ordering.
+(push)
+(assert (not (= (bvsle a b) (bvule a b))))
+(check-sat)
+(pop)

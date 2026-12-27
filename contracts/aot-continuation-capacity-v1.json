@@ -1,0 +1,927 @@
+{
+  "schema": "atto.aot-continuation-capacity.v1",
+  "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+  "scope": "Two actors, two fixed continuation slots each; explicit cleanup before slot recycling and abstract reclamation. No claims about external I/O, leases, identity reuse, actual allocation or native code.",
+  "obligations": [
+    "Fixed declared capacity; deterministic admission at exhaustion",
+    "At most one running quantum per actor in this bounded model",
+    "Suspension retains a frame; resume does not allocate an additional slot",
+    "Revocation forbids new work; running quantum retains its frame until cleanup",
+    "Every live frame follows explicit cleanup before recycling",
+    "Reclaim only when all frame slots are free; actual backend also requires all external obligations quiescent",
+    "Other actor's state unchanged by a local transition"
+  ],
+  "progress": "Existential rank-decreasing path after revoke; eventual retirement requires fair progress and terminating cleanup. Not a temporal liveness proof.",
+  "reference": {
+    "git_blob": "b0ca00974998586afa5b6b39459a6c1438304758",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 1089,
+    "transitions": 30492,
+    "conditional_progress_checks": 528,
+    "trace_controls": 5,
+    "mutation_controls": 5
+  },
+  "backend_status": {
+    "java": "NOT_VERIFIED",
+    "llvm": "NOT_VERIFIED",
+    "rs": "NOT_VERIFIED",
+    "forge": "NOT_VERIFIED",
+    "cranelift": "NOT_VERIFIED",
+    "wasm": "NOT_VERIFIED",
+    "js": "NOT_VERIFIED",
+    "net": "NOT_VERIFIED",
+    "hdl": "NOT_VERIFIED"
+  },
+  "required_backend_evidence": [
+    "Exact source commit and tree; generated artifact digest",
+    "Compiled guest trace and executed assertions",
+    "Frame layout and slot capacity",
+    "Allocation counts with setup separated from steady state",
+    "Cleanup and resource accounting; no physical arena release before all external obligations clear"
+  ],
+  "full_aot": "NOT_VERIFIED",
+  "zero_gc": "NOT_VERIFIED",
+  "frame_layout_extension": {
+    "status": "REFERENCE_ARITHMETIC_ONLY",
+    "source": "bin/aot-frame-layout-v1.c",
+    "git_blob": "6df593b05d4595a8f49cc55c96f549badb6ac29a",
+    "domain": "Unsigned 32-bit byte offsets; exclusive limit <= UINT32_MAX; positive header and slot count; power-of-two alignment and aligned base. Zero payload allowed. Does not establish absolute pointer alignment or 4GiB exclusive limit.",
+    "obligations": [
+      "Reject malformed or over-capacity inputs without changing output",
+      "Stride is positive and aligned",
+      "All accepted slots fit in the declared region without arithmetic overflow",
+      "No overlap between distinct slots in the same region"
+    ],
+    "arithmetic_argument": [
+      "With A=limit-base, check header<=A and payload<=A-header before summing raw.",
+      "For power-of-two alignment, pad=(-raw) mod alignment; check pad<=A-raw before summing stride.",
+      "Check count<=floor(A/stride) before multiplication; count*stride<=A, so base+count*stride<=limit.",
+      "For consecutive slot indices, half-open intervals [base+i*stride,base+(i+1)*stride) are disjoint by positive stride."
+    ],
+    "evidence": {
+      "execution": "LOCAL_NATIVE_C_REFERENCE_ONLY",
+      "cases_per_run": 14399705,
+      "accepted_per_run": 253958,
+      "rejected_per_run": 14145747,
+      "runs": [
+        "GCC C11 optimized strict warnings",
+        "Clang C11 ASan+UBSan strict warnings"
+      ],
+      "backend_refinement": "NOT_PROVEN",
+      "allocation_measurement": "NOT_EXECUTED"
+    }
+  },
+  "full_32bit_address_domain": {
+    "status": "REFERENCE_ARITHMETIC_ONLY",
+    "source": "bin/aot-frame-layout-4g-v1.c",
+    "git_blob": "8871f40395b7211dfc9a74972fa978beecb17936",
+    "design": "32-bit byte offsets; 64-bit exclusive limit, stride and end. A region may end at 2^32 while every byte address remains <= UINT32_MAX. This extends rather than changes the earlier restricted reference.",
+    "restrictions": [
+      "Positive header and slot count; count and alignment represented in uint32_t",
+      "Power-of-two offset alignment; actual backing-pointer alignment is a separate obligation",
+      "No actual arena allocation, native guest, or host address-space qualification"
+    ],
+    "evidence": {
+      "subject": "reference_arithmetic",
+      "architecture": "x86_64-linux-gnu",
+      "cases_per_run": 2488448,
+      "accepted_per_run": 28979,
+      "rejected_per_run": 2459469,
+      "full_4g_end_per_run": 325,
+      "executions": [
+        "GCC C11 optimized strict warnings",
+        "Clang 17 C11 ASan+UBSan strict warnings"
+      ],
+      "backend_refinement": "NOT_PROVEN",
+      "zero_gc": "NOT_VERIFIED",
+      "full_aot": "NOT_VERIFIED"
+    },
+    "smt": {
+      "source": "verification/formal/frame-layout-domain.smt2",
+      "git_blob": "a436dfa84fee8d857bd35c460f8cdcf6729380b1",
+      "execution": "LOCAL_LIBZ3",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat"
+      ],
+      "actual": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat"
+      ],
+      "scope": "Integer arithmetic lemmas conditional on checked admission and quotient/remainder relation. Does not prove padding computation, machine-code refinement or allocator behavior."
+    }
+  },
+  "external_resource_drain": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/aot-continuation-resource-drain-v1.mjs",
+    "git_blob": "cb2a187769c8eb2785405f8652cbc395871b7044",
+    "domain": "One actor, two continuation slots, one I/O obligation and up to two borrows per slot. Single running quantum.",
+    "obligations": [
+      "Revocation prohibits new admissions and obligations",
+      "A retained obligation prevents slot recycling",
+      "Logical revocation is not physical completion",
+      "Resource completion is separate from frame cleanup",
+      "Reclamation requires all modeled slots free and all modeled external obligations discharged"
+    ],
+    "assumptions": [
+      "Release events stand for completed external obligations, not merely cancellation requests",
+      "Borrow policy and actual ownership are backend obligations; this model only counts outstanding obligations",
+      "No fairness, generation reuse, real I/O or allocator implementation is modeled"
+    ],
+    "rank": "2 per ready/running/parked slot, 1 per cleanup slot, 0 per free slot, plus outstanding I/O and borrow obligations; after revocation nonincreasing, a decreasing transition exists in every nonquiescent revoked state",
+    "evidence": {
+      "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+      "states": 582,
+      "transitions": 12804,
+      "conditional_progress_checks": 133,
+      "trace_controls": 5,
+      "mutation_controls": 5,
+      "backend_execution": "NOT_EXECUTED",
+      "backend_refinement": "NOT_PROVEN"
+    },
+    "integration_candidates": [
+      {
+        "backend": "llvm",
+        "pr": "https://github.com/atto-lang/atto-source.llvm/pull/1192",
+        "scope": "carrier-integrated I/O PARK and wake-ticket retirement; obtain real completion/cancellation and cleanup receipts"
+      },
+      {
+        "backend": "llvm",
+        "pr": "https://github.com/atto-lang/atto-source.llvm/pull/722",
+        "scope": "actor frame lowering and frame ownership; reconcile current main before qualification"
+      },
+      {
+        "backend": "forge",
+        "pr": "https://github.com/atto-lang/atto-source.forge/pull/423",
+        "scope": "ordinary C++ allocation counter host regression; not whole-runtime allocation evidence"
+      },
+      {
+        "backend": "forge",
+        "pr": "https://github.com/atto-lang/atto-source.forge/pull/166",
+        "scope": "actor-owned heap and frame integration; reconcile current main before qualification"
+      }
+    ],
+    "required_receipt_fields": [
+      "backend",
+      "source_commit",
+      "source_tree",
+      "artifact_digest",
+      "case_id",
+      "executed_steps",
+      "frame_slots_in_use",
+      "outstanding_io",
+      "outstanding_borrows",
+      "cleanup_count",
+      "arena_release_count",
+      "allocator_measurement_scope",
+      "execution_subject"
+    ]
+  },
+  "status_admission_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "candidates": [
+      "https://github.com/atto-lang/atto-source.llvm/pull/1224",
+      "https://github.com/atto-lang/atto-source.forge/pull/430"
+    ],
+    "proof": {
+      "source": "verification/formal/continuation-admission-credit.smt2",
+      "git_blob": "8027621c6ca75afc3a8e0bd7d2f71d9d3c4053dd",
+      "execution": "LOCAL_LIBZ3_EXACT_BLOB",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "sat"
+      ],
+      "actual": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "sat"
+      ]
+    },
+    "scope": "Abstract linear integer accounting only; assumes valid pending/running/free counts. Not a C++ refinement, lifetime, concurrency or allocation proof.",
+    "backend_execution": "NOT_VERIFIED"
+  },
+  "admission_contention_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-admission-contention-v1.mjs",
+    "git_blob": "cbd7172bbdfdf795357e7e2e46afa6df2838f601",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 43,
+    "transitions": 258,
+    "trace_controls": 5,
+    "mutation_controls": 4,
+    "assumptions": [
+      "one retained execution",
+      "two single-attempt producers",
+      "atomic transitions",
+      "logical close clears pending tickets but retains execution credit"
+    ],
+    "host_candidate_evidence": {
+      "run": "https://github.com/drone-mngr/atto-ci/actions/runs/46318574076",
+      "subject": "exact shared host component",
+      "source_heads": [
+        "d376525599bb9759b114300c116334ad7040b064",
+        "d17509acb1d9189b4ac1cff4070e771daa0a426b"
+      ],
+      "test_blob": "2d2af9b95eb14238206e6c39de1aadd0d4d19a23"
+    },
+    "backend_refinement": "NOT_PROVEN",
+    "full_guest": "NOT_EXECUTED"
+  },
+  "scalar_call_frame_extension": {
+    "status": "REFERENCE_ARITHMETIC_ONLY",
+    "scope": "Java long/bool continuation profile: nonnegative signed 32-bit local and operand counts, widened 64-bit sum, at most 4096 cells, 28-byte header, 9-byte cells. Other backends may have different layouts.",
+    "candidates": [
+      "https://github.com/atto-lang/atto-source.java/pull/1480",
+      "https://github.com/atto-lang/atto-source.java/pull/1503"
+    ],
+    "proof": {
+      "source": "verification/formal/scalar-call-frame-bounds.smt2",
+      "git_blob": "17c3f61db6313deb4c7f1844a6d34186e37b031f",
+      "execution": "LOCAL_LIBZ3_EXACT_BLOB",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "unsat",
+        "unsat"
+      ],
+      "actual": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "unsat",
+        "unsat"
+      ],
+      "obligations": [
+        "admitted size bounds",
+        "signed int narrowing",
+        "subtraction-first guard equivalence",
+        "maximum frame nonvacuity",
+        "former narrow addition mutation counterexample",
+        "cell interval containment",
+        "disjoint ordered cell intervals"
+      ]
+    },
+    "limitations": "Bitvector admission plus integer interval lemmas; not a machine-code refinement, allocator or scheduler proof. Other backends must separately establish their layout constants and refinement.",
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "external_credit_retirement_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-external-credit-retirement-v1.mjs",
+    "git_blob": "5bbccadcac8b12ed38cdc665e566f9ec30a73045",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 79,
+    "transitions": 632,
+    "conditional_progress_checks": 27,
+    "trace_controls": 5,
+    "mutation_controls": 4,
+    "assumptions": [
+      "atomic transitions",
+      "two continuation credits",
+      "two external credits",
+      "at most three successful admissions",
+      "explicit external release and execution finish"
+    ],
+    "scope": "Aggregate reference accounting, not per-lease identity, physical memory, scheduling fairness, or native refinement.",
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "aligned_allocation_host_evidence": {
+    "subject": "EXACT_SHARED_HOST_COMPONENT_ONLY",
+    "run": "https://github.com/drone-mngr/atto-ci/actions/runs/46319013074",
+    "carrier_tree": "27a229c93c336b443de532e86a9271fb07e9a817",
+    "header_blob": "4b99a5df560f8de8b0439228c84e80415c73ab4b",
+    "test_blob": "405ff6e8e2af6d581d369a91b2f98a2cf8284799",
+    "source_heads": [
+      "1f9d526d07ed3d3ed23b95955ed83294329f62be",
+      "cf91ccd742bcf5697f03f63f03dd434d8ef83c2a"
+    ],
+    "matrix": [
+      "GCC O2",
+      "Clang ASan/UBSan",
+      "GCC TSan"
+    ],
+    "sequential_rounds": 3000000,
+    "concurrent_rounds": 300000,
+    "ordinary_new_calls": 0,
+    "aligned_new_calls": 0,
+    "full_backend": "NOT_EXECUTED"
+  },
+  "identity_exhaustion_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-identity-exhaustion-v1.mjs",
+    "git_blob": "ffe7b192210899ced6f88dd1e8d18fb785765747",
+    "scope": "Two pending/executing credits; three usable ticket IDs and three generations, serialized atomic transitions; retains stale ticket identities.",
+    "evidence": {
+      "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+      "states": 438,
+      "transitions": 6534,
+      "identity_exhausted_states": 313,
+      "closed_with_live_loan_states": 97,
+      "failure": null,
+      "mutation_controls": 6
+    },
+    "counterexamples": {
+      "ignore-running": {
+        "states": 15,
+        "transitions": 136,
+        "failure": "status mismatch",
+        "trace": [
+          [
+            "register",
+            1,
+            "accepted"
+          ],
+          [
+            "register",
+            1,
+            "accepted"
+          ],
+          [
+            "claim",
+            1,
+            "claimed"
+          ],
+          [
+            "register",
+            1,
+            "accepted",
+            "capacity"
+          ]
+        ]
+      },
+      "wrap": {
+        "states": 33,
+        "transitions": 341,
+        "failure": "status mismatch",
+        "trace": [
+          [
+            "register",
+            1,
+            "accepted"
+          ],
+          [
+            "register",
+            1,
+            "accepted"
+          ],
+          [
+            "advance",
+            1,
+            "advanced"
+          ],
+          [
+            "register",
+            2,
+            "accepted"
+          ],
+          [
+            "register",
+            2,
+            "accepted",
+            "identity"
+          ]
+        ]
+      },
+      "wrong-precedence": {
+        "states": 2,
+        "transitions": 10,
+        "failure": "status mismatch",
+        "trace": [
+          [
+            "close",
+            0,
+            "closed_now"
+          ],
+          [
+            "register",
+            2,
+            "stale",
+            "closed"
+          ]
+        ]
+      },
+      "stale-ticket": {
+        "states": 20,
+        "transitions": 204,
+        "failure": "status mismatch",
+        "trace": [
+          [
+            "register",
+            1,
+            "accepted"
+          ],
+          [
+            "advance",
+            1,
+            "advanced"
+          ],
+          [
+            "register",
+            2,
+            "accepted"
+          ],
+          [
+            "claim",
+            1,
+            "claimed",
+            "denied"
+          ]
+        ]
+      },
+      "advance-live": {
+        "states": 8,
+        "transitions": 69,
+        "failure": "status mismatch",
+        "trace": [
+          [
+            "register",
+            1,
+            "accepted"
+          ],
+          [
+            "claim",
+            1,
+            "claimed"
+          ],
+          [
+            "advance",
+            1,
+            "advanced",
+            "denied"
+          ]
+        ]
+      },
+      "drop-loan": {
+        "states": 8,
+        "transitions": 65,
+        "failure": "physical loan lost",
+        "trace": [
+          [
+            "register",
+            1,
+            "accepted"
+          ],
+          [
+            "claim",
+            1,
+            "claimed"
+          ],
+          [
+            "close",
+            0,
+            "closed_now",
+            "closed_now"
+          ]
+        ]
+      }
+    },
+    "candidates": [
+      "https://github.com/atto-lang/atto-source.llvm/pull/1224",
+      "https://github.com/atto-lang/atto-source.forge/pull/430"
+    ],
+    "shared_header_git_blob": "4b99a5df560f8de8b0439228c84e80415c73ab4b",
+    "backend_refinement": "NOT_PROVEN",
+    "limitations": "Not native 64-bit exhaustion, C++ memory model, physical resource retirement or allocation evidence."
+  },
+  "external_lease_identity_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-external-lease-identity-v1.mjs",
+    "git_blob": "e5cb8bc7c4016e4e4dee996fdede68cf99778a96",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 240,
+    "transitions": 4080,
+    "denied_release_transitions": 2640,
+    "reclaimed_states": 20,
+    "trace_controls": 4,
+    "mutation_controls": 4,
+    "assumptions": [
+      "serialized atomic transitions",
+      "two reusable lease slots",
+      "two actor generations",
+      "three unique token identities per generation",
+      "explicit release"
+    ],
+    "scope": "Reference identity and receipt conservation only; not runtime implementation, physical memory, or unbounded liveness proof.",
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "linked_c_allocator_host_evidence": {
+    "subject": "EXACT_SHARED_HOST_COMPONENT_ONLY",
+    "run": "https://github.com/drone-mngr/atto-ci/actions/runs/46322830202",
+    "carrier_tree": "a887c739b300b6646bcbd0f7392b4a2ff2dcdb88",
+    "header_blob": "4b99a5df560f8de8b0439228c84e80415c73ab4b",
+    "test_blob": "d9d05dd322ea49d91b2d92ddc7224f8e1a3c40bb",
+    "source_heads": [
+      "c17075a4555deaf5a7754fc0f5d184db286bd71c",
+      "aaf3049b3a5449e9acf0cf71650983134c412167"
+    ],
+    "matrix": [
+      "GCC O2",
+      "Clang ASan/UBSan",
+      "GCC TSan"
+    ],
+    "sequential_rounds": 3000000,
+    "concurrent_rounds": 300000,
+    "ordinary_new_calls": 0,
+    "aligned_new_calls": 0,
+    "wrapped_c_calls": 0,
+    "positive_controls": 15,
+    "wrapped_symbols": [
+      "malloc",
+      "calloc",
+      "realloc",
+      "aligned_alloc",
+      "posix_memalign"
+    ],
+    "scope": "GNU-compatible linker wrapped references from linked objects, not calls internal to shared libraries, initialization or exception paths. No full compiler CMake or guest execution.",
+    "full_backend": "NOT_EXECUTED"
+  },
+  "generation_status_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-generation-status-v1.mjs",
+    "git_blob": "efcc76e8e049c9ed7cdf62f1a176df5f7b1a30b9",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 102,
+    "transitions": 1020,
+    "advance_status_counts": {
+      "stale_generation": 264,
+      "advanced": 24,
+      "closed": 180,
+      "execution_retained": 30,
+      "generation_exhausted": 12
+    },
+    "trace_controls": 5,
+    "mutation_controls": 4,
+    "assumptions": [
+      "atomic transitions",
+      "three usable generations",
+      "two continuation credits",
+      "at most four accepted registrations"
+    ],
+    "scope": "Bounded status precedence and conservation model, not native refinement or unconditional liveness.",
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "generation_status_host_evidence": {
+    "subject": "EXACT_SHARED_HOST_COMPONENT_ONLY",
+    "run": "https://github.com/drone-mngr/atto-ci/actions/runs/46323332711",
+    "carrier_tree": "f2371bcb6df44281ac2a36c06131fc6137ce41d7",
+    "header_blob": "833ce8ce3e7fef0564544ca8eea50d455b12e672",
+    "test_blob": "2161bee035cb08e7cae9ba57faf649d534268e06",
+    "source_heads": [
+      "86bda612833b7cc64b40bbc382665e1b7671edbf",
+      "c51c085aa216c77b9a0524ce1a92129f8d8b0462"
+    ],
+    "matrix": [
+      "GCC O2",
+      "Clang ASan/UBSan",
+      "GCC TSan"
+    ],
+    "sequential_rounds": 3000000,
+    "concurrent_rounds": 300000,
+    "generation_exhaustion_checks": 300000,
+    "measured_allocation_calls": 0,
+    "scope": "Ordinary and aligned C++ new and five linker-wrapped C allocator symbols. Shared library internals, initialization and compatibility exception path excluded.",
+    "full_backend": "NOT_EXECUTED"
+  },
+  "execution_ownership_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-execution-ownership-v1.mjs",
+    "git_blob": "e34a753243cd9690b56d772b8a2016c162206bf1",
+    "scope": "Two fences, two single-use execution loans per fence, three movable handles, atomic issue/move/release/close operations. Moving into an occupied handle retires its prior loan. Logical close does not retire live loans.",
+    "reference": {
+      "states": 1216,
+      "edges": 31616,
+      "closedWithLoans": 720,
+      "failure": null
+    },
+    "mutation_controls": [
+      {
+        "mutation": "leak-destination",
+        "states": 2,
+        "edges": 36,
+        "failure": "unique physical owner/accounting",
+        "trace": [
+          [
+            "issue",
+            0,
+            1
+          ],
+          [
+            "move",
+            1,
+            0
+          ]
+        ]
+      },
+      {
+        "mutation": "duplicate-source",
+        "states": 2,
+        "edges": 29,
+        "failure": "unique physical owner/accounting",
+        "trace": [
+          [
+            "issue",
+            0,
+            1
+          ],
+          [
+            "move",
+            0,
+            1
+          ]
+        ]
+      },
+      {
+        "mutation": "early-reclaim",
+        "states": 2,
+        "edges": 51,
+        "failure": "unique physical owner/accounting",
+        "trace": [
+          [
+            "issue",
+            0,
+            1
+          ],
+          [
+            "close",
+            0,
+            0
+          ]
+        ]
+      }
+    ],
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "backend_refinement": "NOT_PROVEN",
+    "candidates": [
+      {
+        "backend": "llvm",
+        "pr": 1224,
+        "commit": "377535bc9ea6866ac35bc33485dc988fb19a64fa"
+      },
+      {
+        "backend": "forge",
+        "pr": 430,
+        "commit": "b8719e0c2414f0c6b40b7a71a754b077945124c6"
+      }
+    ],
+    "limitations": "No actual native concurrency, allocation, repeated issuance, guest or scheduler qualification; .NET/Rust/Cranelift need equivalent ownership behavior, not necessarily identical handle representation."
+  },
+  "allocator_lifetime_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-allocator-lifetime-v1.mjs",
+    "git_blob": "0a6662493c5dd0bc08cc08659d6cb227498d13b6",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 22,
+    "transitions": 198,
+    "denied_storage_release_transitions": 20,
+    "conditional_drain_checks": 6,
+    "trace_controls": 5,
+    "mutation_controls": 4,
+    "assumptions": [
+      "atomic operations",
+      "one owner",
+      "at most one modeled execution",
+      "up to two weak handles",
+      "resource release modeled as explicit event"
+    ],
+    "scope": "Aggregate strong/weak storage-lifetime accounting only, not individual ticket identity, native allocator concurrency or complete C++ refinement.",
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "allocator_storage_host_evidence": {
+    "subject": "EXACT_SHARED_HOST_COMPONENT_ONLY",
+    "run": "https://github.com/drone-mngr/atto-ci/actions/runs/46323661640",
+    "carrier_tree": "ddc2b7e64297f5888512eb8b2a611f4590245620",
+    "header_blob": "bcebf672c7c7c1bdc2a9dff5b96b51179c7f0ec5",
+    "test_blob": "59df062c656bdcaebf04a648772c076c0a06d6e8",
+    "source_heads": [
+      "6268fbed7264396193f9d24e095b8a202d842695",
+      "fd30409b644cab47bdbd749020991cc9aea14b40"
+    ],
+    "matrix": [
+      "GCC O2",
+      "Clang ASan/UBSan",
+      "GCC TSan"
+    ],
+    "construction_retirement_rounds": 3000,
+    "resource_allocations": 3000,
+    "resource_deallocations": 3000,
+    "requested_bytes": 504000,
+    "measured_external_calls": 0,
+    "scope": "Bounded local resource and caller-managed lifetime; resource deallocation notification does not establish physical arena reclamation. Ordinary/aligned C++ and five linker-wrapped C symbols measured, not shared library internals or compatibility/failure exception paths. No production actor integration or complete compiler build.",
+    "full_backend": "NOT_EXECUTED"
+  },
+  "split_heap_metadata_lifetime_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/continuation-split-heap-metadata-lifetime-v1.mjs",
+    "git_blob": "31acca2e28ad603eea591ee95dcf950801b575f5",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 43,
+    "transitions": 559,
+    "split_lifetime_states": 4,
+    "blocked_payload_retirement": 33,
+    "blocked_metadata_release": 41,
+    "trace_controls": 5,
+    "mutation_controls": 5,
+    "scope": "One owner, execution, turn, borrow and up to two weak handles; atomic explicit orchestration. Payload retirement requires logical closure and drained execution, turn and borrow; metadata requires no owner, execution or weak handles. No native refinement or unconditional liveness proof.",
+    "backend_refinement": "NOT_PROVEN",
+    "native_candidates": {
+      "status": "NOT_EXECUTED",
+      "source_heads": [
+        "dc828d8a11ef74285c872c778a3cfa7806352573",
+        "5d2840a56c755f6062dee27197bec802bb4e43e6"
+      ],
+      "shared_fixture_blob": "5b24d0be7ba4c676195a40f7b0368e3927829bb9",
+      "carrier_tree": "45acb685ce1c7d03c31f8b6e53fff8fc2867732f",
+      "run": "https://github.com/drone-mngr/atto-ci/actions/runs/46324463754",
+      "reason": "Both attempts reported four failed jobs with no runner steps. No native test results."
+    }
+  },
+  "split_retirement_inductive_extension": {
+    "status": "ABSTRACT_INDUCTIVE_SAFETY_ONLY",
+    "source": "verification/formal/split-retirement-inductive.smt2",
+    "git_blob": "aa52ac66c8207c618447de972bb7dc02621fc2f1",
+    "execution": "LOCAL_LIBZ3_EXACT_BLOB",
+    "expected": [
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "sat",
+      "sat"
+    ],
+    "actual": [
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "sat",
+      "sat"
+    ],
+    "scope": "QF_LIA, arbitrary nonnegative aggregate counts, atomic abstract actions. Inductive base and preservation, denial stuttering, closure seals physical admission, independent storage release, decreasing physical drain rank and existence of a drain choice. No per-handle identity or machine integer refinement, actual scheduling fairness, physical allocator or compiler lowering proof.",
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "carrier_retirement_ack_extension": {
+    "status": "ABSTRACT_INDUCTIVE_SAFETY_ONLY",
+    "source": "verification/formal/carrier-retirement-ack.smt2",
+    "git_blob": "c725fc3053e9de2833a60a22221c20f79f21fbf1",
+    "execution": "LOCAL_LIBZ3_EXACT_BLOB",
+    "expected": [
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "sat",
+      "sat",
+      "sat"
+    ],
+    "actual": [
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "unsat",
+      "sat",
+      "sat",
+      "sat"
+    ],
+    "scope": "Atomic single-slice handshake, arbitrary initial nonnegative external loan and weak counts, no new acquisitions in modeled drain. Checks cleanup/ack/join ordering, external credit retention, payload and metadata separation. Not native refinement, memory ordering or liveness proof.",
+    "native_candidate": {
+      "repo": "atto-lang/atto-source.llvm",
+      "pr": 1224,
+      "head": "7c910340c3a3c87d4f00a235e0a455de6551c29d",
+      "fixture_blob": "3a151693adbc1b02172e9bfd30c1e2ef970b6c3c",
+      "driver_blob": "6af07230c7df4b45b67dadbfa01f70b44f25284b",
+      "driver_test_blob": "2797ef9bcefa15cf2645e27af06ea38ae064becc",
+      "driver_controls": "LOCAL_EXACT_BLOBS_8_PASS_MOCKED_SUBPROCESSES",
+      "compiled_guest": "NOT_EXECUTED",
+      "scope": "Compiler-generated scalar frame and host orchestration candidate; no source actor heap lowering or I/O qualification."
+    }
+  },
+  "control_loop_wait_lifecycle_extension": {
+    "status": "REFERENCE_ONLY",
+    "bounded_model": {
+      "source": "bin/control-loop-wait-lifecycle-v1.mjs",
+      "blob": "578011549225a3051479e4cc61c729c83449a23a",
+      "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+      "states": 32,
+      "transitions": 384,
+      "trace_controls": 6,
+      "scope": "One abstract wait, atomic transitions; no OS poller, native memory-model, per-identity refinement, or fairness proof."
+    },
+    "inductive_model": {
+      "source": "verification/formal/control-loop-credit-v1.smt2",
+      "blob": "408787c6b42a01a1a822b61d0fd271dc926e69ff",
+      "execution": "LOCAL_LIBZ3_EXACT_BLOB",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat"
+      ],
+      "actual": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat"
+      ],
+      "scope": "Aggregate unbounded mathematical integer accounting, atomic transitions. No machine integer or native scheduler refinement, physical heap leases or fairness proof."
+    },
+    "reviewed_dependencies": [
+      {
+        "repo": "atto-lang/atto-source.llvm",
+        "pr": 1192,
+        "head": "4e2b190ee8790ff71c6918fc90acc16805dbe246",
+        "status": "OPEN_READY_NO_SUBMITTED_REVIEWS",
+        "host_fixture": "tests/native_actor_scheduler_io_test.c",
+        "host_fixture_blob": "229c1dd8f10098a26ae9db824c7658e646b1d651",
+        "contract": "contracts/v1/CONTROL_LOOP_V1.md",
+        "contract_blob": "cc91b7b56dc4c96e765e9616d4cedade08b8e05f",
+        "material_execution": "NOT_ESTABLISHED_IN_THIS_AUDIT"
+      },
+      {
+        "repo": "atto-lang/atto-source.llvm",
+        "pr": 1149,
+        "status": "MERGED_TIMER_PHASE"
+      },
+      {
+        "repo": "atto-lang/atto-source.llvm",
+        "pr": 486,
+        "status": "OPEN_NARROW_SOURCE_READABLE_NOT_QUALIFIED"
+      },
+      {
+        "repo": "atto-lang/atto-source.forge",
+        "pr": 146,
+        "status": "MERGED_HOST_REFERENCE_ONLY"
+      }
+    ],
+    "backend_execution": "NOT_VERIFIED",
+    "qualification_plan": "Reuse existing native I/O PARK and timer host tests before any L1 source actor sleep or socket-read guest; then verify actual resource retirement. Do not treat host references or this proof as compiled guest parity."
+  },
+  "nio_await_handoff_retirement_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "source": "bin/nio-await-handoff-retirement-v1.mjs",
+    "git_blob": "47c786698e35d7d21ff37e842a528a1635c5b08c",
+    "execution": "LOCAL_V8_TOOL_ISOLATE_FUNCTION",
+    "states": 2704,
+    "transitions": 70304,
+    "peer_checks": 70304,
+    "trace_controls": 6,
+    "mutation_controls": 4,
+    "scope": "Two actors, one await per actor, atomic abstract actions. Separate I/O resource and scheduler wake escrow credits, terminal outcomes, STOP, transfer, resource release, publication, abort, dispatch, finish. Not native locking, OS readiness, multiple concurrent awaits or liveness proof.",
+    "backend_refinement": "NOT_PROVEN",
+    "native_candidate": {
+      "repo": "atto-lang/atto-source.llvm",
+      "pr": 1224,
+      "head": "567f77c36a82611a425e7f0161d9b57e8128e653",
+      "test_blob": "e5a45cbb406914c56779d9eaabdb7af2981ea96f",
+      "path": "tests/native_vm_nio_lifecycle_test.c",
+      "scope": "Host VM NIO lifecycle, not compiled guest; STOP before terminal delivery, READY delivered before STOP, CANCELLED delivered before STOP, all before transfer.",
+      "execution": "NOT_EXECUTED"
+    }
+  }
+}

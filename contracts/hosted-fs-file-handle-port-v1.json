@@ -1,0 +1,109 @@
+{
+  "schema": "atto.std.fs.file_handle_port.v1",
+  "scope": "HOST_ONLY_UNLINKED",
+  "user_public_api": "import * as fs from \"std.fs\";",
+  "guest_nominal_type": "std.fs.File",
+  "host_port_implementation": "ActorFileHandlePortV1",
+  "abi_version": 1,
+  "guest_import_linked": false,
+  "native_aot_compiled_guest": "NOT_EXECUTED",
+  "wire_model": {
+    "actor_auth": "trusted host-issued actor ticket captured outside guest memory",
+    "handle": "positive safe integer, scoped within one actor port, monotonically issued and not reused",
+    "lifecycle": "borrowed File instance; explicit close and finalizer cleanup; no guest File closure export",
+    "operations": [
+      "open",
+      "read",
+      "write",
+      "read_file",
+      "write_file",
+      "read_text",
+      "write_text",
+      "seek",
+      "flush",
+      "close",
+      "close_all"
+    ],
+    "file_methods": [
+      "read",
+      "write",
+      "seek",
+      "flush",
+      "close"
+    ],
+    "async": "Promise-only host; Atto susp/await lowering NOT_LINKED",
+    "type_errors": "FsErrorKind including invalid_handle, closed, permission_denied, busy, resource_limit",
+    "file_cursor": "each File has one mutable byte cursor; read_text/read_file to EOF; seek(0) rewinds",
+    "streams": "FileStream not an alias of File"
+  },
+  "invariants": [
+    "host_owned_ticket_never_guest_supplied",
+    "actor_and_tenant_scope_per_port",
+    "issuer_recorded_file_objects_never_exposed_to_guest",
+    "deny_forged_unissued_or_noninteger_handles",
+    "distinct_issued_and_open_budgets",
+    "handle_id_not_reused_even_after_open_failure",
+    "reserve_pending_open_before_side_effect",
+    "serialize_overlapping_operations_per_file",
+    "post_cancel_read_completion_must_not_report_success",
+    "close_all_waits_inflight_and_pending_opens",
+    "unknown_write_outcome_no_implicit_retry",
+    "read_text_decode_utf8_fatal",
+    "no_untrusted_host_disk_permission",
+    "not_cross_org_mirrored_without_transfer_review",
+    "post_async_actor_revoke_must_not_publish_success",
+    "close_is_idempotent_for_issued_retired_handles"
+  ],
+  "source_tests": {
+    "port_groups_per_backend": 19,
+    "existing_host_vfs_groups_per_backend": 24,
+    "combined_host_only_groups_per_backend": 43,
+    "execution_environment": "in-process isolated V8 ASCII TextEncoder/assert shims (not Node GitHub Actions)",
+    "unicode_full_utf8": "NOT_EXECUTED",
+    "source_node22_exact_head": "NOT_EXECUTED",
+    "compiled_atto_file_guest": "NOT_EXECUTED"
+  },
+  "backends": [
+    {
+      "backend": "wasm",
+      "repository": "atto-lang/atto-runtime.wasm",
+      "pr_url": "https://github.com/atto-lang/atto-runtime.wasm/pull/43",
+      "head_sha": "657f308eb7fa751764c2ecfbb2b69f3e3b4f3357",
+      "numeric_repository_id": 1448701355,
+      "files": {
+        "vfs": "721168d46cc180b7cb3c6a112d6b61178415ef13",
+        "vfs_tests": "bf0b3f7639ba14769afa992ab5651b1f3ab7d713",
+        "port": "40d7814eaa4e38da517ca77346ff0215d38c8828",
+        "port_tests": "51f4a819569c965fbfab6221fcc8f8f355cce220"
+      },
+      "node22": "NOT_EXECUTED",
+      "guest": "NOT_EXECUTED",
+      "git_tree_sha": "5e84461ae3eca69769721b6991a149cda83f315f"
+    },
+    {
+      "backend": "js",
+      "repository": "atto-lang/atto-source.js",
+      "pr_url": "https://github.com/atto-lang/atto-source.js/pull/39",
+      "head_sha": "8d2543f7442712c7aaa2aa341b71b3444359e216",
+      "numeric_repository_id": 1448703338,
+      "files": {
+        "vfs": "1cb7b48ad76bdd1122315ab6c2665c984fadd7cd",
+        "vfs_tests": "1231456190d82112288434c13e98f3bde17598ac",
+        "port": "40d7814eaa4e38da517ca77346ff0215d38c8828",
+        "port_tests": "51f4a819569c965fbfab6221fcc8f8f355cce220"
+      },
+      "node22": "NOT_EXECUTED",
+      "guest": "NOT_EXECUTED",
+      "git_tree_sha": "58fb997a74fb00bfeaaee6301576cf835a83a64b"
+    }
+  ],
+  "ci": {
+    "source_runner": "queued, exact-head workflows not yet admitted with executed steps",
+    "carrier_repo": "ORESoftware/ores-e2e-core",
+    "source_free_admission_run": 45047556666,
+    "source_free_executed_steps": 4,
+    "mirror_scope": "PRIVATE_SOURCE_NOT_TRANSFERRED",
+    "mirror_authorization": "BLOCKED",
+    "security_review_issue": "https://github.com/atto-lang/atto-runtime.wasm/issues/286"
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "schema": "atto.actor-runtime-memory-observation.v1",
+  "status": "TARGET_CONTRACT_ONLY_NOT_BACKEND_PARITY",
+  "date_utc": "2026-12-06",
+  "purpose": "Backend-neutral contract for host-side process and per-actor memory inspection",
+  "identity": {
+    "process_id": "stable non-empty process identity",
+    "process_generation": "fresh UUID for each process start; never restored or reused",
+    "actor_id": "runtime-local actor identity",
+    "actor_generation": "positive generation of the physical actor incarnation",
+    "sample_generation_binding": "every actor record must carry the process generation of its containing process snapshot",
+    "stale_generation": "discard and reject records or mutation preconditions from a different process ID or process generation; expected identity must originate in the trusted registry, not the record",
+    "actor_incarnation_fence": "Consumers must compare both actor_id and actor_generation with the live registry identity; a positive but different generation is stale and must be rejected."
+  },
+  "access": {
+    "principal": "host or authorized supervisor only",
+    "guest_access": false,
+    "allowed_payload": "scalar identity, lifecycle, queue and accounting metadata only",
+    "forbidden_payloads": [
+      "actor state",
+      "mailbox values",
+      "exception messages",
+      "stack traces",
+      "native addresses",
+      "heap handles",
+      "raw pointers"
+    ]
+  },
+  "accounting": {
+    "unit": "bytes",
+    "counters": {
+      "private_heap_used_bytes": "charged private actor heap; supported zero is a real zero",
+      "private_heap_limit_bytes": "configured per-actor private heap limit",
+      "private_shard_reserved_bytes": "bytes reserved by private actor-owned shards",
+      "shared_shard_reserved_bytes": "bytes reserved by shared actor-owned shards",
+      "shared_mailbox_queued_bytes": "charged bytes retained by shared mailbox queues",
+      "output_queued_bytes": "charged bytes retained by actor output queues",
+      "native_attributed_bytes": "native bytes directly attributable to this actor",
+      "stack_attributed_bytes": "stack bytes directly attributable to this actor",
+      "unattributed_actor_bytes": "measured actor-scoped bytes not assignable to another category",
+      "process_rss_bytes": "operating-system process resident set size; not equivalent to language heap usage",
+      "process_unattributed_bytes": "process bytes not attributed to an actor or named process category",
+      "allocated_total_bytes": "cumulative bytes charged to this actor in the same ledger domain as freed_total_bytes",
+      "freed_total_bytes": "cumulative bytes released from that same actor ledger domain",
+      "actor_shard_reserved_bytes": "combined actor-owned private and shared shard reservations where the backend does not expose a trustworthy split; this combined measurement is observational only and is not a disjoint aggregate category"
+    },
+    "availability": {
+      "supported": {
+        "state": "supported",
+        "value": "canonical unsigned decimal string"
+      },
+      "unsupported": {
+        "state": "unsupported"
+      },
+      "rule": "unsupported has no value; never encode unsupported as numeric zero or as a guessed estimate"
+    },
+    "range": {
+      "minimum": "0",
+      "maximum": "9223372036854775807",
+      "overflow": "reject the aggregate or expose it as unavailable; never wrap or saturate silently"
+    },
+    "private_heap": "private_heap_used_bytes and private_heap_limit_bytes must be reported together or both unsupported; when supported used must be less than or equal to limit",
+    "cumulative_counters": "when both are reported in the same accounting domain, freed_total_bytes must not exceed allocated_total_bytes",
+    "total_attribution": {
+      "rule": "attributed_total_bytes may be emitted only when the producer declares the included categories pairwise disjoint and every included category is supported",
+      "arithmetic": "attributed_total_bytes equals the checked sum of exactly the declared disjoint categories",
+      "overlap": "if categories overlap, the total is omitted; do not add RSS, private heap and mailbox counters by assumption"
+    },
+    "consistency": "weakly consistent samples are permitted, but sample time, process generation and actor generations must be explicit; do not claim a globally atomic snapshot"
+  },
+  "backend_inventory": [
+    "java",
+    "llvm",
+    "net",
+    "forge",
+    "wasm",
+    "wasmtime",
+    "rs",
+    "cranelift",
+    "js",
+    "atto",
+    "hdl",
+    "realtime"
+  ],
+  "backend_evidence": {
+    "java": {
+      "status": "SOURCE_AUTHORED_NOT_EXECUTED",
+      "reference": "https://github.com/atto-lang/atto-source.java/pull/3344",
+      "source_authored_metrics": [
+        "private_heap_used_bytes",
+        "private_heap_limit_bytes",
+        "actor_shard_reserved_bytes",
+        "shared_mailbox_queued_bytes",
+        "output_queued_bytes"
+      ]
+    },
+    "llvm": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "forge": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "wasm": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "wasmtime": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "net": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "rs": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "cranelift": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "js": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "atto": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "hdl": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    },
+    "realtime": {
+      "status": "NOT_IMPLEMENTED_OR_NOT_VERIFIED"
+    }
+  },
+  "cases": [
+    {
+      "id": "known-zero-is-present",
+      "expect": "accept",
+      "requirement": "A supported counter with value 0 is distinguishable from an unsupported counter."
+    },
+    {
+      "id": "unsupported-has-no-value",
+      "expect": "accept",
+      "requirement": "An unsupported metric has no value field and is not interpreted as 0."
+    },
+    {
+      "id": "private-used-within-limit",
+      "expect": "accept",
+      "requirement": "Private heap usage and limit are both available and used does not exceed limit."
+    },
+    {
+      "id": "private-used-over-limit",
+      "expect": "reject",
+      "requirement": "Private heap usage exceeding its configured limit is invalid."
+    },
+    {
+      "id": "stale-process-incarnation",
+      "expect": "reject",
+      "requirement": "An actor record whose process generation differs from the current process snapshot is stale."
+    },
+    {
+      "id": "overlapping-attribution-total",
+      "expect": "reject",
+      "requirement": "An aggregate cannot be emitted when the producer has not declared the included categories disjoint."
+    },
+    {
+      "id": "sum-overflow",
+      "expect": "reject",
+      "requirement": "A signed-64 byte sum that overflows must be rejected, not wrapped."
+    },
+    {
+      "id": "guest-observation",
+      "expect": "reject",
+      "requirement": "Guest actor execution cannot obtain host-only diagnostic counters or capabilities."
+    },
+    {
+      "id": "stale-actor-incarnation",
+      "expect": "reject",
+      "requirement": "A record for the right actor ID but a prior actor generation, or a different actor ID with the same generation, is stale."
+    }
+  ],
+  "execution_proof": {
+    "kind": "SOURCE_FREE_REFERENCE_AND_SMT_MODEL",
+    "backend_guest_execution": "NOT_EXECUTED",
+    "receipts_required": [
+      "exact_backend_commit",
+      "complete_source_tree_sha",
+      "fixture_blob_sha",
+      "toolchain_and_target",
+      "actual_test_steps",
+      "actual_runtime_snapshot",
+      "negative_guest_access_test",
+      "stale_process_generation_test",
+      "metric_category_and_unit_receipts",
+      "stale_actor_generation_test"
+    ],
+    "note": "Passing the reference model proves only the stated abstract invariants; it does not prove any backend implementation."
+  }
+}

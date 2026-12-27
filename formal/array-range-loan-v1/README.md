@@ -1,0 +1,3 @@
+# Conservative owner-wide initialized range loans
+
+Companion to Rust #1243 actual host storage. Model admits shared readers or one exclusive writer; resize/reset require no live loan. Empty range still authenticates owner/epoch. Half-open range checked in mathematical integers before byte offset calculation, excludes spare capacity. Assumes authenticated release and atomic transition; no ticket identity, scheduler, disjoint mutable ranges or guest/compiler refinement. The abstract append guard is necessary loan authority, not sufficient allocation admission; see bump growth model. Seven UNSAT safety queries, three reachable positive controls and four weakened-rule witnesses. Bounded census is not independent implementation refinement.

@@ -1,0 +1,55 @@
+; Serialized single native slot: empty, object lease, or mailbox value receipt.
+; Abstract identities and exact extent; no implementation refinement.
+(set-logic QF_LIA)
+(declare-const limit Int)
+(declare-const gen Int)
+(declare-const mode Int)
+(declare-const disabled Bool)
+(declare-const retired Bool)
+(declare-const extent Int)
+(declare-const owner Int)
+(declare-const pool Int)
+(declare-const rgen Int)
+(declare-const rowner Int)
+(declare-const rpool Int)
+(declare-const rextent Int)
+(declare-const requested Int)
+(declare-const op Int)
+; op=0 store mailbox, 1 acquire object, 2 copy-consume, 3 discard mailbox, 4 release object.
+(define-fun valid ((g Int)(m Int)(d Bool)(e Int)) Bool
+ (and (<= 1 g limit) (<= 0 m 2) (<= 0 e 4096)
+      (=> (not (= m 2)) (= e 0)) (=> d (and (= m 0) (= g limit)))))
+(assert (> limit 0))
+(assert (valid gen mode disabled extent))
+(assert (<= 0 requested 4096))
+(define-fun free () Bool (and (= mode 0) (not disabled) (not retired)))
+(define-fun store-ok () Bool (and (= op 0) free))
+(define-fun acquire-ok () Bool (and (= op 1) free))
+(define-fun matches () Bool (and (= mode 2) (= rgen gen) (= rowner owner) (= rpool pool) (= rextent extent)))
+(define-fun consume () Bool (and (= op 2) matches (not retired) (= requested extent)))
+(define-fun discard () Bool (and (= op 3) matches))
+(define-fun release-object () Bool (and (= op 4) (= mode 1)))
+(define-fun released () Bool (or consume discard release-object))
+(define-fun mn () Int (ite store-ok 2 (ite acquire-ok 1 (ite released 0 mode))))
+(define-fun gn () Int (+ gen (ite (and released (< gen limit)) 1 0)))
+(define-fun dn () Bool (or disabled (and released (= gen limit))))
+(define-fun en () Int (ite store-ok requested (ite released 0 extent)))
+; Initial state and preservation.
+(push) (assert (not (valid 1 0 false 0))) (check-sat) (pop)
+(push) (assert (not (valid gn mn dn en))) (check-sat) (pop)
+; Exclusive representation; wrong owner, pool, generation or extent cannot consume or discard.
+(push) (assert (= mode 2)) (assert (or store-ok acquire-ok release-object)) (check-sat) (pop)
+(push) (assert (or (distinct rgen gen) (distinct rowner owner) (distinct rpool pool) (distinct rextent extent))) (assert (or consume discard)) (check-sat) (pop)
+; Short or oversized copy denied; retirement prevents admission and copy but permits discard.
+(push) (assert (distinct requested extent)) (assert consume) (check-sat) (pop)
+(push) (assert retired) (assert (or store-ok acquire-ok consume)) (check-sat) (pop)
+; Final generation disables the slot; disabled state remains inert.
+(push) (assert released) (assert (= gen limit)) (assert (or (not dn) (distinct mn 0))) (check-sat) (pop)
+(push) (assert disabled) (assert (or (distinct gn gen) (distinct mn mode) (not dn))) (check-sat) (pop)
+; Successful consume releases exactly one occupied slot; stale receipt is inert.
+(push) (assert consume) (assert (distinct mn 0)) (check-sat) (pop)
+(push) (assert (= mode 2)) (assert (< rgen gen)) (assert (or consume discard)) (check-sat) (pop)
+; Healthy retirement discard, reuse at a higher generation, defective generation-blind receipt.
+(push) (assert retired) (assert discard) (check-sat) (pop)
+(push) (assert consume) (assert (< gen limit)) (assert (> gn gen)) (check-sat) (pop)
+(push) (assert (= op 2)) (assert (= mode 2)) (assert (< rgen gen)) (assert (= rowner owner)) (assert (= rpool pool)) (assert (= rextent extent)) (assert (= requested extent)) (assert (not retired)) (assert (not consume)) (check-sat) (pop)
