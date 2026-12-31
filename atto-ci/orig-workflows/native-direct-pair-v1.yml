@@ -1,0 +1,33 @@
+name: Native byval Pair compiler and ABI
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-direct-pair-v1.yml'
+      - 'CMakeLists.txt'
+      - 'src/main/cpp/oreslang/DirectPair.hpp'
+      - 'src/main/cpp/oreslang/frontend/Parser.*'
+      - 'src/main/cpp/oreslang/main.cpp'
+      - 'tests/direct_pair*'
+permissions:
+  contents: read
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build exact PR head and run the production byval CLI test
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm-dev cmake ninja-build rustc nodejs
+          build="$RUNNER_TEMP/pair-build"
+          cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$build" --target oreslang-llvmc --parallel 2
+          ctest --test-dir "$build" -V --no-tests=error -R '^native_direct_pair_v1$'
