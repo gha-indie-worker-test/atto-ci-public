@@ -1,0 +1,30 @@
+name: Left-right store incarnation (host model only)
+on:
+  pull_request:
+    paths:
+      - 'formal/left_right_store_incarnation_model.mjs'
+      - '.github/workflows/left-right-store-incarnation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/left_right_store_incarnation_model.mjs'
+      - '.github/workflows/left-right-store-incarnation.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and enumerate store identities
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node formal/left_right_store_incarnation_model.mjs
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'

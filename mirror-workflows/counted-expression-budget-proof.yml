@@ -1,0 +1,23 @@
+name: Counted expression budget proof
+on:
+  pull_request:
+    paths: ['formal/counted-expression-budget-v1.smt2','formal/verify-counted-expression-budget-v1.sh','tests/fixtures/counted-expression-budget-v1.json','.github/workflows/counted-expression-budget-proof.yml']
+  push:
+    branches: [main]
+    paths: ['formal/counted-expression-budget-v1.smt2','formal/verify-counted-expression-budget-v1.sh','tests/fixtures/counted-expression-budget-v1.json','.github/workflows/counted-expression-budget-proof.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object tests/fixtures/counted-expression-budget-v1.json)" = 8e004306c8d0c37a2d68cc914bef82c50433674d
+          bash formal/verify-counted-expression-budget-v1.sh

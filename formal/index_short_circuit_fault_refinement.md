@@ -1,0 +1,1 @@
+Symbolic Boolean operands with abstract fault flags and effect counts. Prove ordered AND/OR evaluation, skipped right side, fault precedence, and mutation witnesses. No actual compiler proof. Expected solver outcomes UNSAT UNSAT UNSAT SAT SAT. Abstract proof only; no production compiler refinement, native ABI, or unrestricted arithmetic claim.

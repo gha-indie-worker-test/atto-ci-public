@@ -1,0 +1,27 @@
+name: Scalar callable graph finite reference
+on:
+  pull_request:
+    paths:
+      - 'formal/scalar-callable-resolution-v1.mjs'
+      - 'formal/scalar-callable-resolution-v1.md'
+      - '.github/workflows/scalar-callable-resolution-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute independent graph oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node formal/scalar-callable-resolution-v1.mjs

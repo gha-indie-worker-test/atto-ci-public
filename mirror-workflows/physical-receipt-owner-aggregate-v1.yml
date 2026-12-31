@@ -1,0 +1,33 @@
+name: Physical receipt aggregate owner proof
+on:
+  pull_request:
+    paths: ['formal/physical-receipt-owner-aggregate-v1.smt2', '.github/workflows/physical-receipt-owner-aggregate-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/physical-receipt-owner-aggregate-v1.smt2', '.github/workflows/physical-receipt-owner-aggregate-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Verify exact source and execute owner obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters formal/physical-receipt-owner-aggregate-v1.smt2)" = c0fd8ecd174c43267c4e201ff7714ac85e019ce0
+          timeout 30 z3 -smt2 formal/physical-receipt-owner-aggregate-v1.smt2 > "$RUNNER_TEMP/owners.out" 2> "$RUNNER_TEMP/owners.err"
+          test ! -s "$RUNNER_TEMP/owners.err"
+          cat "$RUNNER_TEMP/owners.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff - "$RUNNER_TEMP/owners.out"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

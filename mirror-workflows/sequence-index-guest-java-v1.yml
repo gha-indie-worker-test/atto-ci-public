@@ -1,0 +1,43 @@
+name: Shared sequence index Java guest corpus
+on:
+  pull_request:
+    paths:
+      - 'fixtures/sequence-index-guest-v1/**'
+      - 'tests/sequence-index-guest-v1-source.test.mjs'
+      - 'tools/sequence-index-guest-v1/**'
+      - '.github/workflows/sequence-index-guest-java-v1.yml'
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      JAVA_HEAD: 'e4fb3722b6892a24b5308aacacc5e0ce719f4e3a'
+      JAVA_TREE: '34bdfc75fc5c39c0211fa468e7589fb6044b4468'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Verify and execute exact public compiler and shared fixtures
+        env:
+          FIXTURE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$FIXTURE_HEAD"
+          git log -1 --format='FIXTURE_HEAD_TREE %H %T'
+          compiler="$RUNNER_TEMP/atto-java"
+          git init "$compiler"
+          git -C "$compiler" -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$JAVA_HEAD"
+          git -C "$compiler" checkout --detach FETCH_HEAD
+          bash tools/sequence-index-guest-v1/run-java.sh "$compiler" "$JAVA_HEAD" "$JAVA_TREE"
+          test "$(git rev-parse HEAD)" = "$FIXTURE_HEAD"
+          git diff --exit-code HEAD --
+          git log -1 --format='FIXTURE_HEAD_TREE_AFTER %H %T'

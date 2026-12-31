@@ -1,0 +1,31 @@
+name: Typed actor DATA effect SMT
+on:
+  pull_request:
+    paths:
+      - 'formal/typed-actor-effect-v1.smt2'
+      - 'formal/typed-actor-effect-v1.md'
+      - '.github/workflows/typed-actor-effect-smt.yml'
+  push:
+    branches: ['formal/typed-actor-effect-smt-20261210']
+permissions:
+  contents: read
+jobs:
+  bounded-symbolic:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run solver with exact model provenance
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD HEAD^{tree}
+          test "$(git hash-object formal/typed-actor-effect-v1.smt2)" = e9a3893e5621f63fb45ddbb1193151f029567be0
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 formal/typed-actor-effect-v1.smt2 | tee /tmp/typed-effect.log
+          grep -Ex 'sat|unsat|unknown' /tmp/typed-effect.log > /tmp/actual
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat sat > /tmp/expected
+          diff -u /tmp/expected /tmp/actual

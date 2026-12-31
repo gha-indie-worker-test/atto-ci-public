@@ -1,0 +1,31 @@
+name: Multicore physical progress trace reference
+on:
+  pull_request:
+    paths:
+      - 'formal/MulticorePhysicalProgressTrace.mjs'
+      - '.github/workflows/multicore-physical-progress-trace.yml'
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify same repository
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object formal/MulticorePhysicalProgressTrace.mjs)" = c119a295149954e83e99b764a2055000db9b183d
+          result="$(node formal/MulticorePhysicalProgressTrace.mjs)"
+          echo "$result"
+          test "$result" = '{"result":{"events":15,"completed":3,"saturatedIO":1,"saturatedControl":1,"peerAfterQuantum":1,"quantumReleases":1},"acceptedInterleavings":6,"rejectedInterleavings":18,"negativeControls":12}'

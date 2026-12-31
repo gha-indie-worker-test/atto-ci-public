@@ -1,0 +1,40 @@
+; Abstract serialized census publication. No SQLite/Rust refinement or authentication.
+(set-logic QF_BV)
+(declare-const epoch (_ BitVec 63))
+(declare-const expected_epoch (_ BitVec 63))
+(declare-const revision (_ BitVec 63))
+(declare-const expected_revision (_ BitVec 63))
+(declare-const instance (_ BitVec 128))
+(declare-const expected_instance (_ BitVec 128))
+(declare-const old_payload (_ BitVec 256))
+(declare-const candidate (_ BitVec 256))
+(declare-const valid Bool)
+(declare-const commit Bool)
+(define-fun maxrev () (_ BitVec 63) (_ bv9223372036854775807 63))
+(define-fun permit () Bool (and valid commit (= epoch expected_epoch) (= instance expected_instance) (= revision expected_revision) (bvult revision maxrev)))
+(define-fun nextrev () (_ BitVec 63) (ite permit (bvadd revision (_ bv1 63)) revision))
+(define-fun nextpayload () (_ BitVec 256) (ite permit candidate old_payload))
+(define-fun secondpermit () Bool (and valid commit (= epoch expected_epoch) (= instance expected_instance) (= nextrev expected_revision) (bvult nextrev maxrev)))
+; A rejected or rolled-back publication cannot alter revision or payload.
+(push)(assert (and (not permit) (or (not (= nextrev revision)) (not (= nextpayload old_payload)))))(check-sat)(pop)
+; Successful publication strictly advances revision and publishes candidate.
+(push)(assert (and permit (or (not (bvugt nextrev revision)) (not (= nextpayload candidate)))))(check-sat)(pop)
+; No two writers with same pin and revision may both commit.
+(push)(assert (and permit secondpermit))(check-sat)(pop)
+; Reject stale epoch, instance, revision, exhaustion, or invalid evidence.
+(push)(assert (and permit (not (= epoch expected_epoch))))(check-sat)(pop)
+(push)(assert (and permit (not (= instance expected_instance))))(check-sat)(pop)
+(push)(assert (and permit (not (= revision expected_revision))))(check-sat)(pop)
+(push)(assert (and permit (= revision maxrev)))(check-sat)(pop)
+(push)(assert (and permit (not valid)))(check-sat)(pop)
+; Committed parent replacement clears census and advances nonwrapping epoch.
+(define-fun replaceable () Bool (bvult epoch maxrev))
+(define-fun replaced_epoch () (_ BitVec 63) (ite replaceable (bvadd epoch (_ bv1 63)) epoch))
+(define-fun replaced_revision () (_ BitVec 63) (ite replaceable (_ bv0 63) revision))
+(push)(assert (and replaceable (or (= replaced_epoch epoch) (not (= replaced_revision (_ bv0 63))))))(check-sat)(pop)
+; Controls: omit epoch, omit instance, omit revision, overflow, and nonvacuity.
+(push)(assert (and valid commit (= instance expected_instance) (= revision expected_revision) (bvult revision maxrev) (not (= epoch expected_epoch))))(check-sat)(pop)
+(push)(assert (and valid commit (= epoch expected_epoch) (= revision expected_revision) (bvult revision maxrev) (not (= instance expected_instance))))(check-sat)(pop)
+(push)(assert (and valid commit (= epoch expected_epoch) (= instance expected_instance) (bvult revision maxrev) (not (= revision expected_revision))))(check-sat)(pop)
+(push)(assert (= revision maxrev))(assert (= (bvadd revision (_ bv1 63)) (_ bv0 63)))(check-sat)(pop)
+(push)(assert permit)(assert (not (= old_payload candidate)))(check-sat)(pop)

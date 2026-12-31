@@ -1,0 +1,25 @@
+name: Heap ownership sidecar reservation proof
+on:
+  pull_request:
+    paths:
+      - 'formal/OwnershipSidecarBudget.smt2'
+      - '.github/workflows/ownership-sidecar-budget.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify abstract sidecar budget
+        run: |
+          set -euo pipefail
+          actual="$(timeout 30s z3 -smt2 formal/OwnershipSidecarBudget.smt2)"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          printf '%s\n' "$actual"

@@ -1,0 +1,29 @@
+name: Scalar SSA append symbolic reference
+on:
+  push:
+    paths:
+      - 'formal/index-scalar-ssa-append-v1/**'
+      - '.github/workflows/index-scalar-ssa-append.yml'
+  pull_request:
+    paths:
+      - 'formal/index-scalar-ssa-append-v1/**'
+      - '.github/workflows/index-scalar-ssa-append.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check exact symbolic obligations and mutant witnesses
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -smt2 formal/index-scalar-ssa-append-v1/scalar_ssa_append.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt
+          cat actual.txt

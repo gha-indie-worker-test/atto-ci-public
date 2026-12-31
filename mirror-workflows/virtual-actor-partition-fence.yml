@@ -1,0 +1,28 @@
+name: Virtual actor partition fence TLC
+on:
+  pull_request:
+    paths:
+      - 'formal/VirtualActorPartitionFence*'
+      - 'formal/replay_virtual_actor_partition_fence.sh'
+      - '.github/workflows/virtual-actor-partition-fence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tlc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check bounded safety and exact named negative controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          curl --fail --location --retry 2 https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
+          printf '%s  %s\n' 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88 "$RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+          bash formal/replay_virtual_actor_partition_fence.sh "$RUNNER_TEMP/tla2tools.jar"

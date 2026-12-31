@@ -1,0 +1,29 @@
+name: Verified interval multiplication reference
+on:
+  pull_request:
+    paths:
+      - 'formal/VerifiedIntervalMultiplication.smt2'
+      - '.github/workflows/verified-interval-multiplication.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact mathematical reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/VerifiedIntervalMultiplication.smt2)" = 3c341dc64e942fb95f441824b1eccf7dbc430025
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/VerifiedIntervalMultiplication.smt2 | tee "$RUNNER_TEMP/mul.smt"
+          diff -u <(printf '%s\n' unsat unsat sat sat sat sat) "$RUNNER_TEMP/mul.smt"
+          test -z "$(git status --porcelain --untracked-files=all)"

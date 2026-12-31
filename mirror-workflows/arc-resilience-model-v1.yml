@@ -1,0 +1,44 @@
+name: ARC resilience bounded Rust model (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - models/arc_resilience_v1.rs
+      - contracts/resilience-by-construction-v1.json
+      - .github/workflows/arc-resilience-model-v1.yml
+  push:
+    branches: [proposal/resilience-scenarios-v1]
+permissions:
+  contents: read
+jobs:
+  arc-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Reject foreign PR source
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: exit 1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Pin and verify model bytes (not full-tree qualification)
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          echo "source=$EXPECTED_SHA tree=$(git rev-parse HEAD^{tree})"
+          git cat-file blob HEAD:models/arc_resilience_v1.rs > "$RUNNER_TEMP/arc_resilience_v1.rs"
+          cmp models/arc_resilience_v1.rs "$RUNNER_TEMP/arc_resilience_v1.rs"
+          git cat-file blob HEAD:contracts/resilience-by-construction-v1.json > "$RUNNER_TEMP/arc_registry.json"
+          cmp contracts/resilience-by-construction-v1.json "$RUNNER_TEMP/arc_registry.json"
+          echo "model_blob=$(git rev-parse HEAD:models/arc_resilience_v1.rs)"
+          echo "registry_blob=$(git rev-parse HEAD:contracts/resilience-by-construction-v1.json)"
+      - name: Compile and execute bounded reference schedules
+        run: |
+          set -euo pipefail
+          rustc --version --verbose
+          rustc --edition=2021 -D warnings --test "$RUNNER_TEMP/arc_resilience_v1.rs" -o "$RUNNER_TEMP/arc-model"
+          "$RUNNER_TEMP/arc-model" --test-threads=1
+      - name: Evidence scope
+        run: echo 'HOST MODEL ONLY; no actual Atto guest, runtime, network, storage or consensus qualification. Existing required checks are independent.'

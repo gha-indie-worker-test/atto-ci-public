@@ -1,0 +1,35 @@
+name: Nested timeout arithmetic abstract SMT
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/nested-timeout-arithmetic-v1.*'
+      - '.github/workflows/nested-timeout-arithmetic-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Replay pinned abstract model
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git rev-parse HEAD HEAD^{tree}
+          model=verification/formal/nested-timeout-arithmetic-v1.smt2
+          echo "423e313848b00827207a74412b5532f97ba445f72e1f72b733fafdf30216976f  $model" | sha256sum -c -
+          z3 --version
+          actual="$(mktemp)"
+          trap 'rm -f "$actual"' EXIT
+          z3 -smt2 "$model" > "$actual"
+          diff -u verification/formal/nested-timeout-arithmetic-v1.expected "$actual"
+          cat "$actual"
+          echo 'MODEL_ONLY: 6 UNSAT, 3 counterexample SAT, 2 transition SAT'

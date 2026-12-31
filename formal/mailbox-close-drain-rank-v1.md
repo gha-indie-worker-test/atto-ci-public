@@ -1,0 +1,3 @@
+# Closed mailbox drain rank
+
+For a closed mailbox with q queued items and a in {0,1} active turn, rank = 2q+a. Each productive dispatch, commit or panic strictly decreases it; all other modeled operations stutter. If a nonempty closed mailbox continues making productive transitions, it reaches zero within at most 2*capacity+1 such transitions. This is a conditional termination bound on transition count, not time, fairness, or proof that the scheduler or handler makes progress. Panic abandons pending work; zero rank does not imply every message processed successfully. No admission after close, no reopen, no physical resource or production refinement claim. Companion to Cranelift mailbox lifecycle and #754 actual host test. Expected Z3 verdicts: seven UNSAT, two SAT.

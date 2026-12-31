@@ -1,0 +1,24 @@
+name: Representation admission host checks
+on:
+  pull_request:
+    paths:
+      - 'reference/type-properties/**'
+      - '.github/workflows/representation-admission.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify pinned public host reference
+        run: |
+          set -eu
+          git rev-parse HEAD
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/atto-lang/atto-common-source/b390749d4b54597393a712698239dad004bf1722/reference/type-properties/properties.mjs -o "$RUNNER_TEMP/properties.mjs"
+          node reference/type-properties/qualify.mjs "$RUNNER_TEMP/properties.mjs"

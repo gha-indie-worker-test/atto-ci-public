@@ -1,0 +1,3 @@
+# Private Array callback lifecycle
+
+Reference for the opt-in Rust/Wasm private-page runner (#1248): synchronous host callback, busy instance, failure-atomic reentry denial, callback throw permanently poisons instance, ordinary exit clears logical state. Fixed maximum 16 cells and 31 charged cells. Model assumes serialized calls, nonescaping backing, trusted callback boundary; not a proof of physical scrub on host throw (no scrub is promised there), compiler bytecode refinement, concurrency or arbitrary host behavior. Five actual reference mutations, six phase safety obligations and three SAT controls. No claim about production scheduler.

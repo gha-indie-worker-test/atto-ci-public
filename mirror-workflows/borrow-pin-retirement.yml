@@ -1,0 +1,32 @@
+name: Borrow pin retirement reference
+on:
+  pull_request:
+    paths:
+      - 'formal/BorrowPinRetirement.mjs'
+      - '.github/workflows/borrow-pin-retirement.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute finite interleaving reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object formal/BorrowPinRetirement.mjs)" = 'e16112e9a54fc5049eae413e352eadcc6ba4932c'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          actual="$(timeout 60s node formal/BorrowPinRetirement.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"counts":{"states":129,"edges":1677,"reads":48,"drainingReads":24,"blockedStalePins":78,"blockedRetire":21,"exhausted":16},"mutants":{"splitCheck":120,"ignoreEpoch":28,"earlyRetire":21,"wrap":16,"readWithoutPin":144}}'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

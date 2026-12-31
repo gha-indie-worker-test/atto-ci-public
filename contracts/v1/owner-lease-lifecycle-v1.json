@@ -1,0 +1,588 @@
+{
+  "contract": "atto.owner-lease-lifecycle",
+  "version": 1,
+  "status": "candidate",
+  "scope": "Backend-neutral lifecycle and authorization semantics for owner-backed physical storage leases. This contract does not prescribe an allocator, lock implementation, LLVM lowering, or a particular scheduler.",
+  "identities": {
+    "execution_domain": {
+      "width_bits": 64,
+      "zero_reserved": true,
+      "allocation": "monotonic_process_local",
+      "reuse": false,
+      "wrap_policy": "reject_before_wrap",
+      "authority": "trusted_scheduler_only"
+    },
+    "execution_scope": {
+      "identity": "unique_monotonic_scope_token",
+      "bound_to": [
+        "execution_domain",
+        "thread"
+      ],
+      "copyable": false,
+      "movable": false,
+      "nesting": "strict_lifo",
+      "exit_requires": "no_registry_leases_acquired_by_scope"
+    },
+    "owner": {
+      "handle": "generational_or_monotonic_non_reusable_identity",
+      "generation_check_required": true
+    }
+  },
+  "domain_states": [
+    "ACTIVE",
+    "RETIRING",
+    "RETIRED"
+  ],
+  "domain_transitions": [
+    {
+      "from": "ACTIVE",
+      "event": "begin_retirement",
+      "to": "RETIRING",
+      "effects": [
+        "deny_new_execution_scopes",
+        "deny_new_guest_lease_acquisitions",
+        "allow_existing_scope_cleanup"
+      ]
+    },
+    {
+      "from": "RETIRING",
+      "event": "finish_retirement",
+      "to": "RETIRED",
+      "preconditions": [
+        "active_execution_scopes==0",
+        "registry_leases==0",
+        "all_registered_owners_quiescent"
+      ],
+      "effects": [
+        "atomically_close_owners",
+        "remove_domain_record"
+      ]
+    },
+    {
+      "from": "RETIRED",
+      "event": "activate",
+      "to": "DENY",
+      "reason": "identity is terminal and must never be reused"
+    }
+  ],
+  "lease_rules": {
+    "admission": [
+      "domain_is_ACTIVE",
+      "current_execution_scope_matches_domain",
+      "owner_handle_is_registered_in_domain",
+      "owner_generation_matches",
+      "row_and_field_are_in_bounds",
+      "access_kind_is_permitted"
+    ],
+    "token_binds": [
+      "owner_handle",
+      "owner_generation",
+      "execution_domain",
+      "execution_scope_token",
+      "thread_identity",
+      "access_kind"
+    ],
+    "release": [
+      "single_use",
+      "same_domain",
+      "same_execution_scope_token",
+      "same_thread",
+      "owner_generation_matches"
+    ],
+    "exclusion": {
+      "readers": "one_or_more_allowed_when_no_writer",
+      "writer": "exclusive_against_all_readers_and_writers"
+    },
+    "denial": "failure_atomic_no_pointer_or_token_or_extent_exposure",
+    "guest_access": "must_use_runtime_registry_abi; direct owner lease issuance is trusted-host-only",
+    "pointer_lifetime": "cell_pointer_must_not_escape_its_live_lease_or_cross_suspension_without_a_separate_pinned_continuation_contract",
+    "field_names": {
+      "representation": "UTF-8 NUL-terminated host ABI string",
+      "maximum_bytes": 63,
+      "empty": "DENY",
+      "unterminated_or_overlength": "DENY",
+      "denial_outputs": "all output pointers/tokens/metadata reset to zero or null"
+    },
+    "trusted_host_issue": [
+      "trusted_host_only",
+      "requires_existing_active_execution_scope",
+      "requires_open_owner",
+      "creates_owner_pin_counted_by_finish_retirement"
+    ]
+  },
+  "unregister": {
+    "authorization": "current_owner_domain_scope_only; an existing scope may perform cleanup while the domain is RETIRING",
+    "atomic_precondition": "owner_active_lease_count == registry_tracked_lease_count_for_owner",
+    "action": "atomically_close_owner_and_remove_registration",
+    "outstanding_tracked_leases": "remain_pinned_and_may_be_released_by_their_exact_acquiring_scope",
+    "direct_untracked_lease": "blocks_unregister",
+    "after_close": [
+      "deny_new_direct_issue",
+      "deny_structural_mutation"
+    ]
+  },
+  "retirement": {
+    "begin": "ACTIVE_TO_RETIRING",
+    "cleanup": "cooperative_existing_scopes_must_release_their_registry_leases_before_scope_exit",
+    "completion": "requires_zero_active_scopes_zero_registry_leases_and_quiescent_owner_reader_writer_counts",
+    "no_forced_reclamation": "never_erase_live_lease_tokens_or_free_backing_storage_before_quiescence",
+    "identity_reuse": "forbidden_even_after_domain_record_removal"
+  },
+  "safety_invariants": [
+    "A registry lease implies its acquiring execution scope is still active.",
+    "A lease can be released only by the exact acquiring domain, scope token and thread.",
+    "A lease token is consumed at most once.",
+    "A RETIRING or RETIRED domain admits no new guest ABI lease.",
+    "A RETIRED domain has zero active scopes, zero leases and no open owners.",
+    "An owner cannot be unregistered while an untracked direct lease exists.",
+    "A closed owner cannot issue new leases or accept structural mutation.",
+    "Backing storage remains alive until all reader and writer leases are released.",
+    "Denied acquisitions expose no pointer, token, extent or generation receipt.",
+    "Execution-scope exit with a live registry lease is a fail-fast lifecycle violation."
+  ],
+  "conformance_vectors": [
+    {
+      "id": "scope-nested-exact-token",
+      "setup": [
+        "enter domain D scope S1",
+        "acquire lease L in S1",
+        "enter nested scope S2 for D"
+      ],
+      "action": "release L in S2",
+      "expected": "DENY; L remains live; registry unchanged"
+    },
+    {
+      "id": "scope-exact-release",
+      "setup": [
+        "enter domain D scope S1",
+        "acquire lease L in S1"
+      ],
+      "action": "release L in S1",
+      "expected": "ALLOW exactly once"
+    },
+    {
+      "id": "cross-domain-release",
+      "setup": [
+        "acquire lease L in domain D1 scope S1",
+        "enter domain D2 scope S2"
+      ],
+      "action": "release L in S2",
+      "expected": "DENY; L remains live"
+    },
+    {
+      "id": "cross-thread-release",
+      "setup": [
+        "acquire lease L on thread T1"
+      ],
+      "action": "release L on thread T2",
+      "expected": "DENY; L remains live"
+    },
+    {
+      "id": "double-release",
+      "setup": [
+        "acquire lease L",
+        "release L"
+      ],
+      "action": "release L again",
+      "expected": "DENY"
+    },
+    {
+      "id": "retiring-denies-new-abi-lease",
+      "setup": [
+        "enter domain D",
+        "begin retirement D"
+      ],
+      "action": "acquire guest ABI lease",
+      "expected": "DENY with no pointer or token"
+    },
+    {
+      "id": "unregister-direct-lease",
+      "setup": [
+        "register owner O",
+        "acquire trusted direct lease on O"
+      ],
+      "action": "unregister O",
+      "expected": "DENY; O stays registered and open"
+    },
+    {
+      "id": "unregister-tracked-lease",
+      "setup": [
+        "register O",
+        "acquire registry lease L"
+      ],
+      "action": "unregister O",
+      "expected": "ALLOW close; L remains pinned and releasable by exact scope"
+    },
+    {
+      "id": "retirement-waits-for-scope",
+      "setup": [
+        "enter D scope S",
+        "begin retirement D",
+        "release all leases"
+      ],
+      "action": "finish retirement while S active",
+      "expected": "DENY"
+    },
+    {
+      "id": "retirement-waits-for-direct-lease",
+      "setup": [
+        "begin retirement D",
+        "leave all scopes",
+        "retain direct owner lease"
+      ],
+      "action": "finish retirement D",
+      "expected": "DENY"
+    },
+    {
+      "id": "retirement-after-quiescence",
+      "setup": [
+        "begin retirement D",
+        "leave all scopes",
+        "release all leases"
+      ],
+      "action": "finish retirement D",
+      "expected": "ALLOW; state RETIRED"
+    },
+    {
+      "id": "retired-identity-reuse",
+      "setup": [
+        "retire D"
+      ],
+      "action": "activate identity D again",
+      "expected": "DENY permanently"
+    },
+    {
+      "id": "scope-exit-with-live-lease",
+      "setup": [
+        "enter D scope S",
+        "acquire registry lease L"
+      ],
+      "action": "exit S without releasing L",
+      "expected": "FAIL_FAST; never silently strand L"
+    },
+    {
+      "id": "unterminated-field-name-failure-atomicity",
+      "setup": [
+        "register owner O",
+        "enter valid execution scope"
+      ],
+      "action": "request lease with 64-byte non-NUL-terminated field-name buffer",
+      "expected": "DENY InvalidArgument; no pointer/token/width/extent/generation exposure"
+    },
+    {
+      "id": "trusted-host-direct-lease-during-retirement",
+      "setup": [
+        "enter domain D scope S",
+        "register owner O",
+        "begin retirement D",
+        "keep S active"
+      ],
+      "action": "trusted host issues direct owner lease L and attempts finish retirement",
+      "expected": "direct host lease may be admitted while S remains active; finish retirement is denied until L is released and all scopes/owner counts are quiescent"
+    },
+    {
+      "id": "generated-llvm-guest-same-owner-readback",
+      "setup": [
+        "create owner-backed allocation O",
+        "enter trusted scheduler execution scope S",
+        "register O in domain D",
+        "emit guest function with runtime lease ABI imports"
+      ],
+      "action": "guest acquires a write lease for cell C, stores a typed value, loads it, releases the exact lease token; host acquires a read lease for the same O/C",
+      "expected": "guest load equals guest store; host read-back from the same owner equals that value; all leases released before scope exit; owner remains pinned until final release"
+    },
+    {
+      "id": "owner-append-preserves-all-initial-field-values",
+      "setup": [
+        "register owner O with two-i64 row schema",
+        "enter execution scope S",
+        "record current generation G"
+      ],
+      "action": "append a row through the generation-checked owner ABI using verified MIR Push operands {left=11,right=12}, then update left through a write lease",
+      "expected": "new row index and generation are returned atomically; both initial field values are stored in owner-backed memory; subsequent left update is visible; same-owner host read-back returns left=42 and right=12; all leases are released"
+    },
+    {
+      "id": "stale-token-replacement-isolation",
+      "setup": [
+        "enter scope S",
+        "acquire read L1 for O/C",
+        "release L1",
+        "acquire L2 for O/C and another read L3 for O/other"
+      ],
+      "action": "repeat release/read/write using L1 while L2 and L3 are live",
+      "expected": "DENY stale token; both live leases and values unchanged; writer still denied"
+    },
+    {
+      "id": "registry-identity-isolation",
+      "setup": [
+        "create independent registries R1 and R2 in same process",
+        "create owner/domain/scope/lease in each"
+      ],
+      "action": "present R1 identity or token to R2",
+      "expected": "DENY; no collision or mutation of R2 live lease"
+    },
+    {
+      "id": "concurrent-token-exhaustion",
+      "setup": [
+        "initialize isolated identity issuer 64 IDs below maximum",
+        "race 8 workers each requesting 16 IDs"
+      ],
+      "action": "issue until exhaustion and retry",
+      "expected": "64 distinct successful IDs, 64 denials, no wrap or zero token; subsequent issuance denied"
+    },
+    {
+      "id": "thread-bound-scope-transfer",
+      "setup": [
+        "enter execution scope on T1"
+      ],
+      "action": "attempt to transfer scope ownership or destructor execution to T2 through safe API",
+      "expected": "DENY at compile time or before migration; no scope or lease authority changes"
+    },
+    {
+      "id": "multi-owner-retirement-failure-atomicity",
+      "setup": [
+        "register two owners A then B in domain D",
+        "retain a trusted direct lease on B",
+        "begin retirement and exit all execution scopes"
+      ],
+      "action": "attempt final retirement with B pinned, then release B and retry",
+      "expected": "first DENY leaves A and B registered and open with bytes and generations unchanged; retry after quiescence atomically closes both and removes the domain"
+    },
+    {
+      "id": "retirement-reclaims-owner-backing",
+      "setup": [
+        "repeat domain activation and registration of a nonempty arena",
+        "initialize owner rows",
+        "release all pins and scopes"
+      ],
+      "action": "retire each domain to completion",
+      "expected": "target owner registrations and their backing allocations are released; foreign-domain state is unchanged; retired identities remain invalid; no promise of immediate allocator RSS reduction"
+    },
+    {
+      "id": "cancel-preserves-live-pins",
+      "setup": [
+        "scope has live lease"
+      ],
+      "action": "cancel scope; attempt new acquisition; release original lease",
+      "expected": "cancel retains original pin, denies new acquisition, permits authorized release; retirement cannot proceed before scope exit"
+    },
+    {
+      "id": "cancel-acquire-linearization",
+      "setup": [
+        "active scope with capacity"
+      ],
+      "action": "race cancel with acquisition",
+      "expected": "either acquisition commits first and retains its pin, or cancellation commits first and acquisition is denied"
+    },
+    {
+      "id": "host-guest-identity-narrowing",
+      "setup": [
+        "host value outside admitted index range but aliases a valid guest index after narrowing"
+      ],
+      "action": "attempt guest operation",
+      "expected": "reject before conversion; no lifecycle or receipt mutation"
+    },
+    {
+      "id": "worker-termination-atomic-publication",
+      "setup": [
+        "worker has prepared lifecycle change"
+      ],
+      "action": "terminate worker immediately before or after atomic commit",
+      "expected": "observe either original or completely committed state; never force release before trusted quiescence confirmation"
+    },
+    {
+      "id": "request-receipt-idempotence",
+      "setup": [
+        "authenticated caller, epoch and sequence; original operation committed with lost acknowledgement"
+      ],
+      "action": "retry identical request; then retry conflicting operation at same sequence",
+      "expected": "recover original result without mutation; conflicting operation denied; unrelated caller receipt unchanged"
+    },
+    {
+      "id": "durable-receipt-process-crash",
+      "setup": [
+        "transactional persistent logical state and receipt store"
+      ],
+      "action": "kill process before commit or after commit before acknowledgement",
+      "expected": "precommit recovery has neither effect nor receipt; postcommit recovery has both; no raw pointer resurrection"
+    },
+    {
+      "id": "restart-epoch-fencing",
+      "setup": [
+        "prior runtime epoch has ended and replacement epoch has distinct authority"
+      ],
+      "action": "present old epoch request or raw memory capability to replacement runtime",
+      "expected": "reject stale authority; historical receipt may be returned only as logical data under explicitly authorized recovery contract"
+    },
+    {
+      "id": "scope-signal-exact-authority",
+      "setup": [
+        "old physical scope has completed",
+        "replacement scope has distinct authority"
+      ],
+      "action": "signal cancellation using old scope handle",
+      "expected": "replacement scope remains uncancelled; stale signal cannot change new scope admission"
+    },
+    {
+      "id": "cross-carrier-cancellation-not-memory-authority",
+      "setup": [
+        "scope admitted on carrier A",
+        "trusted cancellation capability on carrier B",
+        "scope holds live pins"
+      ],
+      "action": "B signals cancellation then attempts memory admission; A cleans up",
+      "expected": "signal may succeed; B receives no memory or release authority; A retains existing pins, denies new admission, and cleanup/reclamation requires physical quiescence"
+    },
+    {
+      "id": "scope-exit-signal-race-terminal",
+      "setup": [
+        "active exact scope and trusted cancellation signal",
+        "physical exit is authorized only after quiescence"
+      ],
+      "action": "race cancellation signal with successful scope exit; then repeat old signal against replacement scope",
+      "expected": "both race orders end in terminal exit; cancellation cannot reopen the exited scope; replacement scope remains independent; cancelled parent cannot admit a new nested scope through the cancelled authority"
+    },
+    {
+      "id": "cooperative-turn-cancellation-distinct-from-incarnation-stop",
+      "setup": [
+        "active physical turn with existing heap and frame authority",
+        "queued work for same actor incarnation"
+      ],
+      "action": "signal cancellation of exact turn, attempt new admission, finish authorized cleanup, then admit next turn; separately stop incarnation while carrier active",
+      "expected": "turn signal denies new allocation/frame admission, preserves authorized existing cleanup and leaves next turn independent; STOP revokes new incarnation work and defers backing reclamation until physical quiescence; cancellation alone is not STOP"
+    },
+    {
+      "id": "queue-identity-cross-registry-fencing",
+      "setup": [
+        "two live queue registries with identical tenant generation and numeric ticket fields"
+      ],
+      "action": "submit a ticket issued by the first registry to claim, cancel or complete work in the second",
+      "expected": "foreign authority rejected with no mutation of either queue; process-local identity never wraps or reuses"
+    },
+    {
+      "id": "invocation-fault-retains-claimed-obligations",
+      "setup": [
+        "tenant with queued and claimed host work"
+      ],
+      "action": "guest invocation fails; attempt new work and premature destruction; complete or cancel exact eligible tickets",
+      "expected": "seal new admission; preserve existing obligations and retain compartment until full quiescence; claimed work needs completion receipt, unclaimed work may be cancelled; empty failed compartment may be reclaimed immediately"
+    },
+    {
+      "id": "structured-cancel-descendant-admission-race",
+      "setup": [
+        "parent and already admitted descendants",
+        "concurrent child creation and parent cancellation"
+      ],
+      "action": "race child creation with atomic subtree cancellation; attempt new work in descendants and unrelated scope",
+      "expected": "child admitted first is included in cancellation; cancellation first denies creation; existing pins survive; unrelated scope unchanged"
+    },
+    {
+      "id": "structured-exit-postorder-quiescence",
+      "setup": [
+        "parent with live child and descendant pins"
+      ],
+      "action": "attempt parent exit; release exact pins and exit descendants before parent; retry stale signal",
+      "expected": "parent exit denied until all children and local pins drained; terminal identities cannot revive; old signal cannot change replacement scope"
+    },
+    {
+      "id": "physical-completion-precedes-ticket-retirement",
+      "setup": [
+        "claimed host operation with physical task not yet exited"
+      ],
+      "action": "signal cancellation or fault; attempt completion and destruction before physical exit; confirm actual exit then finish exact ticket",
+      "expected": "fault seals admission without consuming claimed work; live task prevents completion and destruction; trusted quiescence is required before exact cleanup; ticket alone is insufficient"
+    },
+    {
+      "id": "task-ledger-wake-cleanup-authority",
+      "setup": [
+        "two ledgers with equal actor incarnation and local task identifiers",
+        "same wake generation or cleanup ordinal"
+      ],
+      "action": "submit the first ledger's wake or cleanup receipt to the second",
+      "expected": "foreign issuer receipt denied without stage or debt mutation; locally issued receipt remains usable only after independent trusted physical-return authentication"
+    },
+    {
+      "id": "bounded-cancellation-scratch-full-capacity",
+      "setup": [
+        "bounded ordered task ledger at its maximum admitted size",
+        "existing cancellation marks outside selected subtree"
+      ],
+      "action": "cancel exact subtree at full capacity and repeat cancellation",
+      "expected": "complete descendant inventory collected without dynamic allocation in the bounded traversal; scratch writes remain in bounds; existing unrelated marks and all resource obligations preserved; repeated cancellation is inert"
+    },
+    {
+      "id": "ordered-cancellation-cursor-transient-mark-isolation",
+      "setup": [
+        "ordered task forest at full capacity",
+        "preexisting cancellation marks and stale scratch markers"
+      ],
+      "action": "cancel exact subtree using bounded cursor, repeat with another root",
+      "expected": "reachability determined by current traversal, not previous marks; unrelated cancellation unchanged; all transient marks cleared before return; no task-count-sized temporary array or dynamic allocation required by this implementation"
+    },
+    {
+      "id": "lexical-ancestor-cancellation-inherited-admission",
+      "setup": [
+        "parent and already admitted child and grandchild scopes",
+        "immutable retained ancestor signal identities"
+      ],
+      "action": "cancel or exit ancestor while descendant attempts admission or creates another child",
+      "expected": "subsequent descendant admissions denied; an admission racing cancellation may linearize before the signal; unrelated roots unaffected; no implicit release of existing leases; destroyed parent state remains terminal while referenced"
+    },
+    {
+      "id": "explicit-child-dispatch-denial-preserves-mailbox",
+      "setup": [
+        "live lexical parent carrier",
+        "child actor with queued DATA",
+        "parent signal cancelled or depth exhausted"
+      ],
+      "action": "attempt explicit lexical child dispatch; then dispatch independent work",
+      "expected": "denied lexical dispatch leaves queued DATA unchanged; ordinary dispatch is not implicitly linked to the parent; existing child cleanup authority is separate"
+    },
+    {
+      "id": "borrowed-child-terminal-signal",
+      "setup": [
+        "owner storage scope and exclusively reborrowed child",
+        "signal-only handles retained by trusted caller"
+      ],
+      "action": "cancel ancestor while child holds a lease; release lease and exit child then parent; signal old handles after exit",
+      "expected": "new descendant admissions denied, existing lease remains valid; old handles cannot transition exited scopes or affect replacement; borrow discipline excludes parent access while child is live"
+    },
+    {
+      "id": "cancellation-link-two-endpoint-retirement",
+      "setup": [
+        "long-lived target with cancellation subscription on a separate source",
+        "both endpoints have distinct lifetime authority"
+      ],
+      "action": "close link, race closure with delivery, or retire either endpoint concurrently with registration",
+      "expected": "no retired endpoint admits a new link; exact terminal link transition removes source and target memberships and callback capture; at most one delivery; callbacks run outside the graph gate; existing physical-child barrier remains independent"
+    },
+    {
+      "id": "lexical-child-physical-turn-reservation-debt",
+      "setup": [
+        "live authenticated parent turn on admitting carrier",
+        "distinct child arena",
+        "optional existing resource pins"
+      ],
+      "action": "reserve child admission, fail or commit it, cancel ancestor, attempt early parent exit, then physically exit child and drain pins",
+      "expected": "failure returns reservation exactly once; successful reservation blocks parent exit until child physical exit; cancellation seals descendant admission without returning child debt; pins remain independent reclamation obligations; unrelated turns unchanged"
+    }
+  ],
+  "evidence_boundaries": {
+    "this_contract": "defines required observable behavior and reference vectors only",
+    "not_proved_by_contract": [
+      "implementation refinement",
+      "memory-model correctness",
+      "pointer non-escape",
+      "scheduler fairness or liveness",
+      "native AOT code-generation correctness",
+      "general Atto frontend lowering to the owner lease ABI"
+    ],
+    "backend_receipt_requirements": [
+      "exact source and fixture hashes",
+      "executed test steps",
+      "negative-control evidence",
+      "compiler and optimization configuration",
+      "sanitizer results where supported"
+    ]
+  }
+}

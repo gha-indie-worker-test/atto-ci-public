@@ -1,0 +1,55 @@
+name: Bounded replay multiwriter native qualification (not backend parity)
+on:
+  pull_request:
+    paths:
+      - 'research/versioned-borrow/replay_bounded_multiwriter.cpp'
+      - 'research/versioned-borrow/multiwriter_serialization.mjs'
+      - 'research/versioned-borrow/VersionedBorrowJavaReference.java'
+      - '.github/workflows/versioned-borrow-bounded-multiwriter.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        optimization: [1, 2]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head source
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+          CXX: ${{ matrix.compiler }}
+          OPT: ${{ matrix.optimization }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          "$CXX" -std=c++17 -O"$OPT" -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie research/versioned-borrow/replay_bounded_multiwriter.cpp -o /tmp/replay
+          timeout 90 /tmp/replay
+          node research/versioned-borrow/multiwriter_serialization.mjs
+          node research/versioned-borrow/acquire_release_litmus.mjs
+          mkdir -p /tmp/java-classes
+          javac -Xlint:all -Werror -d /tmp/java-classes research/versioned-borrow/VersionedBorrowJavaReference.java
+          java -ea -cp /tmp/java-classes VersionedBorrowJavaReference
+  tsan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: ThreadSanitizer exact-head test
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          g++ -std=c++17 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread -no-pie research/versioned-borrow/replay_bounded_multiwriter.cpp -o /tmp/replay-tsan
+          timeout 90 /tmp/replay-tsan

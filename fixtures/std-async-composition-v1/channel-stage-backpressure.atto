@@ -1,0 +1,45 @@
+// A15: nobody reads output (capacity 1). With limit 2 the stage takes exactly
+// 2 + 1 items, then the rendezvous producer stalls. Waits for 3 (liveness),
+// then gives the stage time to overrun (bound).
+define class Produced as
+  pub let int count = 0;
+end
+susp fnc id(int x): int { rt cooperate; return x; }
+pub susp fnc main(): void {
+  val produced = SharedMutex.new(new Produced());
+  val Channel<int> input = Channel.new<int>(0);
+  val Channel<int> output = Channel.new<int>(1);
+  let Future<void> producer = task {
+    let mut int i = 1;
+    while i <= 10 {
+      writech input, i;
+      block {
+        val g = produced.lock();
+        g.count = g.count + 1;
+      }
+      i = i + 1;
+    }
+    return;
+  };
+  val Future<int> stage = Future.map_limit(input, 2, id, output);
+  let mut int seen = 0;
+  while seen < 3 {
+    rt cooperate;
+    block {
+      val g = produced.lock();
+      seen = g.count;
+    }
+  }
+  let mut int spins = 0;
+  while spins < 500 {
+    rt cooperate;
+    spins = spins + 1;
+  }
+  block {
+    val g = produced.lock();
+    stdio.stdout.write("produced=");
+    stdio.stdout.write(g.count);
+  }
+  producer.cancel();
+  await producer.get_done();
+}

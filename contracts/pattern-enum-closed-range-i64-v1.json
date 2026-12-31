@@ -1,0 +1,161 @@
+{
+  "schema": "atto.pattern-enum.closed-range-i64.v1",
+  "status": "candidate-not-qualified",
+  "spec": "https://github.com/atto-lang/atto-spec/pull/469",
+  "semantics": "Exact JS named range candidate source vectors; initial ordinary signed-i64 match<int> profile. Guard/membership/type deferrals are profile restrictions, not language-wide prohibitions. The previous closed equality profile is historical and its deferred range cases are not current range-profile negatives. Preserve source evaluation, typed branches, and diagnostic witnesses.",
+  "cases": [
+    {
+      "id": "sign-0",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 42, Sign.Positive -> 42 end; } pub fnc main(): int { return classify(-9223372036854775808); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-1",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 42, Sign.Positive -> 42 end; } pub fnc main(): int { return classify(-1); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-2",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 42, Sign.Positive -> 42 end; } pub fnc main(): int { return classify(0); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-3",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 42, Sign.Positive -> 42 end; } pub fnc main(): int { return classify(1); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-4",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 42, Sign.Positive -> 42 end; } pub fnc main(): int { return classify(9223372036854775807); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "reordered-sign",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Positive -> 42, Sign.Negative -> 0, Sign.Zero -> 1 end; } pub fnc main(): int { return classify(1); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "inclusive-halves",
+      "source": "define enum P as Left -> on <= 0 Right -> on >= 1 end fnc classify(int x): int { return match<int> x over P.Left -> 42, P.Right -> 0 end; } pub fnc main(): int { return classify(0); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "range-alias",
+      "source": "define enum P as Small -> on 1..10 Alias -> P.Small end fnc classify(int x): int { return match<int> x over P.Alias -> 42, _ -> 0 end; } pub fnc main(): int { return classify(10); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "fallback",
+      "source": "define enum P as Small -> on 1..10 end fnc classify(int x): int { return match<int> x over P.Small -> 0, _ -> 42 end; } pub fnc main(): int { return classify(11); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "full-domain",
+      "source": "define enum P as All -> on -9223372036854775808..9223372036854775807 end fnc classify(int x): int { return match<int> x over P.All -> 42 end; } pub fnc main(): int { return classify(0); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "wide",
+      "source": "define enum P as High -> on > 4294967296 end fnc classify(int x): int { return match<int> x over P.High -> 42, _ -> 0 end; } pub fnc main(): int { return classify(4294967297); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "lazy-body",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> (1 / 0), Sign.Zero -> 42, Sign.Positive -> (1 / 0) end; } pub fnc main(): int { return classify(0); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "missing-zero",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Positive -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "exhaustiveness",
+      "witness": "0"
+    },
+    {
+      "id": "dead-fallback",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 42, Sign.Positive -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unreachable"
+    },
+    {
+      "id": "overlap-halves",
+      "source": "define enum P as A -> on <= 0 B -> on >= 0 end fnc classify(int x): int { return match<int> x over P.A -> 42, P.B -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "overlap-singleton",
+      "source": "define enum P as A -> on 1..10 B -> on 5 end fnc classify(int x): int { return match<int> x over P.A -> 42, P.B -> 0, _ -> 1 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "reversed-range",
+      "source": "define enum P as A -> on 10..1 end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unreachable"
+    },
+    {
+      "id": "above-max",
+      "source": "define enum P as A -> on > 9223372036854775807 end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unreachable"
+    },
+    {
+      "id": "below-min",
+      "source": "define enum P as A -> on < -9223372036854775808 end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unreachable"
+    },
+    {
+      "id": "type-overlap",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, is int -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported"
+    },
+    {
+      "id": "guard-deferred",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative when false -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported"
+    },
+    {
+      "id": "wrong-result",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> false, Sign.Zero -> 42, Sign.Positive -> 42 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "type"
+    },
+    {
+      "id": "wrong-subject",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(bool x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 42, Sign.Positive -> 42 end; } pub fnc main(): int { return classify(true); }",
+      "reject": "type"
+    },
+    {
+      "id": "membership-deferred",
+      "source": "define enum Sign as Negative -> on < 0 Zero -> on 0 Positive -> on > 0 end fnc classify(int x): int { return match<int> x over Sign.Negative -> 42, in [1,2] -> 0, _ -> 1 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported"
+    },
+    {
+      "id": "bad-bound",
+      "source": "define enum P as A -> on 1..9223372036854775808 end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "integer_range"
+    }
+  ],
+  "backend_status": {
+    "atto-source.java": "not_executed",
+    "atto-source.llvm": "not_executed",
+    "atto-source.net": "not_executed",
+    "atto-runtime.wasm": "not_executed",
+    "atto-source.forge": "not_executed",
+    "atto-source.cranelift": "not_executed",
+    "atto-source.rs": "not_executed",
+    "atto-source.js": "not_executed",
+    "atto-source.hdl": "not_executed",
+    "atto-source.atto": "not_executed",
+    "atto-source.realtime": "not_executed"
+  },
+  "scoped_evidence": {
+    "backend": "atto-source.js",
+    "head": "c108ef6ab6a530053ebf034919dddf048c2fea24",
+    "test_blob": "a0e0dbd9856ed6f998e52153e78440e65b5fadfc",
+    "run": "https://github.com/athlet-o/atto-ci/actions/runs/47218801217/job/144655248999",
+    "node": "22.23.5",
+    "verified_public_blobs": 17,
+    "tests": 10,
+    "pass": 10,
+    "fail": 0,
+    "skipped": 0,
+    "merge": "ca1b4c5eed70866d4c23dd7c5ff980f25517983f",
+    "scope": "12 positive guest values and 13 negative inputs with focused Node regression; not independent full diagnostic/no-artifact or all-backend qualification"
+  }
+}

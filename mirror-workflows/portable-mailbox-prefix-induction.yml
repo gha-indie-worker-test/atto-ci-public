@@ -1,0 +1,29 @@
+name: Portable mailbox prefix induction (HOST_REFERENCE)
+on:
+  pull_request:
+    paths:
+      - 'formal/portable-mailbox-replay-prefix-induction.smt2'
+      - 'formal/check-portable-mailbox-replay-prefix-induction.sh'
+      - '.github/workflows/portable-mailbox-prefix-induction.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Exact head and symbolic induction
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          z3 --version
+          bash formal/check-portable-mailbox-replay-prefix-induction.sh

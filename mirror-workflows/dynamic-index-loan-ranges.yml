@@ -1,0 +1,27 @@
+name: Dynamic index loan range proof
+on:
+  pull_request:
+    paths:
+      - 'formal/DynamicIndexLoanRanges.smt2'
+      - '.github/workflows/dynamic-index-loan-ranges.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Check exact proof outcomes
+        run: |
+          set -euo pipefail
+          z3 --version
+          test "$(git hash-object formal/DynamicIndexLoanRanges.smt2)" = aac701e44e2c06c7af3705b8fe19b52d69b1da50
+          actual="$(z3 -smt2 formal/DynamicIndexLoanRanges.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n')"

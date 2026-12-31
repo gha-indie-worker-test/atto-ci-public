@@ -1,0 +1,27 @@
+name: Generational reply slot verification
+on:
+  pull_request:
+    paths: ['formal/GenerationalReplySlot.smt2', '.github/workflows/generational-reply-slot-proof.yml']
+  push:
+    branches: [main]
+    paths: ['formal/GenerationalReplySlot.smt2', '.github/workflows/generational-reply-slot-proof.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install solver
+        run: command -v z3 || { sudo apt-get update -qq && sudo apt-get install -y z3; }
+      - name: Check ordered results and stale-receipt mutation
+        run: |
+          set -euo pipefail
+          timeout 60s z3 formal/GenerationalReplySlot.smt2 > "$RUNNER_TEMP/reply-verdicts"
+          printf '%s\n' unsat unsat unsat unsat unsat sat unsat sat | diff - "$RUNNER_TEMP/reply-verdicts"
+          sed 's/(= receipt current)/true/' formal/GenerationalReplySlot.smt2 > "$RUNNER_TEMP/reply-stale.smt2"
+          timeout 60s z3 "$RUNNER_TEMP/reply-stale.smt2" > "$RUNNER_TEMP/reply-mutant"
+          test "$(sed -n '3p' "$RUNNER_TEMP/reply-mutant")" = sat

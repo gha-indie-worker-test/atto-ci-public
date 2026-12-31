@@ -1,0 +1,23 @@
+name: Portable actor scalar signature fixture generator
+on:
+  pull_request:
+    paths:
+      - 'scripts/generate-actor-scalar-signature-pairs.mjs'
+      - 'tests/actor-scalar-signature-pairs.test.mjs'
+      - '.github/workflows/actor-scalar-signature-pairs.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate deterministic fixture generation
+        run: |
+          set -euo pipefail
+          node --test tests/actor-scalar-signature-pairs.test.mjs
+          node scripts/generate-actor-scalar-signature-pairs.mjs > /tmp/actor-signature-pairs.jsonl
+          test "$(wc -l < /tmp/actor-signature-pairs.jsonl)" -eq 3969
+          git diff --exit-code HEAD --

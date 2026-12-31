@@ -1,0 +1,31 @@
+// A08 + A18: the first failure stops admission (items 2..4 never start) and
+// the cancelled sibling's defer runs BEFORE await returns.
+define class Stats as
+  pub let int started = 0;
+end
+pub susp fnc main(): void {
+  val stats = SharedMutex.new(new Stats());
+  val work = |int x| -> {
+    let Future<int> t = task {
+      block {
+        val g = stats.lock();
+        g.started = g.started + 1;
+      }
+      if x == 0; do
+        defer stdio.stdout.write("cleanup|");
+        loop { rt cooperate; }
+      fi
+      rt cooperate;
+      throw! Error("bad item");
+    };
+    return t;
+  };
+  val settled = await Future.all_settled(
+      [Future.map_limit([0, 1, 2, 3, 4], 2, work)]);
+  stdio.stdout.write(settled);
+  block {
+    val g = stats.lock();
+    stdio.stdout.write("|started=");
+    stdio.stdout.write(g.started);
+  }
+}

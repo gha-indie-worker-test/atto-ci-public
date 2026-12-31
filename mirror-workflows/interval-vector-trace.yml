@@ -1,0 +1,51 @@
+name: Overlapping vector allocation interval qualification
+on:
+  pull_request:
+    paths: ['formal/interval-vector-trace.cpp','formal/interval-vector-trace.mjs', 'formal/interval-vector-trace.differential.mjs','.github/workflows/interval-vector-trace.yml']
+  push:
+    branches: [main]
+    paths: ['formal/interval-vector-trace.cpp','formal/interval-vector-trace.mjs', 'formal/interval-vector-trace.differential.mjs','.github/workflows/interval-vector-trace.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded overlapping native histories
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/interval-vector-trace.cpp)" = fd960a478328183af0a36b4e5fe079b55fa65db0
+          test "$(git hash-object --no-filters formal/interval-vector-trace.mjs)" = 2bb9ab93b761612f6b45d4371392dedf21e3bbe8
+          git init -q "$RUNNER_TEMP/provider"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/provider" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/provider" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          h="$RUNNER_TEMP/provider/src/main/cpp/oreslang/runtime"
+          test "$(git hash-object --no-filters "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          for profile in debug optimized sanitize thread; do
+            case "$profile" in
+              debug) cxx=g++; flags=(-O0);;
+              optimized) cxx=g++; flags=(-O2);;
+              sanitize) cxx=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+              thread) cxx=g++; flags=(-O1 -g -fsanitize=thread);;
+            esac
+            "$cxx" -std=c++20 -Wall -Wextra -Werror -pthread "${flags[@]}" -I"$h" 'formal/interval-vector-trace.cpp' -o "$RUNNER_TEMP/trace-$profile"
+            TSAN_OPTIONS=halt_on_error=1 timeout 60 "$RUNNER_TEMP/trace-$profile" > "$RUNNER_TEMP/$profile.trace"
+            timeout 60 node 'formal/interval-vector-trace.mjs' "$RUNNER_TEMP/$profile.trace" | tee "$RUNNER_TEMP/$profile.out"
+            node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.cases!==192||r.attempts!==576||r.allocs!==r.frees||r.overlap<=0||r.negative!==768)process.exit(1)' "$RUNNER_TEMP/$profile.out"
+          done
+          test "$(git hash-object --no-filters formal/interval-vector-trace.differential.mjs)" = 0e054cd7257f5ba4ff023fef0debcc1eea21a02a
+          timeout 60 node 'formal/interval-vector-trace.differential.mjs' | tee "$RUNNER_TEMP/differential.out"
+          grep -Fx '{"cases":11904,"legal":2432,"illegal":9472}' "$RUNNER_TEMP/differential.out"
+          git diff --exit-code HEAD --

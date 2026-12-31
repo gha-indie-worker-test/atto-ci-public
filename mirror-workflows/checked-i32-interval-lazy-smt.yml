@@ -1,0 +1,54 @@
+name: Checked i32 interval and lazy path SMT proofs
+on:
+  pull_request:
+    paths:
+      - 'proofs/checked-i32-*.smt2'
+      - '.github/workflows/checked-i32-interval-lazy-smt.yml'
+permissions:
+  contents: read
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Execute exact models and assert ordered outcomes
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          z3 -version
+          check() {
+            local file="$1" blob="$2" expected="$3" output actual
+            test "$(git hash-object "$file")" = "$blob"
+            output="$(timeout 30s z3 -smt2 "$file")"
+            printf '%s\n' "$output"
+            actual="$(printf '%s\n' "$output" | grep -Ex 'sat|unsat|unknown' | paste -sd ' ' -)"
+            test "$actual" = "$expected"
+            printf 'SMT_MODEL_PASS %s %s\n' "$file" "$blob"
+          }
+          check proofs/checked-i32-endpoint-factors-v1.smt2 c29eebbda6b0a4757d811b9b8323f24e4277edf9 'unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-interval-hull-v1.smt2 3973ffacd49a8f676baf3fe8e6f72ab3f8ee04e2 'unsat unsat unsat sat'
+          check proofs/checked-i32-atomic-refinement-v1.smt2 6d5dc4a2596741fafd00657f4a2c8e3522b66b1b 'unsat unsat unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-short-circuit-v1.smt2 cecc639fcbce8876dc2446aeac4bc54313a83436 'unsat unsat unsat unsat unsat sat sat sat'
+          check proofs/checked-i32-negative-literal-v1.smt2 607b6cff7ee70658e131e28fe8b3318d32ecaf89 'unsat unsat unsat sat sat'
+          check proofs/checked-i32-sequential-path-join-v1.smt2 f64c8ec9d1ef227aee68661733e5c033b778b779 'unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-explicit-bottom-v1.smt2 a7994496c111a8f86a6a602feab56cd67f90dca1 'unsat unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-disequality-meet-v1.smt2 00d6231493440129c0965519f1d6d89da345d512 'unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-composition-v1.smt2 c2c790e33c9c4a6068fb2fc28e620978b9823920 'unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-cartesian-feasibility-v1.smt2 dc8328b211032603d3e65edde498ef9bd0ed17ed 'unsat unsat unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-cartesian-witness-v1.smt2 933944b33678367cde8a0dc01f45dc6ebf9b5fb3 'unsat unsat unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-meet-monotonicity-v1.smt2 1567e2f7fa4da753a6ffec576cb904deb6a58f90 'unsat unsat unsat sat sat'
+          check proofs/checked-i32-bottom-join-lattice-v1.smt2 ced63318f60f5471cb9d0f001561dc609e15aef5 'unsat unsat unsat unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-finite-height-rank-v1.smt2 e15d2c44e23493b5978845d2ed55c1af7f2839a3 'unsat unsat unsat unsat unsat sat sat'
+          check proofs/checked-i32-widening-v1.smt2 1c291e69ef6bc4ed3238e42b3c10c6aab66b89bb 'unsat unsat unsat unsat unsat unsat sat sat'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'CHECKED_I32_SMT_PASS obligations=71 controls=30'

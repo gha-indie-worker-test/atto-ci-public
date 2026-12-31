@@ -1,0 +1,57 @@
+name: Completion ring induction (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/mailbox-ring-induction.smt2, .github/workflows/mailbox-ring-induction.yml]
+  push:
+    branches: [main]
+    paths: [verification/mailbox-ring-induction.smt2, .github/workflows/mailbox-ring-induction.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact proof transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/mailbox-ring-induction.smt2)" = 119b11578ef0860646cc5c22f4bc9013d597b60f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-ring-induction.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          reserve-preserves-window
+          unsat
+          publish-preserves-window
+          unsat
+          cancel-preserves-window
+          unsat
+          watermark-advance-preserves-window
+          unsat
+          distinct-live-sequences-have-distinct-slots
+          unsat
+          publication-slot-is-free-of-live-sequence-alias
+          unsat
+          frontier-and-next-increment-representable
+          unsat
+          sentinel-frontier-increment-representable
+          unsat
+          control-omit-preparing-credit
+          sat
+          control-publish-without-reservation
+          sat
+          control-alias-if-window-overcommitted
+          sat
+          control-increment-sentinel
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"

@@ -1,0 +1,48 @@
+; MODEL_ONLY: serialized pool credit arithmetic and independent actor debt.
+(set-logic QF_LIA)
+(declare-const cap Int)
+(declare-const free Int)
+(declare-const leased Int)
+(declare-const quarantined Int)
+(declare-const closed Bool)
+(declare-const actorClosed Bool)
+(declare-const actorDebt Int)
+(declare-const op Int)
+(define-fun valid ((f Int) (l Int) (q Int)) Bool
+ (and (>= f 0) (>= l 0) (>= q 0) (= (+ f l q) cap)))
+(define-fun drained ((c Bool) (l Int) (q Int)) Bool (and c (= l 0) (= q 0)))
+(assert (and (> cap 0) (valid free leased quarantined) (>= actorDebt 0) (<= 0 op 4)))
+; acquire, normal release, quarantine, close, no-op
+(define-fun acquire () Bool (and (= op 0) (not closed) (> free 0)))
+(define-fun release () Bool (and (= op 1) (> leased 0)))
+(define-fun quarantine () Bool (and (= op 2) (> leased 0)))
+(define-fun f2 () Int (+ free (ite acquire (- 1) 0) (ite release 1 0)))
+(define-fun l2 () Int (+ leased (ite acquire 1 0) (ite (or release quarantine) (- 1) 0)))
+(define-fun q2 () Int (+ quarantined (ite quarantine 1 0)))
+(define-fun c2 () Bool (or closed (= op 3)))
+(define-fun clean () Bool (drained closed leased quarantined))
+(define-fun clean2 () Bool (drained c2 l2 q2))
+(define-fun actorRetirable () Bool (and actorClosed (= actorDebt 0)))
+; Safety queries: base, conservation, monotone closure, no admission after close.
+(push)(assert (not (valid cap 0 0)))(check-sat)(pop)
+(push)(assert (not (valid f2 l2 q2)))(check-sat)(pop)
+(push)(assert closed)(assert (not c2))(check-sat)(pop)
+(push)(assert closed)(assert acquire)(check-sat)(pop)
+(push)(assert (= op 3))(assert (or (distinct free f2) (distinct leased l2) (distinct quarantined q2)))(check-sat)(pop)
+(push)(assert closed)(assert (> l2 leased))(check-sat)(pop)
+(push)(assert (< q2 quarantined))(check-sat)(pop)
+(push)(assert clean)(assert (not clean2))(check-sat)(pop)
+(push)(assert clean2)(assert (distinct f2 cap))(check-sat)(pop)
+(push)(assert (> q2 0))(assert clean2)(check-sat)(pop)
+(push)(assert (= leased 0))(assert (or release quarantine))(check-sat)(pop)
+; Non-vacuity and negative controls: existing leases drain after close.
+(push)(assert acquire)(check-sat)(pop)
+(push)(assert closed)(assert release)(assert clean2)(check-sat)(pop)
+(push)(assert closed)(assert quarantine)(assert (= l2 0))(assert (not clean2))(check-sat)(pop)
+(push)(assert (= op 3))(assert (> leased 0))(assert (not clean2))(check-sat)(pop)
+; Independent actor debt may remain between pool return and ledger refund.
+(push)(assert clean)(assert actorClosed)(assert (> actorDebt 0))(assert (not actorRetirable))(check-sat)(pop)
+; Conversely, actor ledger can settle even when a detached slot is quarantined.
+(push)(assert actorRetirable)(assert closed)(assert (= leased 0))(assert (> quarantined 0))(assert (not clean))(check-sat)(pop)
+; Negative control: removing the closure guard would admit from a closed pool.
+(push)(assert closed)(assert (> free 0))(assert (= op 0))(check-sat)(pop)

@@ -1,0 +1,27 @@
+name: Theatre owner free ring refinement (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-owner-free-ring-refinement-v1.mjs'
+      - '.github/workflows/theatre-owner-free-ring-refinement.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact bounded representation replay
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/theatre-owner-free-ring-refinement-v1.mjs)" = 6d80d69ddebfca66daa8a0ecfad91d324d884418
+          node models/theatre-owner-free-ring-refinement-v1.mjs | tee "$RUNNER_TEMP/model.json"
+          node -e 'const r=require(process.argv[1]);if(JSON.stringify(r.positive.map(x=>[x.capacity,x.states,x.edges,x.denied,x.witnesses.length]))!==JSON.stringify([[1,5,15,11,4],[2,20,100,72,4],[3,86,602,436,4],[4,417,3753,2773,4]])||Object.keys(r.negative).length!==3)throw Error("coverage");' "$RUNNER_TEMP/model.json"
+          echo 'HOST_REFERENCE_ONLY; guest NOT_EXECUTED'

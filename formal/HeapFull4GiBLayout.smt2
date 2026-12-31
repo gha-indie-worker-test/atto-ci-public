@@ -1,0 +1,105 @@
+; Widened exclusive-end layout contract. Padding is supplied by a separately
+; verified alignment routine; this model does not establish that routine's
+; implementation, concurrent allocation, or production compiler refinement.
+(set-logic QF_LIA)
+(declare-const cursor Int)
+(declare-const cap Int)
+(declare-const header Int)
+(declare-const length Int)
+(declare-const pad Int)
+(declare-const align Int)
+(declare-const header2 Int)
+(declare-const length2 Int)
+(declare-const pad2 Int)
+(declare-const align2 Int)
+(define-fun max-cap () Int 4294967296)
+(define-fun u32 ((x Int)) Bool (and (<= 0 x) (< x max-cap)))
+(define-fun inputs ((h Int) (n Int) (p Int) (a Int)) Bool
+  (and (u32 h) (u32 n) (<= 1 a 2147483648) (<= 0 p) (< p a)))
+(define-fun raw () Int (+ cursor header))
+(define-fun payload () Int (+ raw pad))
+(define-fun end () Int (+ payload length))
+(define-fun domain () Bool
+  (and (<= 0 cursor cap max-cap) (inputs header length pad align)))
+(define-fun admit () Bool
+  (and domain (<= header (- cap cursor)) (<= pad (- cap raw))
+       (<= length (- cap payload))))
+(define-fun raw2 () Int (+ end header2))
+(define-fun payload2 () Int (+ raw2 pad2))
+(define-fun end2 () Int (+ payload2 length2))
+(define-fun admit2 () Bool
+  (and admit (inputs header2 length2 pad2 align2)
+       (<= header2 (- cap end)) (<= pad2 (- cap raw2))
+       (<= length2 (- cap payload2))))
+; 1. Ordered in-range header, padding and payload boundaries.
+(push)
+(assert admit)
+(assert (not (<= cursor raw payload end cap)))
+(check-sat)
+(pop)
+; 2. Subtraction admission equivalent to mathematical end bound.
+(push)
+(assert domain)
+(assert (xor admit (<= end cap)))
+(check-sat)
+(pop)
+; 3. Nonempty payload begins at a representable u32 address.
+(push)
+(assert (and admit (> length 0)))
+(assert (not (u32 payload)))
+(check-sat)
+(pop)
+; 4. Nonempty payload cannot end at or below its start.
+(push)
+(assert (and admit (> length 0)))
+(assert (<= end payload))
+(check-sat)
+(pop)
+; 5. Sequential reservations including headers do not overlap.
+(push)
+(assert admit2)
+(assert (not (<= cursor raw payload end raw2 payload2 end2 cap)))
+(check-sat)
+(pop)
+; 6. All first-allocation intermediates fit unsigned 64-bit, even before admission.
+(push)
+(assert domain)
+(assert (not (and (<= 0 raw payload end) (< end 18446744073709551616))))
+(check-sat)
+(pop)
+; 7. Full arena cannot admit a nonempty allocation.
+(push)
+(assert (and admit (= cursor cap) (> length 0)))
+(check-sat)
+(pop)
+; 8. Final byte is usable, exclusive end is 2^32.
+(push)
+(assert (and (= cursor 4294967295) (= cap max-cap) (= header 0)
+             (= length 1) (= pad 0) (= align 1)))
+(assert (not (and admit (= end max-cap))))
+(check-sat)
+(pop)
+; 9. A u32 start may be invalid for an empty allocation at the one-past-end sentinel.
+; If an admitted payload start is not u32, it must be empty and exactly 2^32.
+(push)
+(assert (and admit (not (u32 payload))))
+(assert (not (and (= length 0) (= payload max-cap))))
+(check-sat)
+(pop)
+; Control 1: narrowing the exclusive end aliases offset zero.
+(push)
+(assert (and admit (= end max-cap) (= (mod end max-cap) 0)))
+(check-sat)
+(pop)
+; Control 2: checking only length misses header/padding costs.
+(push)
+(assert (and domain (<= length (- cap cursor)) (not admit)))
+(check-sat)
+(pop)
+; Control 3: advancing only to payload start permits overlap.
+(push)
+(assert (and admit (> length 0)))
+(declare-const wrong-cursor Int)
+(assert (and (= wrong-cursor payload) (< wrong-cursor end)))
+(check-sat)
+(pop)

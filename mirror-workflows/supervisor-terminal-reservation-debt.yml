@@ -1,0 +1,26 @@
+name: Supervisor terminal reservation debt (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/SupervisorTerminalReservationDebt.mjs'
+      - '.github/workflows/supervisor-terminal-reservation-debt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node formal/SupervisorTerminalReservationDebt.mjs | tee "$RUNNER_TEMP/result"
+          grep -Fx 'SUPERVISOR_TERMINAL_RESERVATION_PASS states=17116 edges=40424 denied=387476 drains=17116 mutants=7' "$RUNNER_TEMP/result"

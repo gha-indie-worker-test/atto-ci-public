@@ -1,0 +1,58 @@
+name: Actor channel ownership reference v1
+on:
+  pull_request:
+    paths:
+      - 'formal/actor-channel-custody-v1.mjs'
+      - 'formal/actor-copy-domain-v1.mjs'
+      - 'formal/actor-staged-arena-v1.mjs'
+      - 'formal/actor-channel-copy-native-v1.cpp'
+      - '.github/workflows/actor-channel-reference-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  abstract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute bounded abstract checks
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse 'HEAD^{tree}'
+          node --version
+          node formal/actor-channel-custody-v1.mjs
+          node formal/actor-copy-domain-v1.mjs
+          node formal/actor-staged-arena-v1.mjs
+  native-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        opt: [O1, O2]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build and execute exact-head sanitizer reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          CXX: ${{ matrix.compiler }}
+          OPT: ${{ matrix.opt }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse 'HEAD^{tree}'
+          git hash-object formal/actor-channel-copy-native-v1.cpp
+          "$CXX" --version
+          "$CXX" -std=c++17 -pthread -Wall -Wextra -Werror -Wno-comment "-$OPT" -g -fsanitize=address,undefined -fno-omit-frame-pointer formal/actor-channel-copy-native-v1.cpp -o "$RUNNER_TEMP/channel-test"
+          ASAN_OPTIONS=detect_leaks=1 "$RUNNER_TEMP/channel-test"

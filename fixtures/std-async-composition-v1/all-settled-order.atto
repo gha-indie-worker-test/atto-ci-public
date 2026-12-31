@@ -1,0 +1,11 @@
+// A02: every input reported in input order; authenticated cancellation only.
+// Futures come from task { }: a susp fnc call is direct-style (returns int).
+susp fnc ok(int x): int { rt cooperate; return x; }
+susp fnc bad(int x): int { rt cooperate; throw! Error("boom"); }
+pub susp fnc main(): void {
+  let Future<int> a = task { return ok(1); };
+  let Future<int> b = task { return bad(2); };
+  let Future<int> spin = task { loop { rt cooperate; } return 0; };
+  spin.cancel();
+  stdio.stdout.write(await Future.all_settled([a, b, spin]));
+}

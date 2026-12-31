@@ -1,0 +1,26 @@
+name: Sharded wake handoff model
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-sharded-wake.mjs'
+      - '.github/workflows/sharded-wake.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact bounded model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node formal/verify-sharded-wake.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_SHARDED_WAKE_PASS mutants=3 choices=3550' "$RUNNER_TEMP/model"
+          git diff --exit-code HEAD --

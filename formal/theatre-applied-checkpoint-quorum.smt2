@@ -1,0 +1,28 @@
+(set-logic QF_LIA)
+; Serialized, trusted materializers; each signer reports its actual applied index.
+(declare-const floor Int)(declare-const candidate Int)
+(declare-const i0 Int)(declare-const i1 Int)(declare-const i2 Int)
+(declare-const v0 Bool)(declare-const v1 Bool)(declare-const v2 Bool)
+(declare-const same0 Bool)(declare-const same1 Bool)(declare-const same2 Bool)
+(declare-const slot Int)(declare-const window Int)
+(assert (and (<= 0 floor) (> candidate 0) (<= 0 i0) (<= 0 i1) (<= 0 i2) (> window 0)))
+(define-fun a0 () Bool (and v0 same0 (= i0 candidate)))
+(define-fun a1 () Bool (and v1 same1 (= i1 candidate)))
+(define-fun a2 () Bool (and v2 same2 (= i2 candidate)))
+(define-fun count () Int (+ (ite a0 1 0) (ite a1 1 0) (ite a2 1 0)))
+(define-fun advance () Bool (and (>= count 2) (> candidate floor)))
+(define-fun nf () Int (ite advance candidate floor))
+(define-fun admit () Bool (and (> slot nf) (<= (- slot nf) window)))
+(push)(assert (< nf floor))(check-sat)(pop)
+(push)(assert advance)(assert (< count 2))(check-sat)(pop)
+(push)(assert advance)(assert (and (< i0 candidate) (< i1 candidate)))(check-sat)(pop)
+(push)(assert advance)(assert (and (not same0) (not same1)))(check-sat)(pop)
+(push)(assert advance)(assert admit)(assert (<= slot candidate))(check-sat)(pop)
+(push)(assert (not advance))(assert (distinct nf floor))(check-sat)(pop)
+(push)(assert admit)(assert (> (- slot nf) window))(check-sat)(pop)
+; A valid checkpoint remains reachable even with one lagging replica.
+(push)(assert advance)(assert (< i2 candidate))(check-sat)(pop)
+; Defective signature-only count can authorize an unapplied checkpoint.
+(push)(assert v0)(assert v1)(assert (< i0 candidate))(assert (< i1 candidate))(assert (> candidate floor))(check-sat)(pop)
+; Defective digest-free count may combine disagreeing states.
+(push)(assert v0)(assert v1)(assert (= i0 candidate))(assert (= i1 candidate))(assert same0)(assert (not same1))(check-sat)(pop)

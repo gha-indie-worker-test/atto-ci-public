@@ -1,0 +1,31 @@
+name: Sealed actor state witness portable reference
+on:
+  pull_request:
+    paths:
+      - 'formal/SealedActorStateWitnessReference.mjs'
+      - 'contracts/sealed-actor-state-witness-reference-v2.json'
+      - 'tests/sealed-actor-state-witness-reference-v2.test.mjs'
+      - '.github/workflows/sealed-actor-state-witness-reference-v2.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify pinned reference and unexecuted target matrix
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/SealedActorStateWitnessReference.mjs)" = 'b3bd40705c58eb0eb229799cdc104f7ef1f22bbd'
+          actual="$(timeout 90s node tests/sealed-actor-state-witness-reference-v2.test.mjs)"
+          test "$actual" = '{"targets":9,"cases":11,"positive":1,"negative":10}'
+          printf '%s\n' "$actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"

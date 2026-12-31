@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const dir=new URL('../fixtures/time-index-strided-storage-v1/',import.meta.url);
+const parts=['kernels.atto','main-suffix.atto','vectors.json'].map(p=>readFileSync(new URL(p,dir)));
+const pins=["897392d6e2d98c78edea6d42a770c8436478c5da","08a5dc18387cd5a19ad8df1add6842c02c832846","8819e4babb39ca0cb81fa9ac0a6f675c84cf9347"];
+for(let i=0;i<3;i++)assert.equal(createHash('sha1').update('blob '+parts[i].length+'\0').update(parts[i]).digest('hex'),pins[i]);
+const oracle=(fn,args)=>{const [n,a,b,c]=args.map(BigInt);let v=null;if(fn==="align_storage_bytes"){if(n>=0n&&a>0n&&a<=1n<<62n&&(a&(a-1n))===0n){const x=((n+a-1n)/a)*a;if(x<=b)v=x;}}else if(fn==="strided_storage_bytes"){if(n>=0n&&a>0n&&n*a<=b)v=n*a;}else if(fn==="strided_storage_offset"){if(n>=0n&&a>0n&&a<=n&&b>0n&&n*b<=c)v=(a-1n)*b;}else throw Error(fn);return v===null?null:String(v);};
+const rows=JSON.parse(parts[2]);assert.equal(rows.length,44);for(const r of rows)assert.equal(oracle(r.fn,r.args),r.expected);assert.equal((parts[1].toString().match(/then return [0-9]+;/g)||[]).length,44);
+console.log('ATTO_STRIDED_STORAGE_REFERENCE_PASS cases=44 (not compiled guest)');

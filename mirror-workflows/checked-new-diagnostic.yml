@@ -1,0 +1,29 @@
+name: Checked-new partial diagnostic conformance
+on:
+  pull_request:
+    paths:
+      - 'bin/verify_checked_new_diagnostic.py'
+      - 'tests/test_checked_new_diagnostic.py'
+      - '.github/workflows/checked-new-diagnostic.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'bin/verify_checked_new_diagnostic.py'
+      - 'tests/test_checked_new_diagnostic.py'
+      - '.github/workflows/checked-new-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  checker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          python3 tests/test_checked_new_diagnostic.py
+          python3 -O tests/test_checked_new_diagnostic.py

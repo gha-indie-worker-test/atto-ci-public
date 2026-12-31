@@ -1,0 +1,32 @@
+name: Completion ticket reuse and exhaustion
+on:
+  pull_request:
+    paths:
+      - 'formal/CompletionTicketReuseExhaustion.mjs'
+      - '.github/workflows/completion-ticket-reuse-exhaustion.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and complete finite-state transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/CompletionTicketReuseExhaustion.mjs)" = '66bb254ee591925c5ad8036d5414705860a7146c'
+          actual="$(timeout 60s node formal/CompletionTicketReuseExhaustion.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"counts":{"states":390,"edges":15600,"accepted":911,"rejected":14689,"staleRejected":11988,"generationExhausted":49,"serialExhausted":108,"retainedClose":96,"readyAbsorbing":3000},"mutants":{"wrap":49,"advanceRunning":64,"dropRunning":96,"reuseSerial":108,"ignoreGeneration":816,"ignoreSerial":408}}'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

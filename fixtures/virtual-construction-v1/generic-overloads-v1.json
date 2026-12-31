@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "profile": "struct-generic-overloads-v1",
+  "rules": {
+    "domain": [
+      "int",
+      "bool"
+    ],
+    "owner_parameters": 1,
+    "method_inference": "exact static argument types",
+    "collision": "reject intersecting full parameter vectors before calls",
+    "runtime_dispatch": false
+  },
+  "cases": [
+    {
+      "id": "same",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T>(T x,T y):T {return x;}mtd pick(int x,bool y):int {return 9;}\n}\nfnc main():int { const A a=A::make(); return a.pick(42,1); }\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "mixed",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick(int x,bool y):int {return 9;}mtd pick<T>(T x,T y):T {return x;}\n}\nfnc main():int { const A a=A::make(); return a.pick(42,false); }\n",
+      "expect": "return",
+      "result": 9
+    },
+    {
+      "id": "named",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T>(T x,T y):T {return x;}mtd pick(int x,bool y):int {return 9;}\n}\nfnc main():int { const A a=A::make(); return a.pick(y:true,x:1); }\n",
+      "expect": "return",
+      "result": 9
+    },
+    {
+      "id": "repeat",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T>(T x,T y):T {return x;}\n}\nfnc main():int { const A a=A::make(); return a.pick(42,false); }\n",
+      "expect": "reject",
+      "reason": "argument type"
+    },
+    {
+      "id": "collision",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T>(T x,T y):T {return x;}mtd pick(int x,int y):int{return 1;}\n}\nfnc main():int { const A a=A::make(); return a.n; }\n",
+      "expect": "reject",
+      "reason": "overlapping generic signature"
+    },
+    {
+      "id": "renamed",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T>(T x,T y):T {return x;}mtd pick<U>(U x,U y):U{return x;}\n}\nfnc main():int { const A a=A::make(); return a.n; }\n",
+      "expect": "reject",
+      "reason": "overlapping generic signature"
+    },
+    {
+      "id": "independent",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T,U>(T x,U y):U{return y;}\n}\nfnc main():int { const A a=A::make(); return a.pick(false,42); }\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "unused",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T,U>(T x):T{return x;}\n}\nfnc main():int { const A a=A::make(); return a.n; }\n",
+      "expect": "reject",
+      "reason": "uninferable type parameter"
+    },
+    {
+      "id": "disjoint",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n=42; }\n    mtd pick<T>(T x,T y,int z):int{return 42;} mtd pick<U>(bool x,U y,U z):int{return 1;}\n}\nfnc main():int { const A a=A::make(); return a.pick(false,false,42); }\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "owner",
+      "source": "define struct Box<T> { T value; } with { constructor(T x){self.value=x;} mtd read():T{return self.value;} } fnc main():int { const Box<int> x=Box<int>::make(42); return x.read(); }",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "shape",
+      "source": "define struct Box<T> { T value; } with { constructor(T x){self.value=x;} mtd read():T{return self.value;} } fnc main():int { const Box<int> x=Box<int>::make{42}; return x.read(); }",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "nominal",
+      "source": "define struct Box<T> { T value; } with { constructor(T x){self.value=x;} mtd read():T{return self.value;} } fnc main():int { const Box<bool> x=Box<int>::make(42); return x.read(); }",
+      "expect": "reject",
+      "reason": "binding nominal identity"
+    },
+    {
+      "id": "owner-overlap",
+      "source": "define struct Tag<T>{int n;} with {constructor(T x){self.n=1;} constructor(bool x){self.n=2;}} fnc main():int{const a=Tag<int>::make(1);return a.n;}",
+      "expect": "reject",
+      "reason": "duplicate constructor"
+    }
+  ]
+}

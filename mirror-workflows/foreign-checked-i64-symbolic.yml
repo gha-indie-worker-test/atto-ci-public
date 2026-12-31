@@ -1,0 +1,35 @@
+name: Foreign checked i64 symbolic reference
+on:
+  pull_request:
+    paths:
+      - 'verification/foreign-checked-i64/**'
+      - '.github/workflows/foreign-checked-i64-symbolic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install distribution SMT solver
+        run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Execute proof and exact transcript check
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          z3 --version
+          cd verification/foreign-checked-i64
+          test "$(git hash-object checked_i64.smt2)" = 09f04209429c3e87177e40d173811526afada696
+          actual="$(mktemp)"
+          trap 'rm -f -- "$actual"' EXIT
+          z3 -smt2 checked_i64.smt2 > "$actual"
+          cat "$actual"
+          diff -u expected.txt "$actual"

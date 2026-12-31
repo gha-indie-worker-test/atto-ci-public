@@ -1,0 +1,42 @@
+name: Checked i64 power of two strength reduction (reference only)
+on:
+  pull_request:
+    paths:
+      - 'formal/checked-i64-power2-strength-reduction.smt2'
+      - 'tests/checked-i64-power2-strength-reduction.test.mjs'
+      - 'src/checked-i64-oracle.mjs'
+      - '.github/workflows/checked-i64-power2-strength-reduction.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact reference and proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          test "$(git hash-object formal/checked-i64-power2-strength-reduction.smt2)" = 38296e9b7aebbc2ce6b4526e25d51a741219bb41
+          test "$(git hash-object tests/checked-i64-power2-strength-reduction.test.mjs)" = e6f677a44e7160fbb03bfcff3d86d6fb1ce8dd8a
+          test "$(git hash-object src/checked-i64-oracle.mjs)" = 7f64e9ff7db738e86a216e4242e64ea28bb0a6bd
+          node --test tests/checked-i64-power2-strength-reduction.test.mjs
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          result="$(timeout 60s z3 -smt2 formal/checked-i64-power2-strength-reduction.smt2)"
+          printf '%s\n' "$result"
+          expected="$(for ((i=0;i<126;i++)); do echo unsat; done; printf '%s\n' sat sat)"
+          test "$result" = "$expected"
+          echo REFERENCE_ONLY_NOT_PRODUCTION_OPTIMIZER_REFINEMENT

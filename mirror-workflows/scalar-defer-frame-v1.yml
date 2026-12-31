@@ -1,0 +1,33 @@
+name: Scalar defer frame refinement v1
+on:
+  pull_request:
+    paths: ['formal/scalar-defer-frame-v1/**','.github/workflows/scalar-defer-frame-v1.yml']
+  push:
+    paths: ['formal/scalar-defer-frame-v1/**','.github/workflows/scalar-defer-frame-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Execute independent finite reference
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE %H TREE %T'
+          node formal/scalar-defer-frame-v1/reference.mjs | tee "$RUNNER_TEMP/reference.log"
+          grep -Fx 'SCALAR_DEFER_FRAME_REFERENCE_PASS {"cases":9840,"killed":{"fifo":9837,"overwrite":4880,"retain":9840,"early":9816,"publish":9832}}' "$RUNNER_TEMP/reference.log"
+      - name: Verify inductive model and mutation witnesses
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 formal/scalar-defer-frame-v1/induction.smt2 | tee "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected.log"
+          diff -u "$RUNNER_TEMP/expected.log" "$RUNNER_TEMP/proof.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_FINAL %H TREE %T'

@@ -1,0 +1,27 @@
+name: Stdio single carrier progress model
+on:
+  pull_request:
+    paths:
+      - 'formal/StdioSingleCarrierProgressV1.mjs'
+      - '.github/workflows/stdio-single-carrier-progress.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact single-carrier oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/StdioSingleCarrierProgressV1.mjs)" = 0b985b69f251d0b7d487e1ba36af3cbe8338dce6
+          node formal/StdioSingleCarrierProgressV1.mjs
+          git diff --exit-code HEAD --

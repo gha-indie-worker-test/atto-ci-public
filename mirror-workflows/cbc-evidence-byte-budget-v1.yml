@@ -1,0 +1,39 @@
+name: CBC evidence byte accounting (host reference only)
+on:
+  pull_request:
+    paths:
+      - 'src/cbc-byte-budget-v1.mjs'
+      - 'tests/cbc-byte-budget-v1.test.mjs'
+      - 'formal/CbcByteBudgetV1.smt2'
+      - '.github/workflows/cbc-evidence-byte-budget-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact source and execute host tests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node --test tests/cbc-byte-budget-v1.test.mjs
+          git diff --exit-code
+      - name: Replay arithmetic obligations
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\n' > /tmp/cbc-expected
+          z3 formal/CbcByteBudgetV1.smt2 > /tmp/cbc-actual
+          cat /tmp/cbc-actual
+          diff -u /tmp/cbc-expected /tmp/cbc-actual
+          git diff --exit-code

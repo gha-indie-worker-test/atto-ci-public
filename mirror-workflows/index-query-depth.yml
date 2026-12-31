@@ -1,0 +1,26 @@
+name: Index query depth reference
+on:
+  push:
+    paths: ['formal/index-query-depth-v1/**', '.github/workflows/index-query-depth.yml']
+  pull_request:
+    paths: ['formal/index-query-depth-v1/**', '.github/workflows/index-query-depth.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exhaustive graph model and symbolic proof
+        run: |
+          set -euo pipefail
+          node formal/index-query-depth-v1/query_depth_model.mjs | tee graph.txt
+          grep -Fx 'QUERY_DEPTH_MODEL {"cases":122880,"allowed":46976,"denied":75904,"warmOnlyMutants":8128,"minMutants":2144}' graph.txt
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -smt2 formal/index-query-depth-v1/query_depth.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt

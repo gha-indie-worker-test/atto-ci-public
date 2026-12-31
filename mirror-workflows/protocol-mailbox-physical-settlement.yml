@@ -1,0 +1,24 @@
+name: Protocol mailbox physical settlement model
+on:
+  pull_request:
+    paths:
+      - 'models/protocol-mailbox-physical-settlement-v1.mjs'
+      - '.github/workflows/protocol-mailbox-physical-settlement.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - name: Execute finite closure and replay mutation witnesses
+        run: node models/protocol-mailbox-physical-settlement-v1.mjs

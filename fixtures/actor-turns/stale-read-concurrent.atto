@@ -1,0 +1,16 @@
+// Two receives read the same balance, suspend, then both pay from it.
+define actor Till as
+  state { let int balance = 1; let int paid = 0; }
+  susp receive(ActorMail<int> mail): void using state.read, state.write {
+    val int seen = self.handle_state(critical-read |s| -> s.balance);
+    await process.sleep_async(20);
+    if seen > 0 { self.handle_state(critical-write |s| -> { s.balance = seen - 1; s.paid = s.paid + 1; }); }
+    val int paid = self.handle_state(critical-read |s| -> s.paid);
+    stdio.println("paid " + to_string(paid));
+  }
+end
+pub susp fnc main(): int {
+  val t = await spawn Till();
+  t.send(1); t.send(1);
+  return 0;
+}

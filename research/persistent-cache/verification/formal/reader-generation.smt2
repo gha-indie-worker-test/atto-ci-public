@@ -1,0 +1,53 @@
+; Abstract per-slot lease ownership and generation fence. No wrap permitted.
+; Serialized transitions; no claim of OS or compiler refinement.
+(set-logic QF_LIA)
+(declare-const g Int)
+(declare-const t Int)
+(declare-const maxg Int)
+(declare-const active Bool)
+(assert (and (<= 0 g) (<= g maxg) (> maxg 0) (<= 0 t) (<= t maxg)))
+(define-fun release () Bool (and active (= t g)))
+; stale token cannot release current generation
+(push)
+(assert release)
+(assert (< t g))
+(check-sat)
+(pop)
+; inactive token cannot release twice
+(push)
+(assert release)
+(assert (not active))
+(check-sat)
+(pop)
+; successor preserves bounds and excludes all previously issued tokens
+(push)
+(assert (not active))
+(assert (< g maxg))
+(assert (<= t g))
+(assert (or (> (+ g 1) maxg) (= t (+ g 1))))
+(check-sat)
+(pop)
+; saturation excludes a successor acquisition
+(push)
+(assert (= g maxg))
+(assert (< g maxg))
+(check-sat)
+(pop)
+; mutation: omit generation check
+(push)
+(assert active)
+(assert (< t g))
+(check-sat)
+(pop)
+; mutation: allow wrapping to generation zero
+(push)
+(assert (= g maxg))
+(assert (= t 0))
+(assert (= t (ite (= g maxg) 0 (+ g 1))))
+(check-sat)
+(pop)
+; valid release remains possible
+(push)
+(assert release)
+(check-sat)
+(pop)

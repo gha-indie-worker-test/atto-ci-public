@@ -1,0 +1,299 @@
+{
+  "schema": "atto.actor-execution-durability-target.v1",
+  "status": "TARGET_NOT_GUEST_EXECUTED",
+  "attribution": "AI-assisted by OpenAI ChatGPT",
+  "normative": "atto-lang/atto-spec/spec/22-concurrency-and-shared-ownership.md",
+  "companion": "docs/ACTOR_EXECUTION_DURABILITY_TARGET.md",
+  "scope": "Scenario plan only; no source fixture or backend result is asserted. Existing related contracts remain authoritative for their own scope.",
+  "backend_targets": [
+    "java",
+    "rs",
+    "llvm",
+    "net",
+    "cranelift",
+    "js",
+    "forge",
+    "wasmtime"
+  ],
+  "model_evidence": {
+    "kind": "MODEL_ONLY",
+    "repository": "atto-lang/atto-formal-verification",
+    "commit": "22da677033f17055bcf8cbf62234e4af171088c3",
+    "blob": "bb1c5534d9d8a4169c9f032b07dfc9d6c02d671e",
+    "cases_partially_explored": [
+      "AED-01",
+      "AED-02",
+      "AED-05",
+      "AED-06"
+    ],
+    "guest_promotion": false
+  },
+  "cases": [
+    {
+      "id": "AED-01",
+      "phase": "runtime",
+      "scenario": [
+        "ordinary actor; independent frames; DATA capacity >=2",
+        "admit receive A; hold it live",
+        "admit receive B before A retires",
+        "release both"
+      ],
+      "expect": [
+        "two distinct live DATA tickets",
+        "physical overlap only claimed with measured concurrent guest work on multithread profile"
+      ],
+      "related_contracts": [
+        "actor-scheduler-domains-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-02",
+      "phase": "runtime",
+      "scenario": [
+        "serial actor; DATA A suspends",
+        "offer DATA B",
+        "wake A with valid wait receipt",
+        "retire A",
+        "admit B"
+      ],
+      "expect": [
+        "B not live before A retires",
+        "A resumes with same invocation identity",
+        "no dedicated thread requirement"
+      ],
+      "related_contracts": [
+        "actor-dispatch-ticket-generation-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-03",
+      "phase": "runtime",
+      "scenario": [
+        "serial receive A suspends with no critical loan held",
+        "invoke independent method M",
+        "complete M while A remains live"
+      ],
+      "expect": [
+        "M completes without consuming A DATA reservation",
+        "competing state loans still checked"
+      ],
+      "related_contracts": [
+        "actor-execution-classes-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-04",
+      "phase": "compile_and_runtime",
+      "scenario": [
+        "try conflicting read/write loans",
+        "try illegal escaping loan in separate negative fixture",
+        "run legal nonconflicting fixture"
+      ],
+      "expect": [
+        "no overlapping incompatible loans",
+        "escape rejected before emission",
+        "legal fixture succeeds"
+      ],
+      "related_contracts": [],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-05",
+      "phase": "runtime",
+      "scenario": [
+        "retire invocation A",
+        "reuse physical slot for B in same incarnation",
+        "replay A completion/cancel/wake",
+        "cancel B; hold cleanup pending",
+        "complete authorized cleanup once; replay it",
+        "recover and replay prior incarnation ticket"
+      ],
+      "expect": [
+        "B unaffected by stale or foreign authority",
+        "cancellation retains capacity through authorized retirement",
+        "no repeated cleanup or capacity credit",
+        "wait receipts distinguish consecutive waits within same invocation"
+      ],
+      "related_contracts": [
+        "actor-dispatch-ticket-generation-v1.json",
+        "actor-finalization-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-06",
+      "phase": "runtime",
+      "scenario": [
+        "checkpoint actor at quiescence in each mode",
+        "recover and compare mode/authority",
+        "attempt unsupported live continuation checkpoint"
+      ],
+      "expect": [
+        "mode preserved",
+        "old authority fenced",
+        "unsupported live checkpoint fails without mutation"
+      ],
+      "related_contracts": [
+        "actor-persistence-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-07",
+      "phase": "runtime",
+      "scenario": [
+        "migrate quiescent actor",
+        "send stale completion to old placement",
+        "fork independent actor from supported checkpoint"
+      ],
+      "expect": [
+        "migration preserves identity and mode but fences prior authority",
+        "fork has distinct identity and independently owned state"
+      ],
+      "related_contracts": [
+        "actor-persistence-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-08",
+      "phase": "runtime",
+      "scenario": [
+        "execute AED-01 and AED-02 under single-carrier guest configuration"
+      ],
+      "expect": [
+        "ordinary actor admits two logically live receives if capacity allows",
+        "serial actor retains one live DATA receive",
+        "no physical concurrency claim"
+      ],
+      "related_contracts": [
+        "actor-scheduler-domains-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "AED-09",
+      "phase": "runtime_and_host_admission",
+      "scenario": [
+        "repeat AED-01/AED-02 in trusted shared, isolated and untrusted TenantVM profiles"
+      ],
+      "expect": [
+        "receive mode independent of domain",
+        "unsupported sandbox fails closed",
+        "no trusted carrier fallback"
+      ],
+      "related_contracts": [
+        "actor-execution-classes-v1.json",
+        "actor-scheduler-domains-v1.json"
+      ],
+      "evidence": {
+        "java": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED"
+      }
+    }
+  ],
+  "promotion": {
+    "required": [
+      "case_id",
+      "backend",
+      "guest_profile",
+      "compiler_head_sha",
+      "fixture_hash",
+      "source_tree_sha",
+      "toolchain",
+      "actual_stage",
+      "nonzero_ci_steps",
+      "aot_artifact_hash_for_runtime",
+      "guest_execution_for_runtime",
+      "observed_trace_or_diagnostic",
+      "independent_review"
+    ],
+    "forbidden": [
+      "host_model_as_guest_pass",
+      "zero_step_ci",
+      "interpreter_fallback",
+      "inferred_backend_parity"
+    ]
+  }
+}

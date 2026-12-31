@@ -1,0 +1,43 @@
+name: Experimental registry drop fail-stop reference
+on:
+  pull_request:
+    paths: ['formal/registry-socket-cancel-budget.mjs', 'formal/registry-socket-broker-join.mjs', 'formal/registry-shutdown-poll.mjs', 'formal/registry-drop-debt-fail-stop.mjs', '.github/workflows/registry-drop-debt-fail-stop.yml']
+  push:
+    branches: [main]
+    paths: ['formal/registry-socket-cancel-budget.mjs', 'formal/registry-socket-broker-join.mjs', 'formal/registry-shutdown-poll.mjs', 'formal/registry-drop-debt-fail-stop.mjs', '.github/workflows/registry-drop-debt-fail-stop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Reject foreign or missing PR repository identity before checkout
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          BASE_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            [[ "$HEAD_ID" =~ ^[1-9][0-9]*$ && "$BASE_ID" =~ ^[1-9][0-9]*$ && "$HEAD_ID" == "$BASE_ID" ]]
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact fail-stop policy model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/registry-drop-debt-fail-stop.mjs)" = 9d03373953e5b0c1506c7f24064aff4a0fade9e3
+          node formal/registry-drop-debt-fail-stop.mjs
+          test "$(git hash-object formal/registry-shutdown-poll.mjs)" = 81ff7092a4ecd2cacd777161c84f2007b7a4e4f7
+          node formal/registry-shutdown-poll.mjs
+          test "$(git hash-object formal/registry-socket-broker-join.mjs)" = 74872d04b045cb624170c226a1f604b64546001a
+          node formal/registry-socket-broker-join.mjs
+          test "$(git hash-object formal/registry-socket-cancel-budget.mjs)" = b9caf780d817014fae12beaee6bf9d29ebe49836
+          node formal/registry-socket-cancel-budget.mjs
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

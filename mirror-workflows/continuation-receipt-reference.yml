@@ -1,0 +1,59 @@
+name: Continuation receipt reference models (abstract only)
+on:
+  pull_request:
+    paths:
+      - 'formal/single-use-pin-receipts.mjs'
+      - 'formal/two-slot-pin-receipts.mjs'
+      - 'formal/ContinuationCapacityInduction.smt2'
+      - 'formal/verify-capacity.mjs'
+      - 'formal/ReceiptIdentityInduction.smt2'
+      - 'formal/verify-receipt-identity.mjs'
+      - 'formal/ReceiptCardinalityInduction.smt2'
+      - 'formal/verify-receipt-cardinality.mjs'
+      - '.github/workflows/continuation-receipt-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require same-repository head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Bind exact head and reference files
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/single-use-pin-receipts.mjs)" = 5f4f5d2208f4607a591baedbd0db0d2f1a4a1a7b
+          test "$(git hash-object formal/two-slot-pin-receipts.mjs)" = 0d2392c107db39c8de2c6caab11c00b0f10e031a
+          test "$(git hash-object formal/verify-capacity.mjs)" = 7912f3c15a69933d94fbe1b6592f193f39488d92
+          test "$(git hash-object formal/ContinuationCapacityInduction.smt2)" = a2d081000b03163d90a88ca97a6e9d93fc248f36
+          test "$(git hash-object formal/ReceiptIdentityInduction.smt2)" = 48cd8605d8b88a30b2536640d7d81150a657f3ba
+          test "$(git hash-object formal/verify-receipt-identity.mjs)" = c5feb3a68b1efb1dbdf08332c378471814af2e3a
+          test "$(git hash-object formal/ReceiptCardinalityInduction.smt2)" = ae4bbc36fe6e5f66b9836e0ad13fea668c94e9da
+          test "$(git hash-object formal/verify-receipt-cardinality.mjs)" = d8a85271d7abeea02facacf65b7fa7187a477796
+          git rev-parse HEAD 'HEAD^{tree}'
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          node --version
+      - name: Execute reference models and mutations
+        run: |
+          set -euo pipefail
+          node formal/single-use-pin-receipts.mjs
+          node formal/two-slot-pin-receipts.mjs
+          node formal/verify-capacity.mjs
+          node formal/verify-receipt-identity.mjs
+          node formal/verify-receipt-cardinality.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          echo 'ABSTRACT_REFERENCE_ONLY; no runtime refinement, guest, release or external-source authorization'

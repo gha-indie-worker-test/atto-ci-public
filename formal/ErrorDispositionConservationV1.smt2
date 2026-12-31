@@ -1,0 +1,103 @@
+; Two distinct obligation occurrences, atomic serialized transitions.
+; State: 0 absent, 1 owner A, 2 owner B, 3 discharged.
+; Operations: 0 inspect, 1 log, 2 refused transfer, 3 accepted transfer,
+; 4 checked disposition, 5 forbidden discard. All others denied.
+; Owner/epoch credentials and checked disposition/consumer are modeled facts.
+; No implementation, concurrency, termination or unbounded-storage claim.
+(set-logic QF_LIA)
+(declare-const s0 Int)
+(declare-const s1 Int)
+(declare-const g0 Int)
+(declare-const g1 Int)
+(declare-const slot Int)
+(declare-const actor Int)
+(declare-const token Int)
+(declare-const op Int)
+(declare-const consumer Bool)
+(declare-const disposition Bool)
+(define-fun live ((s Int)) Bool (or (= s 1) (= s 2)))
+(assert (and (<= 0 s0 3) (<= 0 s1 3) (>= g0 0) (>= g1 0)
+             (or (= slot 0) (= slot 1)) (or (= actor 1) (= actor 2))))
+(define-fun current () Int (ite (= slot 0) s0 s1))
+(define-fun generation () Int (ite (= slot 0) g0 g1))
+(define-fun auth () Bool (and (live current) (= current actor) (= token generation)))
+(define-fun transfer () Bool (and auth (= op 3) consumer))
+(define-fun resolve () Bool (and auth (= op 4) disposition))
+(define-fun next () Int (ite transfer (- 3 current) (ite resolve 3 current)))
+(define-fun nextgen () Int (ite transfer (+ generation 1) generation))
+(define-fun n0 () Int (ite (= slot 0) next s0))
+(define-fun n1 () Int (ite (= slot 1) next s1))
+(define-fun ng0 () Int (ite (= slot 0) nextgen g0))
+(define-fun ng1 () Int (ite (= slot 1) nextgen g1))
+(define-fun exit-ok ((a Int)) Bool (and (distinct n0 a) (distinct n1 a)))
+; Issued occurrences remain live or discharged; absent/resolved states do not change.
+(push)
+(assert (or (and (distinct s0 0) (= n0 0)) (and (distinct s1 0) (= n1 0))
+            (and (not (live current)) (distinct next current))))
+(check-sat)
+(pop)
+; Observation/refusal/discard cannot alter state or epoch.
+(push)
+(assert (and (or (= op 0) (= op 1) (= op 2) (= op 5))
+             (or (distinct next current) (distinct nextgen generation))))
+(check-sat)
+(pop)
+; Unauthorized operation cannot mutate.
+(push)
+(assert (and (not auth) (or (distinct next current) (distinct nextgen generation))))
+(check-sat)
+(pop)
+; Transfer conserves a live obligation and fences old token.
+(push)
+(assert (and transfer (or (not (live next)) (= next current) (<= nextgen generation))))
+(check-sat)
+(pop)
+; Only verified disposition can turn live into resolved.
+(push)
+(assert (and (live current) (= next 3) (not resolve)))
+(check-sat)
+(pop)
+; Sibling occurrence remains independent.
+(push)
+(assert (or (and (= slot 0) (or (distinct n1 s1) (distinct ng1 g1)))
+            (and (= slot 1) (or (distinct n0 s0) (distinct ng0 g0)))))
+(check-sat)
+(pop)
+; A local exit cannot abandon either owned obligation.
+(push)
+(assert (and (exit-ok actor) (or (= n0 actor) (= n1 actor))))
+(check-sat)
+(pop)
+; Failed consumer admission cannot lose the source obligation.
+(push)
+(assert (and auth (= op 3) (not consumer) (or (distinct next current) (distinct nextgen generation))))
+(check-sat)
+(pop)
+; Nonvacuity: successful transfer followed by rightful new ownership.
+(push)
+(assert (and transfer (= current 1) (= next 2) (= nextgen (+ token 1))))
+(check-sat)
+(pop)
+; Mutant: treating logging as disposition would destroy a live obligation.
+(push)
+(define-fun log-mutant () Int (ite (and auth (= op 1)) 3 next))
+(assert (and auth (= op 1) (= log-mutant 3) (live next)))
+(check-sat)
+(pop)
+; Mutant: dropping epoch authentication admits stale token.
+(push)
+(define-fun stale-mutant () Bool (and (live current) (= current actor) (= op 4) disposition))
+(assert (and stale-mutant (distinct token generation) (not resolve)))
+(check-sat)
+(pop)
+; Mutant: exit checks only first occurrence.
+(push)
+(assert (and (distinct n0 actor) (= n1 actor) (not (exit-ok actor))))
+(check-sat)
+(pop)
+; Mutant: admission failure resolves rather than preserving original.
+(push)
+(define-fun refusal-mutant () Int (ite (and auth (= op 3) (not consumer)) 3 next))
+(assert (and auth (= op 3) (not consumer) (= refusal-mutant 3) (live next)))
+(check-sat)
+(pop)

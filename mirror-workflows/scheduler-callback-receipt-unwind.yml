@@ -1,0 +1,25 @@
+name: Scheduler callback receipt unwind (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/scheduler-callback-receipt-unwind.mjs, .github/workflows/scheduler-callback-receipt-unwind.yml]
+  push:
+    branches: [main]
+    paths: [verification/scheduler-callback-receipt-unwind.mjs, .github/workflows/scheduler-callback-receipt-unwind.yml]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact model and transcript
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters verification/scheduler-callback-receipt-unwind.mjs)" = 548b3a4d53d4bf71f0f2f397ec1c0034ffb70c72
+          node verification/scheduler-callback-receipt-unwind.mjs > "$RUNNER_TEMP/model-output"
+          cat "$RUNNER_TEMP/model-output"
+          test "$(cat "$RUNNER_TEMP/model-output")" = '{"baseline":{"states":165,"edges":324,"denied":1656,"constructiveRetirement":165},"mutants":{"dequeue_refund":{"why":"credit conservation","trace":["send","dispatch"]},"return_refund":{"why":"credit conservation","trace":["send","dispatch","return"]},"stop_refund":{"why":"credit conservation","trace":["send","dispatch","stop"]},"ack_before_cleanup":{"why":"ACK before callback cleanup","trace":["send","dispatch","return","ack"]},"early_retire":{"why":"retirement with ownership debt","trace":["send","dispatch","fault","retire"]}}}'

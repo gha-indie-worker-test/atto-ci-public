@@ -1,0 +1,34 @@
+name: Conditional return symbolic terminal prefix
+on:
+  pull_request:
+    paths:
+      - 'formal/conditional-return-terminal-prefix.smt2'
+      - 'formal/conditional-return-inductive-prefix.smt2'
+      - 'formal/conditional-return-proof-replay.mjs'
+      - '.github/workflows/conditional-return-terminal-prefix.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact source and symbolic model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          proof=formal/conditional-return-terminal-prefix.smt2
+          test "$(git hash-object "$proof")" = c9c4b15dc3437108588d80aeeb6a171ed2ba84ff
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          test "$(git hash-object formal/conditional-return-inductive-prefix.smt2)" = e77973e8be050bc4e226745733c03be36513334e
+          test "$(git hash-object formal/conditional-return-proof-replay.mjs)" = 349fedb993cef051d2d6f04fade9581e517efe03
+          node --version
+          node formal/conditional-return-proof-replay.mjs formal

@@ -1,0 +1,32 @@
+name: SPSC mailbox host handoff reference
+on:
+  pull_request:
+    paths:
+      - 'tests/mailbox-spsc-handoff-v1.c'
+      - '.github/workflows/mailbox-spsc-handoff-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute native reference and minimal HB graph
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/mailbox-spsc-handoff-v1.c)" = bc1b76b6f61ec65fa5e7e16ac197b7704089a271
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for opt in 0 3; do
+            gcc -std=c11 -O"$opt" -Wall -Wextra -Werror -pthread tests/mailbox-spsc-handoff-v1.c -o "$RUNNER_TEMP/spsc-$opt"
+            timeout 25 "$RUNNER_TEMP/spsc-$opt"
+          done
+          clang -std=c11 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined tests/mailbox-spsc-handoff-v1.c -o "$RUNNER_TEMP/spsc-san"
+          timeout 25 "$RUNNER_TEMP/spsc-san"

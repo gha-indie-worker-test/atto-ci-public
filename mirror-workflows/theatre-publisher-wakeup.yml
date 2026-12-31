@@ -1,0 +1,37 @@
+name: "Theatre publisher wakeup and exhaustion (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreAtomicPublisher.cpp'
+      - 'formal/TheatrePublisherExhaustion.cpp'
+      - 'formal/TheatrePublisherWakeReference.mjs'
+      - '.github/workflows/theatre-publisher-wakeup.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreAtomicPublisher.cpp'
+      - 'formal/TheatrePublisherExhaustion.cpp'
+      - 'formal/TheatrePublisherWakeReference.mjs'
+      - '.github/workflows/theatre-publisher-wakeup.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check rank and persistent predicate wakeup model
+        run: node formal/TheatrePublisherWakeReference.mjs
+      - name: Exercise actual ledger generation range
+        run: |
+          set -euo pipefail
+          sed '/^int main()/,$d' formal/TheatreAtomicPublisher.cpp > "$RUNNER_TEMP/ledger.hpp"
+          test -s "$RUNNER_TEMP/ledger.hpp"
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags -I"$RUNNER_TEMP" formal/TheatrePublisherExhaustion.cpp -o "$RUNNER_TEMP/witness"
+            timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -Fx 'generations=65535 stale_checks=196605 exhaustion=1 other_owner_progress=1 close_wake=1' "$RUNNER_TEMP/receipt"
+          done

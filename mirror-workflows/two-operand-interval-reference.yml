@@ -1,0 +1,40 @@
+name: independently qualify two-operand interval reference
+on:
+  pull_request:
+    paths:
+      - 'formal/TwoOperandInterval.smt2'
+      - '.github/workflows/two-operand-interval-reference.yml'
+  push:
+    branches: ['main','formal/current-main-two-operand-interval-20261204']
+    paths:
+      - 'formal/TwoOperandInterval.smt2'
+      - '.github/workflows/two-operand-interval-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Exact abstract model qualification
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/TwoOperandInterval.smt2)" = 34ffdf3101d052d9dc57442a11befb81f618b284
+          timeout 60 z3 formal/TwoOperandInterval.smt2 > "$RUNNER_TEMP/interval.log"
+          cat "$RUNNER_TEMP/interval.log"
+          grep -E '^(sat|unsat|unknown)$' "$RUNNER_TEMP/interval.log" > "$RUNNER_TEMP/answers"
+          { for i in {1..20}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff - "$RUNNER_TEMP/answers"
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

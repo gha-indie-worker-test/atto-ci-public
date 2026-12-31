@@ -1,0 +1,37 @@
+name: Contextual allocator reference models (host only)
+on:
+  pull_request:
+    paths:
+      - 'tests/contextual-allocator-*-model-v1.mjs'
+      - 'tests/contextual-capture-order-model-v1.mjs'
+      - '.github/workflows/contextual-allocator-model-v1.yml'
+  push:
+    paths:
+      - 'tests/contextual-allocator-*-model-v1.mjs'
+      - 'tests/contextual-capture-order-model-v1.mjs'
+      - '.github/workflows/contextual-allocator-model-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Exact source and finite reference checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          echo "HEAD=$EXPECTED_HEAD TREE=$(git rev-parse 'HEAD^{tree}')"
+          node --version
+          node tests/contextual-allocator-lifecycle-model-v1.mjs
+          node tests/contextual-allocator-interleaving-model-v1.mjs
+          node tests/contextual-capture-order-model-v1.mjs
+          echo 'HOST_REFERENCE_ONLY; COMPILER_GUEST=NOT_EXECUTED'

@@ -1,0 +1,28 @@
+name: Abstract exceptional SSA prefix induction
+on:
+  pull_request:
+    paths: ['formal/exceptional-ssa-prefix-induction.smt2','formal/verify_exceptional_ssa_prefix.py','.github/workflows/exceptional-ssa-prefix-induction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact abstract model and mutants
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/exceptional-ssa-prefix-induction.smt2)" = 13f700c429014ed2aa444ff4e2507293e39c7b72
+          test "$(git hash-object formal/verify_exceptional_ssa_prefix.py)" = 076775ca70229533876f546ee977f5dc0abf2a95
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 formal/verify_exceptional_ssa_prefix.py
+          git diff --exit-code HEAD --

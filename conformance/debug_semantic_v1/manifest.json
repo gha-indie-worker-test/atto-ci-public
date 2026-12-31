@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "status": "TARGET_NOT_EXECUTED",
+  "contract": "atto-debug-semantic-v1; atto.debug.metadata.v1 sidecar + TenantVM isolation + read-only default + honest PhysicalRawMemoryRead capability tiering",
+  "note": "Complete guest targets. Unsupported syntax, absent compiled-guest runner, or host-only harness models do not pass a conformance case. Managed runtimes must never fabricate raw memory bytes; missing PhysicalRawMemoryRead must explicitly return UNSUPPORTED_CAPABILITY.",
+  "capabilityTiers": {
+    "coreSemantic": [
+      "SemanticStateRead",
+      "ActorGraphRead",
+      "OwnershipGraphRead",
+      "StaticLifetimeMetadata"
+    ],
+    "optionalHardware": [
+      "PhysicalRawMemoryRead",
+      "InstructionStepping"
+    ]
+  },
+  "backendRoles": {
+    "java": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "net-nativeaot": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "rs": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "hdl": "NOT_EXECUTED",
+    "realtime": "NOT_EXECUTED",
+    "self-hosted": "NOT_EXECUTED"
+  },
+  "cases": [
+    {
+      "id": "dbg_01_actor_heap_ownership",
+      "file": "dbg_01_actor_heap_ownership.atto",
+      "kind": "positive",
+      "requiredCapabilities": [
+        "SemanticStateRead",
+        "ActorGraphRead",
+        "OwnershipGraphRead",
+        "StaticLifetimeMetadata"
+      ],
+      "sessionPolicy": {
+        "readOnly": true,
+        "tenantScope": "tenant_alpha"
+      },
+      "expected": {
+        "kind": "semantic-debug-assertions",
+        "assertions": [
+          "inspect_allocation returns exact owner_actor_id matching producer actor",
+          "inspect_allocation returns shared_reader_actors containing consumer actor",
+          "inspect_allocation reports non-empty static reclamation_site from atto.debug.metadata.v1",
+          "execution completes with zero guest mutations from debugger session"
+        ]
+      }
+    },
+    {
+      "id": "dbg_02_tenant_isolation_negative",
+      "file": "dbg_02_tenant_isolation_negative.atto",
+      "kind": "negative-receipt",
+      "requiredCapabilities": [
+        "SemanticStateRead",
+        "OwnershipGraphRead"
+      ],
+      "sessionPolicy": {
+        "readOnly": true,
+        "tenantScope": "tenant_a"
+      },
+      "expected": {
+        "kind": "debug-error-receipt",
+        "errorCode": "PERMISSION_DENIED",
+        "forbidInformationLeak": [
+          "type_name",
+          "size_bytes",
+          "allocation_exists"
+        ],
+        "matchedPositive": "dbg_01_actor_heap_ownership"
+      }
+    },
+    {
+      "id": "dbg_03_readonly_policy_negative",
+      "file": "dbg_03_readonly_policy_negative.atto",
+      "kind": "negative-receipt",
+      "requiredCapabilities": [
+        "SemanticStateRead"
+      ],
+      "sessionPolicy": {
+        "readOnly": true,
+        "tenantScope": "tenant_alpha"
+      },
+      "expected": {
+        "kind": "debug-error-receipt",
+        "errorCode": "READ_ONLY_SESSION",
+        "reason": "Default live-attach sessions are strictly read-only; heap or actor-state mutation must fail closed.",
+        "matchedPositive": "dbg_01_actor_heap_ownership"
+      }
+    },
+    {
+      "id": "dbg_04_physical_memory_capability",
+      "file": "dbg_04_physical_memory_capability.atto",
+      "kind": "capability-tiered",
+      "requiredCapabilities": [
+        "SemanticStateRead"
+      ],
+      "optionalCapabilities": [
+        "PhysicalRawMemoryRead"
+      ],
+      "sessionPolicy": {
+        "readOnly": true,
+        "tenantScope": "tenant_alpha"
+      },
+      "expected": {
+        "kind": "capability-gated-inspect-physical",
+        "whenAdvertised": {
+          "capability": "PhysicalRawMemoryRead",
+          "requiredFields": [
+            "address",
+            "alignment",
+            "raw_bytes_hex"
+          ]
+        },
+        "whenNotAdvertised": {
+          "errorCode": "UNSUPPORTED_CAPABILITY",
+          "forbidSimulatedBytes": true,
+          "forbidSilentPass": true
+        }
+      }
+    }
+  ]
+}

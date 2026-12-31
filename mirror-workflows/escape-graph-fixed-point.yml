@@ -1,0 +1,23 @@
+name: Escape graph fixed point
+on:
+  pull_request:
+    paths:
+      - 'formal/EscapeGraphFixedPointV1.smt2'
+      - '.github/workflows/escape-graph-fixed-point.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          z3 formal/EscapeGraphFixedPointV1.smt2 | tee "$RUNNER_TEMP/escape.log"
+          grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/escape.log" > "$RUNNER_TEMP/results"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/results"

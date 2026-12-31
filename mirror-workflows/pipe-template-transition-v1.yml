@@ -1,0 +1,57 @@
+name: Pipe template abstract transition invariants
+on:
+  pull_request:
+    paths:
+      - 'formal/pipe_template_transition_v1.smt2'
+      - 'formal/sql_pipe_binding_protocol_v1.smt2'
+      - 'formal/sql_pipe_cancellation_model_v1.mjs'
+      - 'contracts/pipe-template-strings-v1.json'
+      - 'tests/pipe-template-evidence-v1.mjs'
+      - '.github/workflows/pipe-template-transition-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/pipe_template_transition_v1.smt2'
+      - 'formal/sql_pipe_binding_protocol_v1.smt2'
+      - 'formal/sql_pipe_cancellation_model_v1.mjs'
+      - 'contracts/pipe-template-strings-v1.json'
+      - 'tests/pipe-template-evidence-v1.mjs'
+      - '.github/workflows/pipe-template-transition-v1.yml'
+permissions:
+  contents: read
+jobs:
+  abstract-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Run abstract counterexample and cancellation checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          actual="$(z3 -smt2 formal/pipe_template_transition_v1.smt2)"
+          printf "%s\n" "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..6})"
+          test "$actual" = "$expected"
+          binding="$(z3 -smt2 formal/sql_pipe_binding_protocol_v1.smt2)"
+          printf "%s\n" "$binding"
+          binding_expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n')"
+          test "$binding" = "$binding_expected"
+          git hash-object formal/sql_pipe_binding_protocol_v1.smt2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object formal/pipe_template_transition_v1.smt2
+          node formal/sql_pipe_cancellation_model_v1.mjs
+          git hash-object formal/sql_pipe_cancellation_model_v1.mjs
+          node tests/pipe-template-evidence-v1.mjs
+          echo 'ABSTRACT_MODEL_ONLY: no compiler refinement or guest proof'

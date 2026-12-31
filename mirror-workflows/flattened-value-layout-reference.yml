@@ -1,0 +1,85 @@
+name: Flattened value layouts (HOST MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'verification/flattened-line-layout-v1.smt2'
+      - 'verification/flattened-mixed-layout-v1.test.mjs'
+      - 'verification/flattened-layout-symbolic.mjs'
+      - 'verification/flattened-aggregate-copy-v1.smt2'
+      - '.github/workflows/flattened-value-layout-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Same-repository PR only
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test -n "$HEAD_ID"; test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify source head and execute mixed-width oracle
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          echo "MODEL_TREE=$(git rev-parse HEAD^{tree})"
+          node --test verification/flattened-mixed-layout-v1.test.mjs
+      - name: Install solver
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Require all ten proofs and four satisfiable controls in order
+        run: |
+          set -euo pipefail
+          z3 --version
+          expected=$(mktemp)
+          actual=$(mktemp)
+          trap 'rm -f "$expected" "$actual"' EXIT
+          for _ in {1..10}; do echo unsat; done > "$expected"
+          for _ in {1..4}; do echo sat; done >> "$expected"
+          z3 verification/flattened-line-layout-v1.smt2 > "$actual"
+          diff -u "$expected" "$actual"
+          echo "HOST_MODEL_ONLY: no compiler or guest parity is certified"
+      - name: Check all 101 ordered mixed-width SMT verdicts
+        run: |
+          set -euo pipefail
+          model=$(mktemp)
+          expected=$(mktemp)
+          actual=$(mktemp)
+          trap 'rm -f "$model" "$expected" "$actual" "$actual.err"' EXIT
+          node verification/flattened-layout-symbolic.mjs > "$model"
+          for _ in {1..2}; do
+            for _ in {1..4}; do echo unsat; done
+            echo sat
+          done > "$expected"
+          for _ in {1..11}; do
+            for _ in {1..7}; do echo unsat; done
+            echo sat
+          done >> "$expected"
+          for _ in {1..3}; do echo sat; done >> "$expected"
+          timeout 480s z3 "$model" > "$actual" 2> "$actual.err"
+          test ! -s "$actual.err"
+          diff -u "$expected" "$actual"
+          echo 'HOST_MODEL_ONLY: 85 UNSAT obligations and 16 SAT controls'
+      - name: Check nested aggregate snapshot copy and frame conditions
+        run: |
+          set -euo pipefail
+          expected=$(mktemp)
+          actual=$(mktemp)
+          trap 'rm -f "$expected" "$actual"' EXIT
+          for _ in {1..7}; do echo unsat; done > "$expected"
+          for _ in {1..4}; do echo sat; done >> "$expected"
+          z3 verification/flattened-aggregate-copy-v1.smt2 > "$actual"
+          diff -u "$expected" "$actual"
+          echo 'HOST_MODEL_ONLY: 7 UNSAT obligations and 4 SAT controls'

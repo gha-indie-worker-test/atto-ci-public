@@ -1,0 +1,84 @@
+name: Inline factory scalar v1 — Rust and Cranelift guest parity
+on:
+  pull_request:
+    paths:
+      - 'fixtures/inline-factory-scalar-v1/**'
+      - '.github/workflows/inline-factory-scalar-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  current-backend-guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact conformance source tree and manifest
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object fixtures/inline-factory-scalar-v1/manifest.json)" = '505430c606f28d3033ce6b21d4e68d781509242e'
+          test "$(git hash-object fixtures/inline-factory-scalar-v1/run.mjs)" = '2f5213a904611820e8ed04e9c4eaa8380e9f16b1'
+          node --version
+          git log -1 --format='CONFORMANCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: '1.99.1'
+      - name: Fetch immutable public Rust compiler main without cross-org credentials
+        env:
+          SOURCE_HEAD: '5b2096a7b16476771ee6401140324e0632c4f6a1'
+          SOURCE_TREE: '9c0e2acbf4919d84a3250389bc8e0d577ab65b5d'
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init rust-source
+          git -C rust-source -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
+          git -C rust-source checkout --detach FETCH_HEAD
+          test "$(git -C rust-source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C rust-source write-tree)" = "$SOURCE_TREE"
+          test "$(git -C rust-source hash-object src/check/inline_factory.rs)" = 'fb4faebee10751630bf1fc9ee9e0dfd9ad439f62'
+          test "$(git -C rust-source hash-object tests/inline_factory_wasm.mjs)" = '453ebb59deb2ec896c8c3da7a4aad7102b6aa330'
+          cargo build --locked --release --manifest-path rust-source/Cargo.toml --bin attoc
+          test -x rust-source/target/release/attoc
+      - name: Fetch immutable public Cranelift compiler main without cross-org credentials
+        env:
+          SOURCE_HEAD: '78f915d3a95b95f74e75114e1776e7e1870c6505'
+          SOURCE_TREE: 'a121c9cf6b70e9a9d81c3c4f4c6cd6ca846b576a'
+        run: |
+          set -euo pipefail
+          git init cranelift-source
+          git -C cranelift-source -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git "$SOURCE_HEAD"
+          git -C cranelift-source checkout --detach FETCH_HEAD
+          test "$(git -C cranelift-source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C cranelift-source write-tree)" = "$SOURCE_TREE"
+          cargo build --locked --release --manifest-path cranelift-source/Cargo.toml --bin attoc-cranelift
+          test -x cranelift-source/target/release/attoc-cranelift
+      - name: Execute shared guest corpus on the Rust native-to-Wasm compiler
+        env:
+          CONFORMANCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          node fixtures/inline-factory-scalar-v1/run.mjs rust "$GITHUB_WORKSPACE/rust-source/target/release/attoc" "$GITHUB_WORKSPACE/fixtures/inline-factory-scalar-v1"
+          test "$(git rev-parse HEAD)" = "$CONFORMANCE_HEAD"
+      - name: Execute shared guest corpus on the Cranelift object compiler
+        env:
+          CONFORMANCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          node fixtures/inline-factory-scalar-v1/run.mjs cranelift "$GITHUB_WORKSPACE/cranelift-source/target/release/attoc-cranelift" "$GITHUB_WORKSPACE/fixtures/inline-factory-scalar-v1"
+          test "$(git rev-parse HEAD)" = "$CONFORMANCE_HEAD"
+      - name: Recheck all three immutable source identities
+        run: |
+          set -euo pipefail
+          test "$(git -C rust-source rev-parse HEAD)" = '5b2096a7b16476771ee6401140324e0632c4f6a1'
+          test "$(git -C rust-source write-tree)" = '9c0e2acbf4919d84a3250389bc8e0d577ab65b5d'
+          test "$(git -C cranelift-source rev-parse HEAD)" = '78f915d3a95b95f74e75114e1776e7e1870c6505'
+          test "$(git -C cranelift-source write-tree)" = 'a121c9cf6b70e9a9d81c3c4f4c6cd6ca846b576a'
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object fixtures/inline-factory-scalar-v1/manifest.json)" = '505430c606f28d3033ce6b21d4e68d781509242e'
+          echo 'INLINE_FACTORY_SCALAR_V1_RUST_CRANELIFT_PARITY_PASS'

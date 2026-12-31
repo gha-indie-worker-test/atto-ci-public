@@ -1,0 +1,49 @@
+name: RNG formal core (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/random_binary_remainder_step.smt2'
+      - 'formal/random_range_arithmetic_bounds.smt2'
+      - 'models/random_stream_ownership_bounded_v1.mjs'
+      - 'models/random_stream_ownership_bounded_v2.mjs'
+      - 'models/random_stream_transfer_replay_v3.mjs'
+      - 'models/random_stream_multi_ticket_v4.mjs'
+      - '.github/workflows/rng-formal-core.yml'
+  push:
+    branches: [proposal/rng-formal-core-v1]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact arithmetic and bounded ownership obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          set -euo pipefail
+          for pair in formal/random_binary_remainder_step.smt2:32d0cc39ddbf3c0e7ad161906962ff8d947108c8 formal/random_range_arithmetic_bounds.smt2:6da8ccdcd60dd8076d92b7eeb78af65dc8cf6877 models/random_stream_ownership_bounded_v1.mjs:4cc4c4d09d84bd66ea17a2dbd011b51879d8e06b models/random_stream_ownership_bounded_v2.mjs:929c3041a782b472843495855425401be9171d94 models/random_stream_transfer_replay_v3.mjs:fe6549d3f8a069a9d2e8eb36af5bdf0051263f28 models/random_stream_multi_ticket_v4.mjs:9c32dc6d06f3f3618fb57af76b9f9e7807629ce5; do
+            test "$(git hash-object "${pair%:*}")" = "${pair##*:}"
+          done
+          z3 -version
+          z3 -smt2 formal/random_binary_remainder_step.smt2 | tee "$RUNNER_TEMP/remainder.actual"
+          printf '%s\n' unsat unsat unsat sat sat > "$RUNNER_TEMP/remainder.expected"
+          diff -u "$RUNNER_TEMP/remainder.expected" "$RUNNER_TEMP/remainder.actual"
+          z3 -smt2 formal/random_range_arithmetic_bounds.smt2 | tee "$RUNNER_TEMP/range.actual"
+          printf '%s\n' unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/range.expected"
+          diff -u "$RUNNER_TEMP/range.expected" "$RUNNER_TEMP/range.actual"
+          node models/random_stream_ownership_bounded_v1.mjs
+          node models/random_stream_ownership_bounded_v2.mjs
+          node models/random_stream_transfer_replay_v3.mjs
+          node models/random_stream_multi_ticket_v4.mjs
+          git diff --exit-code HEAD --
+          echo RNG_FORMAL_CORE_PASS_HOST_ONLY

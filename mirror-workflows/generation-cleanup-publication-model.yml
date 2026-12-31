@@ -1,0 +1,27 @@
+name: Generation cleanup and competing publication (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'verification/generation_cleanup_retry.mjs'
+      - 'verification/generation_competing_publication.mjs'
+      - '.github/workflows/generation-cleanup-publication-model.yml'
+permissions:
+  contents: read
+jobs:
+  bounded-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute both bounded models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node verification/generation_cleanup_retry.mjs
+          node verification/generation_competing_publication.mjs

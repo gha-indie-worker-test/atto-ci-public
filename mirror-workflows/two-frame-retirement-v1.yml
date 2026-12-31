@@ -1,0 +1,24 @@
+name: Two frame retirement fixed point
+on:
+  pull_request:
+    paths: ['formal/two-frame-retirement-v1/**','.github/workflows/two-frame-retirement-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/two-frame-retirement-v1/**','.github/workflows/two-frame-retirement-v1.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          node formal/two-frame-retirement-v1/model.mjs | tee "$RUNNER_TEMP/result"
+          cmp formal/two-frame-retirement-v1/expected.json "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD --

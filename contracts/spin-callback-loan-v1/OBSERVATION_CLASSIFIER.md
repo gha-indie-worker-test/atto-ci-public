@@ -1,0 +1,3 @@
+# Candidate observation classification
+
+The classifier is a pure host-side decision function, not an attestation verifier. It recognizes the nine backend IDs and the five existing case contracts, requires fixture and compiler/corpus identifiers, actual-step claims, semantic diagnostic category for rejection, no artifact or guest execution on rejected cases, and an integer result of 42 for the positive guest. The unresolved stored-signature case is characterization only. No raw adapter output or self-reported receipt can qualify a compiler; an independent verifier must bind each observation to real runner steps, exact commits and generated guest results. The manifest remains NOT_EXECUTED for every backend. Host-only checks exercised 522 assertions locally. CI pending.

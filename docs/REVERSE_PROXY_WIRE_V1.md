@@ -1,0 +1,3 @@
+# Reverse proxy wire conformance v1
+
+A separate gate from cross-process actor IPC and host HTTP tests. Run `node tests/reverse-proxy-wire-v1.test.mjs`. The registry begins with all eleven compiler backends NOT_EXECUTED. No compiler support or parity is claimed. PASS requires exact compiler and guest tree identity, nonzero execution steps, artifact identity, target, log and all thirteen real guest obligations. UNSUPPORTED requires explicit no-artifact compiler rejection. The validator checks receipt shape and consistency, not authenticity: reviewers must independently verify logs, actual execution, artifact provenance and all assertions before changing a status. Synthetic positive/negative controls do not count as guest evidence.

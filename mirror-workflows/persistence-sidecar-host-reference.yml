@@ -1,0 +1,46 @@
+name: Persistence sidecar host reference (not guest conformance)
+on:
+  pull_request:
+    paths:
+      - 'reference/persistence-sidecar/**'
+      - 'docs/ACTOR_IDENTITY_V1.md'
+      - 'docs/PERSISTENCE_SIDECARS_RFC.md'
+      - 'docs/PERSISTENCE_SYMBOL_MODES_V1.md'
+      - '.github/workflows/persistence-sidecar-host-reference.yml'
+  push:
+    branches:
+      - 'hardening/event-sourcing-transactional-replay-20261110'
+    paths:
+      - 'reference/persistence-sidecar/**'
+      - '.github/workflows/persistence-sidecar-host-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-sidecar-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # Record and execute the exact PR head, not a synthetic merge ref.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Verify and record checked-out source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual_sha="$(git rev-parse HEAD)"
+          actual_tree="$(git rev-parse 'HEAD^{tree}')"
+          printf 'CHECKED_OUT_COMMIT=%s\nCHECKED_OUT_TREE=%s\n' "$actual_sha" "$actual_tree"
+          test "$actual_sha" = '${{ github.event.pull_request.head.sha || github.sha }}'
+          git ls-files 'reference/persistence-sidecar/*.test.mjs'
+      - name: Check SQLite host engine and run reference tests (NOT guest proof)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          node --disable-warning=ExperimentalWarning --test reference/persistence-sidecar/*.test.mjs

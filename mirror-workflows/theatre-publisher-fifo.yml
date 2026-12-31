@@ -1,0 +1,33 @@
+name: "Theatre bounded publisher FIFO (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatrePublisherQueue.cpp'
+      - 'formal/TheatrePublisherQueueReference.mjs'
+      - '.github/workflows/theatre-publisher-fifo.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatrePublisherQueue.cpp'
+      - 'formal/TheatrePublisherQueueReference.mjs'
+      - '.github/workflows/theatre-publisher-fifo.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute bounded reference and mutation controls
+        run: node formal/TheatrePublisherQueueReference.mjs
+      - name: Execute native FIFO witnesses
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all' '-O1 -g -fsanitize=thread'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatrePublisherQueue.cpp -o "$RUNNER_TEMP/witness"
+            TSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -E '^submitted=6000 taken=[0-9]+ queued_cancel=[0-9]+ active_cancel=[0-9]+ finished=[0-9]+$' "$RUNNER_TEMP/receipt"
+          done

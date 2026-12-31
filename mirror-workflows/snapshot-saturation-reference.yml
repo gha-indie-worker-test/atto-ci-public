@@ -1,0 +1,51 @@
+name: Full width snapshot exhaustion reference
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/atto_snapshot_saturation.smt2'
+      - 'verification/formal/replay_atto_snapshot_saturation.py'
+      - '.github/workflows/snapshot-saturation-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'verification/formal/atto_snapshot_saturation.smt2'
+      - 'verification/formal/replay_atto_snapshot_saturation.py'
+      - '.github/workflows/snapshot-saturation-reference.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact source and full transcript replay
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=verification/formal/atto_snapshot_saturation.smt2
+          replay=verification/formal/replay_atto_snapshot_saturation.py
+          test "$(git hash-object "$model")" = 7396f1635f9bb92a4b9521a214bd9c3674c7d404
+          test "$(git hash-object "$replay")" = f366ab641432a3ae6683b112ceb2c1143a5c559a
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libz3-4
+          scratch=$(mktemp -d "$RUNNER_TEMP/snapshot-saturation.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          timeout 60s python3 "$replay" "$model" > "$scratch/normal" 2> "$scratch/normal.err"
+          timeout 60s python3 -O "$replay" "$model" > "$scratch/optimized" 2> "$scratch/optimized.err"
+          test ! -s "$scratch/normal.err"
+          test ! -s "$scratch/optimized.err"
+          diff -u "$scratch/normal" "$scratch/optimized"
+          test "$(wc -l < "$scratch/normal")" = 8
+          grep -E '^[0-9.]+ BASE 18 UNSAT 5 SAT$' "$scratch/normal"
+          for receipt in 'wrap 3' 'admit_at_max 5' 'refund_on_retire 6' 'ignore_version 9' 'block_settle_at_max 7' 'block_close_at_max 8' 'block_retire_at_max 13'; do
+            grep -Fx "MUTANT_DETECTED $receipt" "$scratch/normal"
+          done
+          git diff --exit-code HEAD --
+          echo SNAPSHOT_SATURATION_PASS_ABSTRACT_ONLY

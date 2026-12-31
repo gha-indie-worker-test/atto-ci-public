@@ -1,0 +1,21 @@
+name: Theatre fixed-roster decision exclusivity SMT
+on:
+  pull_request:
+    paths: ['formal/TheatreFixedRosterDecisionExclusivity.smt2','.github/workflows/theatre-fixed-roster-decision.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          z3 -T:30 -smt2 formal/TheatreFixedRosterDecisionExclusivity.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nsat\nsat\nsat\nunsat\nunsat\n' | diff - "$RUNNER_TEMP/proof"

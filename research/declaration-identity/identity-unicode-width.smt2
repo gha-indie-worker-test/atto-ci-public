@@ -1,0 +1,40 @@
+; Unicode scalar width lemma and inductive sum step. This is arithmetic,
+; not a proof of Java or JS encoder refinement. Invalid surrogates excluded.
+(set-logic QF_NIA)
+(declare-const cp Int)
+(assert (and (<= 0 cp) (<= cp 1114111) (or (< cp 55296) (> cp 57343))))
+(define-fun u16 () Int (ite (<= cp 65535) 1 2))
+(define-fun u8 () Int (ite (<= cp 127) 1 (ite (<= cp 2047) 2 (ite (<= cp 65535) 3 4))))
+; A valid scalar always requires at least as many UTF-8 bytes as UTF-16 units.
+(push)
+(assert (< u8 u16))
+(check-sat)
+(pop)
+; Inductive step: appending any valid scalar preserves this inequality.
+(declare-const priorBytes Int)
+(declare-const priorUnits Int)
+(assert (and (<= 0 priorUnits) (<= priorUnits priorBytes)))
+(push)
+(assert (< (+ priorBytes u8) (+ priorUnits u16)))
+(check-sat)
+(pop)
+; Consequently a UTF-16 precheck cannot reject any string within UTF-8 budget.
+(push)
+(assert (<= (+ priorBytes u8) 512))
+(assert (> (+ priorUnits u16) 512))
+(check-sat)
+(pop)
+; Negative control: counting only UTF-16 units admits an oversized field.
+(declare-const repeats Int)
+(assert (and (<= 1 repeats) (<= repeats 512)))
+(push)
+(assert (<= (* repeats u16) 512))
+(assert (> (* repeats u8) 512))
+(check-sat)
+(pop)
+; Negative control: counting only Unicode scalar count also admits oversize.
+(push)
+(assert (<= repeats 512))
+(assert (> (* repeats u8) 512))
+(check-sat)
+(pop)

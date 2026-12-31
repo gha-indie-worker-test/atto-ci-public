@@ -1,0 +1,166 @@
+{
+  "schema": "atto.callback-forwarding.v1",
+  "status": "UNQUALIFIED",
+  "pairs": [
+    {
+      "id": "minimum",
+      "source": "fnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { return action(x); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "deliver(@once",
+      "withText": "deliver(@optional",
+      "diagnostic": "E_CALLBACK_ANNOTATION"
+    },
+    {
+      "id": "maximum",
+      "source": "fnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { return action(x); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "deliver(@once",
+      "withText": "deliver(@some",
+      "diagnostic": "E_CALLBACK_ANNOTATION"
+    },
+    {
+      "id": "weaker-outer",
+      "source": "fnc route(@optional Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { return action(x); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "deliver(@once",
+      "withText": "deliver(@many",
+      "diagnostic": "E_CALLBACK_ANNOTATION"
+    },
+    {
+      "id": "alias",
+      "source": "fnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { val f = action::ref; return f(x); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "return f(x);",
+      "withText": "return f(action(x));",
+      "diagnostic": "E_CALLBACK_MAX"
+    },
+    {
+      "id": "missing",
+      "source": "fnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { return action(x); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "return action(x);",
+      "withText": "return x;",
+      "diagnostic": "E_CALLBACK_MIN"
+    },
+    {
+      "id": "cycle",
+      "source": "fnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { return action(x); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "return action(x);",
+      "withText": "return route(action,x);",
+      "diagnostic": "E_CALLBACK_PROFILE"
+    },
+    {
+      "id": "middle",
+      "source": "fnc start_job(@once Fnc<int,int> job, int n): int { return route(job,n); }\nfnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { return action(x); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return start_job(add_two,40); }\n",
+      "expected": 42,
+      "replace": "route(@once",
+      "withText": "route(@optional",
+      "diagnostic": "E_CALLBACK_ANNOTATION"
+    },
+    {
+      "id": "back-edge",
+      "source": "fnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { for (let i = 0; i < x; i++) { if i < 1 {return action(i);} } return action(5); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 2,
+      "replace": "return action(i);",
+      "withText": "val y = action(i);",
+      "diagnostic": "E_CALLBACK_MAX"
+    },
+    {
+      "id": "skipped",
+      "source": "fnc route(@once Fnc<int,int> work, int v): int { return deliver(work::ref,v); }\nfnc deliver(@once Fnc<int,int> action, int x): int { for (let i = 0; i < x; i++) { if i < 1 {return action(i);} } return action(5); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,0); }\n",
+      "expected": 7,
+      "replace": "return action(5);",
+      "withText": "return 5;",
+      "diagnostic": "E_CALLBACK_MIN"
+    },
+    {
+      "id": "order-edge",
+      "source": "fnc route(@once Fnc<int,int> first, @once @after(first) Fnc<int,int> second, int v): int { return deliver(first,second::ref,v); }\nfnc deliver(@once @before(b) Fnc<int,int> a, @once Fnc<int,int> b, int x): int { return b(a(x)); }\nfnc add_two(int n): int { return n + 2; }\nfnc double_value(int n): int { return n * 2; }\npub fnc main(): int { return route(add_two,double_value,19); }\n",
+      "expected": 42,
+      "replace": "@before(b) ",
+      "withText": "",
+      "diagnostic": "E_CALLBACK_ORDER"
+    },
+    {
+      "id": "order-body",
+      "source": "fnc route(@once Fnc<int,int> first, @once @after(first) Fnc<int,int> second, int v): int { return deliver(first,second::ref,v); }\nfnc deliver(@once @before(b) Fnc<int,int> a, @once Fnc<int,int> b, int x): int { return b(a(x)); }\nfnc add_two(int n): int { return n + 2; }\nfnc double_value(int n): int { return n * 2; }\npub fnc main(): int { return route(add_two,double_value,19); }\n",
+      "expected": 42,
+      "replace": "b(a(x))",
+      "withText": "a(b(x))",
+      "diagnostic": "E_CALLBACK_ORDER"
+    },
+    {
+      "id": "same-target",
+      "source": "fnc route(@once Fnc<int,int> first, @once @after(first) Fnc<int,int> second, int v): int { return deliver(first,second::ref,v); }\nfnc deliver(@once @before(b) Fnc<int,int> a, @once Fnc<int,int> b, int x): int { return b(a(x)); }\nfnc add_two(int n): int { return n + 2; }\nfnc double_value(int n): int { return n * 2; }\npub fnc main(): int { return route(add_two,double_value,19); }\n",
+      "expected": 42,
+      "replace": "add_two,double_value,19",
+      "withText": "add_two,add_two::ref,19",
+      "diagnostic": "E_CALLBACK_PROFILE"
+    },
+    {
+      "id": "outcome-contract",
+      "source": "@exactly_one_of(first,second) fnc route(@optional Fnc<int,int> first, @optional Fnc<int,int> second, int v): int { return deliver(first,second::ref,v); }\n@exactly_one_of(b,a) fnc deliver(@optional Fnc<int,int> a, @optional Fnc<int,int> b, int x): int { if x < 10 { return a(x); } return b(x); }\nfnc add_two(int n): int { return n + 2; }\nfnc double_value(int n): int { return n * 2; }\npub fnc main(): int { return route(add_two,double_value,19); }\n",
+      "expected": 38,
+      "replace": "@exactly_one_of(b,a) ",
+      "withText": "",
+      "diagnostic": "E_CALLBACK_PROFILE"
+    },
+    {
+      "id": "outcome-double",
+      "source": "@exactly_one_of(first,second) fnc route(@optional Fnc<int,int> first, @optional Fnc<int,int> second, int v): int { return deliver(first,second::ref,v); }\n@exactly_one_of(b,a) fnc deliver(@optional Fnc<int,int> a, @optional Fnc<int,int> b, int x): int { if x < 10 { return a(x); } return b(x); }\nfnc add_two(int n): int { return n + 2; }\nfnc double_value(int n): int { return n * 2; }\npub fnc main(): int { return route(add_two,double_value,19); }\n",
+      "expected": 38,
+      "replace": "return b(x);",
+      "withText": "return b(a(x));",
+      "diagnostic": "E_CALLBACK_GROUP"
+    },
+    {
+      "id": "outcome-none",
+      "source": "@exactly_one_of(first,second) fnc route(@optional Fnc<int,int> first, @optional Fnc<int,int> second, int v): int { return deliver(first,second::ref,v); }\n@exactly_one_of(b,a) fnc deliver(@optional Fnc<int,int> a, @optional Fnc<int,int> b, int x): int { if x < 10 { return a(x); } return b(x); }\nfnc add_two(int n): int { return n + 2; }\nfnc double_value(int n): int { return n * 2; }\npub fnc main(): int { return route(add_two,double_value,8); }\n",
+      "expected": 10,
+      "replace": "return a(x);",
+      "withText": "return x;",
+      "diagnostic": "E_CALLBACK_GROUP"
+    },
+    {
+      "id": "outer-init",
+      "source": "fnc route(@once @after_init(prepared) Fnc<int,int> work, int v): int { val prepared = v + 1; return deliver(work::ref,prepared) - 1; }\nfnc deliver(@once @after_init(ready) Fnc<int,int> action, int x): int { val ready = x; return action(ready); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "after_init(prepared)",
+      "withText": "after_init(ready)",
+      "diagnostic": "E_CALLBACK_ANNOTATION"
+    },
+    {
+      "id": "inner-init",
+      "source": "fnc route(@once @after_init(prepared) Fnc<int,int> work, int v): int { val prepared = v + 1; return deliver(work::ref,prepared) - 1; }\nfnc deliver(@once @after_init(ready) Fnc<int,int> action, int x): int { val ready = x; return action(ready); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "val ready = x; return action(ready);",
+      "withText": "val ready = action(x); return ready;",
+      "diagnostic": "E_CALLBACK_ORDER"
+    },
+    {
+      "id": "early-return",
+      "source": "fnc route(@once @after_init(prepared) Fnc<int,int> work, int v): int { val prepared = v + 1; return deliver(work::ref,prepared) - 1; }\nfnc deliver(@once @after_init(ready) Fnc<int,int> action, int x): int { val ready = x; return action(ready); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "val ready = x;",
+      "withText": "if x < 0 { return action(x); } val ready = x;",
+      "diagnostic": "E_CALLBACK_ORDER"
+    },
+    {
+      "id": "mutable-init",
+      "source": "fnc route(@once @after_init(prepared) Fnc<int,int> work, int v): int { val prepared = v + 1; return deliver(work::ref,prepared) - 1; }\nfnc deliver(@once @after_init(ready) Fnc<int,int> action, int x): int { val ready = x; return action(ready); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "val ready",
+      "withText": "let ready",
+      "diagnostic": "E_CALLBACK_ANNOTATION"
+    },
+    {
+      "id": "inner-repeat",
+      "source": "fnc route(@once @after_init(prepared) Fnc<int,int> work, int v): int { val prepared = v + 1; return deliver(work::ref,prepared) - 1; }\nfnc deliver(@once @after_init(ready) Fnc<int,int> action, int x): int { val ready = x; return action(ready); }\nfnc add_two(int n): int { return n + 2; }\npub fnc main(): int { return route(add_two,40); }\n",
+      "expected": 42,
+      "replace": "action(ready)",
+      "withText": "action(action(ready))",
+      "diagnostic": "E_CALLBACK_MAX"
+    }
+  ]
+}

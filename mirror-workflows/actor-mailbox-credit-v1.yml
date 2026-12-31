@@ -1,0 +1,29 @@
+name: Actor mailbox credit induction (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorMailboxCreditV1.smt2'
+      - '.github/workflows/actor-mailbox-credit-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute induction and nonvacuity obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          echo '514644bade924a9e0a1550355aded28a1dbfa22013f59828feae8a5901d6e0da  formal/ActorMailboxCreditV1.smt2' | sha256sum -c -
+          for ((i=0;i<12;i++)); do echo unsat; done > "$RUNNER_TEMP/expected"
+          for ((i=0;i<10;i++)); do echo sat; done >> "$RUNNER_TEMP/expected"
+          z3 -smt2 formal/ActorMailboxCreditV1.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

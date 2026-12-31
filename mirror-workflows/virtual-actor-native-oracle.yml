@@ -1,0 +1,32 @@
+name: Virtual actor native bounded reference
+on:
+  pull_request:
+    paths:
+      - 'models/virtual-actor-native-oracle.cpp'
+      - '.github/workflows/virtual-actor-native-oracle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact-head native reference execution
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD^{tree}
+          git hash-object models/virtual-actor-native-oracle.cpp
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror models/virtual-actor-native-oracle.cpp -o "$RUNNER_TEMP/oracle"
+            "$RUNNER_TEMP/oracle"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined models/virtual-actor-native-oracle.cpp -o "$RUNNER_TEMP/oracle-san"
+          "$RUNNER_TEMP/oracle-san"

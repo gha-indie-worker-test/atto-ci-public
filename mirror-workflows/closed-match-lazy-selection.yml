@@ -1,0 +1,27 @@
+name: Closed match lazy selection proof
+on:
+  pull_request:
+    paths:
+      - 'tests/formal/closed-match-lazy-selection.smt2'
+      - '.github/workflows/closed-match-lazy-selection.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact proof
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object tests/formal/closed-match-lazy-selection.smt2)" = 554fa4c45057d0599a82576184a2706a4288a7f1
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 tests/formal/closed-match-lazy-selection.smt2 | tee "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof"

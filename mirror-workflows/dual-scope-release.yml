@@ -1,0 +1,90 @@
+name: Actual overlapping physical scope releases
+on:
+  pull_request:
+    paths: ['verification/multi-pool-actual-refinement-v1/dual_scope_release.cpp','.github/workflows/dual-scope-release.yml','formal/DualScopeVector.smt2']
+  push:
+    branches: [main]
+    paths: ['verification/multi-pool-actual-refinement-v1/dual_scope_release.cpp','.github/workflows/dual-scope-release.yml','formal/DualScopeVector.smt2']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        backend: [llvm, forge]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact public backing headers and actual release histories
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/multi-pool-actual-refinement-v1/dual_scope_release.cpp)" = 13ac6c50dfabc06dc39eb47b10b6f17103a3f01e
+          test "$(git hash-object formal/DualScopeVector.smt2)" = 3f082604cb1e634eb01dcf93ecf5d2d2439e5e60
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';import {execFileSync} from 'node:child_process';
+          const s=fs.readFileSync('formal/DualScopeVector.smt2','utf8');
+          const solve=x=>execFileSync('z3',['-in'],{input:x,encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+          assert.deepEqual(solve(s),[...Array(9).fill('unsat'),...Array(5).fill('sat')]);
+          for(const [a,b,q] of [['(<= (+ (sum1 ha hb hc) d1) cap1)','true',1],['(= op 4) h closing (= l 0)','(= op 4) h closing',2],['(= op 1) h (not closing)','(= op 1) h',3],['(> l 0) free_ok','(> l 0)',4],['(ite (= target 0) nh ha)','nh',6],['(ite (= target 1) nh hb)','nh',7]]){
+            assert.equal(s.split(a).length,2);const r=solve(s.replace(a,b));assert.equal(r.length,14);assert.equal(r[q-1],'sat');console.log('DETECTED',q);
+          }
+          console.log('DUAL_SCOPE_VECTOR_PASS unsat=9 sat=5 mutations=6');
+          JS
+          export GIT_TERMINAL_PROMPT=0
+          if [ "$BACKEND" = llvm ]; then
+            ref=242690038ccd152d642aa8a531d85ef0e55b8a50
+            prefix=src/main/cpp/oreslang/runtime
+          else
+            ref=cbfe897d3ab0530fcff5fdbca70f5544cc0e5a01
+            prefix=runtime
+          fi
+          inc="$RUNNER_TEMP/headers"
+          mkdir "$inc"
+          git init -q "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/atto-source.$BACKEND.git" "$ref"
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse FETCH_HEAD)" = "$ref"
+          for spec in MultiPoolReservationLedgerV1.hpp:88677b213ef1f0fde8b7924d93df7208a49593d5 MultiPoolScopedAllocationV1.hpp:ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e; do
+            name="${spec%:*}"
+            git -C "$RUNNER_TEMP/source" show "FETCH_HEAD:$prefix/$name" > "$inc/$name"
+            test "$(git hash-object "$inc/$name")" = "${spec#*:}"
+          done
+          src=verification/multi-pool-actual-refinement-v1/dual_scope_release.cpp
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/opt"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/san"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -fno-sanitize-recover=all -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/tsan"
+          export TSAN_OPTIONS=halt_on_error=1
+          for exe in opt san tsan; do
+            timeout 45 "$RUNNER_TEMP/$exe" | tee "$RUNNER_TEMP/$exe.log"
+            grep -Fx 'DUAL_SCOPE_RELEASE_PASS rounds=256 release_orders=2 fault_pairs=4' "$RUNNER_TEMP/$exe.log"
+          done
+          mkdir "$RUNNER_TEMP/mutant"
+          cp "$inc/"*.hpp "$src" "$RUNNER_TEMP/mutant/"
+          node --input-type=module - "$RUNNER_TEMP/mutant/MultiPoolScopedAllocationV1.hpp" <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';
+          const p=process.argv[2],s=fs.readFileSync(p,'utf8');
+          const a='        for (auto& p : ptrs_) if (p) backing_.release(std::exchange(p, nullptr));\n';
+          const b='        if (!ledger_.acknowledge_reclaim(*receipt_)) std::terminate();\n';
+          assert.equal(s.split(a).length,2);assert.equal(s.split(b).length,2);
+          fs.writeFileSync(p,s.replace(a,'').replace(b,b+a));
+          JS
+          test "$(git hash-object "$RUNNER_TEMP/mutant/dual_scope_release.cpp")" = 13ac6c50dfabc06dc39eb47b10b6f17103a3f01e
+          test "$(git hash-object "$RUNNER_TEMP/mutant/MultiPoolScopedAllocationV1.hpp")" != ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread "$RUNNER_TEMP/mutant/dual_scope_release.cpp" -o "$RUNNER_TEMP/bad"
+          ulimit -c 0
+          set +e
+          timeout 45 "$RUNNER_TEMP/bad" > "$RUNNER_TEMP/bad.log" 2>&1
+          rc=$?
+          set -e
+          test "$rc" -ne 0 && test "$rc" -ne 124
+          grep -F 'dual scope mismatch' "$RUNNER_TEMP/bad.log"

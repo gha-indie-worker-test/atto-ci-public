@@ -1,0 +1,750 @@
+{
+  "schema": "atto.bend-implicit-parallel.v1/1",
+  "status": "TARGET_SOURCE_ONLY",
+  "spec": "atto-lang/atto-spec/research/bend-inspired-implicit-parallel-v1.md",
+  "specPr": "https://github.com/atto-lang/atto-spec/pull/676",
+  "companionManifest": "fixtures/bend-implicit-parallel-v1/manifest.json",
+  "evidence": {
+    "kind": "HOST_ONLY",
+    "guest_execution": "NOT_EXECUTED",
+    "gpu_execution": "NOT_EXECUTED",
+    "host_ci": "NOT_EXECUTED_CURRENT_HEAD",
+    "note": "Portable semantic targets and source candidates only. The reference oracle in the companion test is host-only JavaScript. It does not parse .atto source, check admissibility, lower to MIR/SIMD/GPU, emit a kernel, dispatch a device or prove cross-backend parity."
+  },
+  "backends": [
+    "rust-wasm",
+    "java-graalvm",
+    "llvm",
+    "net-nativeaot",
+    "forge",
+    "cranelift",
+    "js"
+  ],
+  "backendRoles": {
+    "rust-wasm": "Rust-hosted Wasm compiler and guest candidate; no implicit-parallel lowering or execution is claimed",
+    "java-graalvm": "JVM/GraalVM actor runtime and Native Image AOT candidate; no implicit-parallel lowering or execution is claimed",
+    "llvm": "native LLVM backend and existing explicit GPU kernel work; no implicit-parallel lowering or device execution is claimed",
+    "net-nativeaot": "CIL/Native AOT backend; no implicit-parallel lowering or execution is claimed",
+    "forge": "independent execution engine; no implicit-parallel lowering or execution is claimed",
+    "cranelift": "native code-generation backend; no implicit-parallel lowering or execution is claimed",
+    "js": "JavaScript compatibility runtime, single-core unless separately proven; no implicit-parallel execution is claimed"
+  },
+  "numericPolicies": {
+    "checked-integer": {
+      "parallelReduction": "allowed only with a proved or annotated associative operator and explicit identity",
+      "overflow": "typed failure, never wrapping",
+      "orderedOverride": "lowers to the existing sequential fold"
+    },
+    "binary-float": {
+      "default": "ordered left-to-right fold, bitwise reproducible",
+      "implicitReassociation": "rejected",
+      "unorderedOptIn": "requires an explicit tolerance or error bound and must not be reported as bitwise parity"
+    },
+    "fixed-point-and-decimal": {
+      "parallelReduction": "requires a documented exactness and rounding contract",
+      "approximateMode": "only when named explicitly"
+    }
+  },
+  "admission": {
+    "requiresPurity": true,
+    "requiresFiniteBound": true,
+    "requiresAssociativityEvidence": true,
+    "forbidsMutableCapture": true,
+    "forbidsActorEffects": true,
+    "forbidsUnboundedAllocation": true,
+    "forbidsDeviceEscape": true,
+    "forbidsCpuFallbackOnRequiredGpu": true,
+    "forbidsCrossTenantBatching": true,
+    "boundedDepthAndFanOut": true,
+    "hardFuelAppliesPerUnit": true,
+    "requiresAotLowering": true,
+    "forbidsRuntimeCodegen": true,
+    "forbidsBlockingWaits": true,
+    "forbidsOverlappingMutablePartitions": true,
+    "forbidsUnboundedFanOut": true,
+    "forbidsParkingJoin": true,
+    "forbidsWaitUnderRuntimeLock": true,
+    "forbidsPartialPublishBeforeJoin": true
+  },
+  "aotContract": {
+    "compileTimeTotality": "every region is resolved, checked and lowered before artifact emission",
+    "runtimeCodegen": "forbidden (no source compiler, JIT, NVRTC, runtime PTX/SPIR-V/Metal compilation, runtime specialization or dynamic kernel load)",
+    "executionPlan": "artifact carries region identity, admitted bounds, worker-pool class, numeric mode, placement requirement and kernel/provider identity",
+    "workerPool": "fixed startup ceiling; no thread-per-branch and no runtime oversubscription",
+    "recursion": "structural descent or another checked finite measure; depth ceiling emitted by the compiler",
+    "unsupported": "fail closed with a stable diagnostic; no best-effort or deferred parallel plan"
+  },
+  "safetyModel": {
+    "deadlock": {
+      "waitGraph": "acyclic by construction; no user join, actor await, lock or device wait inside a branch",
+      "joinPolicy": "compiler-generated non-blocking work-first/helping join",
+      "lockPolicy": "runtime locks have a total order and are never held across user code, blocking allocation, device submission/fence or cancellation callback",
+      "nestedRegions": "depth-bounded; child cannot join or outlive parent; no cross-region cycle",
+      "deviceCompletion": "event-driven; no spin or park on a device queue while holding a state lock"
+    },
+    "race": {
+      "sharedMutableCaptures": "forbidden",
+      "partitionRule": "exclusive owner or compiler-proved disjoint write set",
+      "publication": "single publication after join; no branch writes a shared destination early",
+      "atomics": "not admitted in v1",
+      "requirement": "the compiler must show no conflicting unordered accesses for an admitted region or reject"
+    },
+    "starvation": {
+      "queues": "bounded, oldest-first within a priority class",
+      "fanOut": "bounded and admitted",
+      "workerPool": "fixed ceiling; helping join prevents idle-joiner carrier starvation",
+      "reservedCapacity": "supervision/CONTROL and real-time carriers",
+      "units": "hard-fuel and bounded-loop/recursion termination",
+      "telemetry": "queue wait, steal outcome, admission rejection, completion and cancellation"
+    }
+  },
+  "cases": [
+    {
+      "id": "IPV1-001",
+      "name": "tree-sum-fork-join",
+      "classification": "positive",
+      "fixtureId": "tree-sum-par",
+      "expected": {
+        "kind": "value",
+        "workers": {
+          "1": 42,
+          "2": 42,
+          "8": 42,
+          "64": 42
+        }
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-002",
+      "name": "par-map-squares",
+      "classification": "positive",
+      "fixtureId": "par-map-squares",
+      "expected": {
+        "kind": "value",
+        "value": [1, 4, 9, 16, 25, 36]
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-003",
+      "name": "par-reduce-checked-sum",
+      "classification": "positive",
+      "fixtureId": "par-reduce-checked-sum",
+      "expected": {
+        "kind": "value",
+        "value": 42
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-004",
+      "name": "par-reduce-overflow-typed",
+      "classification": "positive",
+      "fixtureId": "par-reduce-overflow",
+      "expected": {
+        "kind": "error",
+        "code": "integer_overflow"
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-005",
+      "name": "ordered-float-fold-bitwise",
+      "classification": "positive",
+      "fixtureId": "ordered-float-fold",
+      "expected": {
+        "kind": "value",
+        "value": "0.6000000000000001",
+        "bitwiseRequired": true
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-006",
+      "name": "unordered-float-fold-tolerance",
+      "classification": "positive",
+      "fixtureId": "unordered-float-fold",
+      "expected": {
+        "kind": "value",
+        "approx": 0.6,
+        "tolerance": 1e-12,
+        "bitwiseRequired": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-007",
+      "name": "gpu-scalar-map-eligible",
+      "classification": "positive",
+      "fixtureId": "gpu-scalar-map",
+      "expected": {
+        "kind": "value",
+        "value": 12
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-008",
+      "name": "failure-index-deterministic",
+      "classification": "positive",
+      "expected": {
+        "kind": "error",
+        "code": "branch_failure",
+        "branchIndex": 0,
+        "completionOrders": [[0, 1], [1, 0]]
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-009",
+      "name": "depth-budget-admitted",
+      "classification": "positive",
+      "expected": {
+        "kind": "admitted",
+        "depth": 3,
+        "maxDepth": 4
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-010",
+      "name": "associative-partition-invariance",
+      "classification": "positive",
+      "expected": {
+        "kind": "value",
+        "value": 42,
+        "partitions": [1, 2, 3, 8, 64]
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-011",
+      "name": "sequential-override-identical",
+      "classification": "positive",
+      "fixtureId": "par-reduce-checked-sum",
+      "expected": {
+        "kind": "value",
+        "value": 42,
+        "override": "sequential"
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-012",
+      "name": "fork-join-dag-progress",
+      "classification": "positive",
+      "fixtureId": "tree-sum-par",
+      "expected": {
+        "kind": "value",
+        "workers": {
+          "1": 8,
+          "2": 8,
+          "8": 8,
+          "64": 8
+        },
+        "deadlock": false,
+        "parkedWorkers": 0
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-013",
+      "name": "bounded-queue-drain",
+      "classification": "positive",
+      "expected": {
+        "kind": "value",
+        "units": 100,
+        "queueCapacity": 4,
+        "admitted": 100,
+        "completed": 100,
+        "starvation": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-014",
+      "name": "aot-plan-fully-lowered",
+      "classification": "positive",
+      "expected": {
+        "kind": "admitted",
+        "regions": 3,
+        "runtimeCodegen": false,
+        "precompiledKernels": 2,
+        "manifestComplete": true
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-101",
+      "name": "reject-mutable-capture",
+      "classification": "negative",
+      "fixtureId": "reject-mutable-capture",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_MUTABLE_CAPTURE",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-102",
+      "name": "reject-actor-send-in-par",
+      "classification": "negative",
+      "fixtureId": "reject-actor-send-in-par",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_EFFECT",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-103",
+      "name": "reject-non-associative",
+      "classification": "negative",
+      "fixtureId": "reject-non-associative",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_NON_ASSOCIATIVE",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-104",
+      "name": "reject-float-reassociation",
+      "classification": "negative",
+      "fixtureId": "reject-float-reassociation",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_FLOAT_REASSOC",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-105",
+      "name": "reject-device-escape",
+      "classification": "negative",
+      "fixtureId": "reject-device-escape",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_DEVICE_ESCAPE",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-106",
+      "name": "reject-implicit-cpu-fallback",
+      "classification": "negative",
+      "fixtureId": "reject-implicit-cpu-fallback",
+      "expected": {
+        "kind": "error",
+        "code": "E_GPU_UNAVAILABLE",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-107",
+      "name": "reject-cross-tenant-batch",
+      "classification": "negative",
+      "fixtureId": "reject-cross-tenant-batch",
+      "expected": {
+        "kind": "error",
+        "code": "E_GPU_TENANT_MISMATCH",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-108",
+      "name": "reject-unbounded-device-alloc",
+      "classification": "negative",
+      "fixtureId": "reject-unbounded-device-alloc",
+      "expected": {
+        "kind": "error",
+        "code": "E_GPU_ALLOC_UNBOUNDED",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-109",
+      "name": "reject-gpu-closure",
+      "classification": "negative",
+      "fixtureId": "reject-gpu-closure",
+      "expected": {
+        "kind": "error",
+        "code": "E_GPU_CLOSURE",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-110",
+      "name": "reject-depth-budget-exceeded",
+      "classification": "negative",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_DEPTH_BUDGET",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-111",
+      "name": "reject-overlapping-mutable-partitions",
+      "classification": "negative",
+      "fixtureId": "reject-overlapping-write",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_ALIAS_WRITE",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-112",
+      "name": "reject-blocking-wait-in-branch",
+      "classification": "negative",
+      "fixtureId": "reject-blocking-wait",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_BLOCKING_WAIT",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-113",
+      "name": "reject-wait-cycle",
+      "classification": "negative",
+      "fixtureId": "reject-wait-cycle",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_WAIT_CYCLE",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-114",
+      "name": "reject-unbounded-fanout",
+      "classification": "negative",
+      "fixtureId": "reject-unbounded-fanout",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_FANOUT_BUDGET",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-115",
+      "name": "reject-parking-join",
+      "classification": "negative",
+      "fixtureId": "reject-parking-join",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_BLOCKING_JOIN",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-116",
+      "name": "reject-runtime-codegen",
+      "classification": "negative",
+      "fixtureId": "reject-runtime-codegen",
+      "expected": {
+        "kind": "error",
+        "code": "E_AOT_RUNTIME_CODEGEN",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-117",
+      "name": "reject-device-wait-under-lock",
+      "classification": "negative",
+      "fixtureId": "reject-device-wait-under-lock",
+      "expected": {
+        "kind": "error",
+        "code": "E_GPU_LOCK_WAIT",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "IPV1-118",
+      "name": "reject-partial-publish-before-join",
+      "classification": "negative",
+      "fixtureId": "reject-partial-publish",
+      "expected": {
+        "kind": "error",
+        "code": "E_PAR_PARTIAL_PUBLISH",
+        "guest_artifact": false
+      },
+      "execution": {
+        "rust-wasm": "NOT_EXECUTED",
+        "java-graalvm": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "net-nativeaot": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED"
+      }
+    }
+  ]
+}

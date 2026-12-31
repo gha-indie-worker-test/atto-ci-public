@@ -1,0 +1,30 @@
+name: Theatre retired debt recovery (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/theatre-retired-debt-recovery.smt2'
+      - '.github/workflows/theatre-retired-debt-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Replay exact retirement debt model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/theatre-retired-debt-recovery.smt2)" = 5ed051bda069579b038e34130ffdac3253ff62e9
+          actual="$(z3 -smt2 formal/theatre-retired-debt-recovery.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"

@@ -1,0 +1,29 @@
+name: Cleanup borrow retention reference
+on:
+  pull_request:
+    paths:
+      - 'bin/cleanup-borrow-retention-v1.mjs'
+      - 'verification/formal/cleanup-borrow-retention-v1.md'
+      - '.github/workflows/cleanup-borrow-retention-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          test "$(git hash-object bin/cleanup-borrow-retention-v1.mjs)" = "10407291bf90eb14990bd4d435057e79aa655def"
+          node bin/cleanup-borrow-retention-v1.mjs
+          git diff --exit-code

@@ -1,0 +1,42 @@
+name: Public native EVP PQC qualification
+on:
+  pull_request:
+    paths:
+      - 'models/pqc-native-provider-smoke-v1.c'
+      - 'models/pqc-key-lifetime-v1.c'
+      - '.github/workflows/pqc-native-evp.yml'
+permissions:
+  contents: read
+jobs:
+  native-provider:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact public source verification
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object models/pqc-native-provider-smoke-v1.c)" = "$(git rev-parse HEAD:models/pqc-native-provider-smoke-v1.c)"
+          test "$(git hash-object models/pqc-key-lifetime-v1.c)" = "$(git rev-parse HEAD:models/pqc-key-lifetime-v1.c)"
+      - name: Native provider test in Debian 13
+        run: |
+          docker run --rm -v "$PWD:/src:ro" debian:13-slim sh -ec '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends gcc libc6-dev clang libclang-rt-19-dev libssl-dev pkg-config openssl
+            openssl version
+            pkg-config --modversion openssl
+            pkg-config --atleast-version=3.5 openssl
+            gcc -std=c17 -Wall -Wextra -Werror -O2 /src/models/pqc-native-provider-smoke-v1.c $(pkg-config --cflags --libs openssl) -o /tmp/pqc
+            /tmp/pqc
+            clang -std=c17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all /src/models/pqc-native-provider-smoke-v1.c $(pkg-config --cflags --libs openssl) -o /tmp/pqc-san
+            /tmp/pqc-san
+            gcc -std=c17 -Wall -Wextra -Werror -O2 /src/models/pqc-key-lifetime-v1.c $(pkg-config --cflags --libs openssl) -o /tmp/lifetime
+            /tmp/lifetime
+            clang -std=c17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all /src/models/pqc-key-lifetime-v1.c $(pkg-config --cflags --libs openssl) -o /tmp/lifetime-san
+            /tmp/lifetime-san
+          '

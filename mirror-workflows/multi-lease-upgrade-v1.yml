@@ -1,0 +1,32 @@
+name: Multiple physical upgrade leases (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/multi-lease-upgrade-v1.py'
+      - '.github/workflows/multi-lease-upgrade-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay bounded model with and without Python optimization
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          python3 formal/multi-lease-upgrade-v1.py > /tmp/model.json
+          python3 -O formal/multi-lease-upgrade-v1.py > /tmp/model-opt.json
+          cmp /tmp/model.json /tmp/model-opt.json
+          cat /tmp/model.json
+          python3 -c 'import json; r=json.load(open("/tmp/model.json")); assert r["classification"]=="BOUNDED_MULTI_LEASE_ONLY" and r["states"]==1032 and r["attempts"]==16512 and r["mutations_killed"]==8 and len(r["killed"])==8 and len(r["coverage"])==6 and all(r["coverage"].values())'
+          echo 'MODEL_ONLY=PASS'
+          echo 'GUEST_BACKENDS=NOT_EXECUTED'

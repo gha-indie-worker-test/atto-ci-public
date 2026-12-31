@@ -1,0 +1,33 @@
+name: Durable actor receipt projected induction
+on:
+  pull_request:
+    paths:
+      - 'formal/durable-actor-receipt-induction-v1.smt2'
+      - 'formal/durable-actor-receipt-induction-v1.md'
+      - '.github/workflows/durable-actor-receipt-induction-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact source and ordered solver verdicts
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git hash-object formal/durable-actor-receipt-induction-v1.smt2
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/durable-actor-receipt-induction-v1.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

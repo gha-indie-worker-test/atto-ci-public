@@ -1,0 +1,25 @@
+name: Bounded Array fixed-width arithmetic
+on:
+  pull_request:
+    paths: ['formal/bounded-array-machine-v1/**','.github/workflows/bounded-array-machine-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/bounded-array-machine-v1/**','.github/workflows/bounded-array-machine-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60s z3 formal/bounded-array-machine-v1/width.smt2 | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

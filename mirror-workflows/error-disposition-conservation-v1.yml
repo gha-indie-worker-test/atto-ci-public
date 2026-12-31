@@ -1,0 +1,54 @@
+name: Error disposition conservation model
+on:
+  pull_request:
+    paths:
+      - 'contracts/explicit-error-disposition-logging-v1.json'
+      - 'formal/ErrorDispositionConservationV1.smt2'
+      - 'formal/ErrorDispositionHistoriesV1.mjs'
+      - '.github/workflows/error-disposition-conservation-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify target inventory
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const c=JSON.parse(fs.readFileSync('contracts/explicit-error-disposition-logging-v1.json','utf8'));
+          assert.equal(c.status,'TARGET_NOT_EXECUTED');
+          assert.equal(c.cases.length,30);
+          assert.deepEqual(c.cases.map(x=>x.id),Array.from({length:30},(_,i)=>'D'+String(i+1).padStart(2,'0')));
+          assert.equal(new Set(c.cases.map(x=>x.name)).size,30);
+          assert(c.cases.every(x=>['reject','execute'].includes(x.kind)&&x.expected&&x.guest_status==='NOT_EXECUTED'));
+          assert.deepEqual(c.backends,['java','llvm','rs','rust','net','forge','cranelift','wasm','js','wasmtime','hdl']);
+          console.log('30 target cases, 11 backend profiles; no guest receipts claimed');
+          JS
+      - name: Execute solver obligations and mutation witnesses
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -version
+          git hash-object formal/ErrorDispositionConservationV1.smt2
+          actual="$(z3 -T:30 formal/ErrorDispositionConservationV1.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\n%.0s' {1..8}; printf 'sat\n%.0s' {1..5})"
+      - name: Explore reachable obligation histories and reject mutants
+        run: |
+          set -euo pipefail
+          git hash-object formal/ErrorDispositionHistoriesV1.mjs
+          node formal/ErrorDispositionHistoriesV1.mjs

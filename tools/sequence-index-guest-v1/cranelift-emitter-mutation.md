@@ -1,0 +1,3 @@
+# Cranelift bounded sequence emitter mutation qualification
+
+This is **emitter-level** mutation, not direct post-link artifact rewriting. Build the pinned, unmodified compiler and a separate temporary scratch copy with fixed test variants. Each emits real Cranelift-verified native object code; link to the independent output/argument host and check 50 runtime inputs per artifact. Two original baselines, two scratch baselines, six observable semantic mutants and one equivalent disjoint-comparison control, 550 planned executions. Build failures and generic crashes do not count. The scratch variant switch is never added to production sources. Scope: closed scalar collection profile, not general compiler refinement or zero-GC.

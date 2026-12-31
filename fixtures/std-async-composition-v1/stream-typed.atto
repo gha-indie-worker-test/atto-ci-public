@@ -1,0 +1,24 @@
+// Explicit pulls; DONE is sticky and close is idempotent.
+pub susp fnc main(): void {
+  val Channel<int> ch = Channel.new<int>(4);
+  let Future<void> producer = task {
+    writech ch, 1;
+    writech ch, 2;
+    writech ch, 3;
+    ch.close();
+    return;
+  };
+  val Stream<int> s = Stream.from_ch(ch);
+  val AsyncIterator<int> it = s.async_iter();
+  loop {
+    val step = await it.next();
+    if step.done; do break; fi
+    stdio.stdout.write(step.value.unwrap());
+  }
+  val again = await it.next();
+  stdio.stdout.write("|done=");
+  stdio.stdout.write(again.done);
+  await it.close();
+  await it.close();
+  await producer;
+}

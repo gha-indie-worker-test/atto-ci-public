@@ -1,0 +1,47 @@
+name: Design pattern Cranelift native guest probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/design-pattern-guests-v1/**'
+      - 'tests/design-pattern-cranelift*'
+      - '.github/workflows/design-pattern-cranelift.yml'
+permissions:
+  contents: read
+jobs:
+  cranelift:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [jit, object-aot]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Admit same-repository PR only
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch public pinned Cranelift source
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/atto-lang/atto-source.cranelift.git "$RUNNER_TEMP/pattern-cranelift"
+          git -C "$RUNNER_TEMP/pattern-cranelift" checkout --detach 52279d14ba20508fdaa7b4cdc3d9c422c19a23f5
+          test "$(git -C "$RUNNER_TEMP/pattern-cranelift" rev-parse HEAD^{tree})" = 42d3aa7250b40427d06a5eeb30f25e3b76718ace
+      - name: Execute real compiler guests
+        env:
+          MODE: ${{ matrix.mode }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --test tests/design-pattern-guests-v1-source.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/pattern-cranelift" node tests/design-pattern-cranelift.mjs "$MODE"

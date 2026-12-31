@@ -1,0 +1,42 @@
+name: Bounded STOP ranking reference
+on:
+  pull_request:
+    paths: ['verification/formal/atto_stop_rank_explorer.py', '.github/workflows/stop-rank-exhaustive.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/atto_stop_rank_explorer.py', '.github/workflows/stop-rank-exhaustive.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact reference and exhaustive rank bound
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          model=verification/formal/atto_stop_rank_explorer.py
+          test "$(git hash-object "$model")" = 675c0dcbee034c4130908da83384859cf1ac8ba4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 --version
+          scratch=$(mktemp -d "$RUNNER_TEMP/stop-rank.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          timeout 60s python3 "$model" > "$scratch/normal" 2> "$scratch/normal.err"
+          timeout 60s python3 -O "$model" > "$scratch/optimized" 2> "$scratch/optimized.err"
+          test ! -s "$scratch/normal.err"
+          test ! -s "$scratch/optimized.err"
+          diff -u "$scratch/normal" "$scratch/optimized"
+          grep -Fx "BASE (True, 45, 11253, 33609, 135, 14, ['physical-before-return', 'returned-with-sibling-debt', 'workers-exited-with-own-debt'])" "$scratch/normal"
+          for mutant in double-settle early-exit early-return late-publication refund-on-remove block-sibling-drain; do
+            test "$(grep -c "^MUTANT $mutant (False," "$scratch/normal")" = 1
+          done
+          test "$(wc -l < "$scratch/normal")" = 7
+          git diff --exit-code HEAD --
+          echo 'STOP_RANK_EXHAUSTIVE_PASS ABSTRACT_ONLY'

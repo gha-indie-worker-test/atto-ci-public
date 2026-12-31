@@ -1,0 +1,26 @@
+name: Trusted owner scalar snapshot
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-owner-scalar-snapshot.mjs'
+      - '.github/workflows/owner-scalar-snapshot.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node formal/verify-owner-scalar-snapshot.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_OWNER_SCALAR_SNAPSHOT_PASS mutants=4' "$RUNNER_TEMP/model"
+          git diff --exit-code HEAD --

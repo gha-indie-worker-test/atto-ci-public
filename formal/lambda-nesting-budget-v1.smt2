@@ -1,0 +1,21 @@
+(set-logic QF_BV)
+; Model shared ordinary and suspending lambda admission; not physical stack proof.
+(declare-const depth (_ BitVec 32))
+(declare-const suspending Bool)
+(declare-const parse_ok Bool)
+(define-fun limit () (_ BitVec 32) (_ bv8 32))
+(assert (bvule depth limit))
+(define-fun admit () Bool (bvult depth limit))
+(define-fun entered () (_ BitVec 32) (ite admit (bvadd depth (_ bv1 32)) depth))
+(define-fun returned () (_ BitVec 32) (ite admit (bvsub entered (_ bv1 32)) depth))
+; Bound, strict increment, restoration, saturation and uniform admission.
+(push) (assert (bvugt entered limit)) (check-sat) (pop)
+(push) (assert (and admit (bvule entered depth))) (check-sat) (pop)
+(push) (assert (distinct returned depth)) (check-sat) (pop)
+(push) (assert (and (= depth limit) admit)) (check-sat) (pop)
+(push) (assert (and (not admit) (distinct entered depth))) (check-sat) (pop)
+(push) (assert (and suspending (not parse_ok) (distinct returned depth))) (check-sat) (pop)
+; Reachability and weakened admission control.
+(push) (assert (= depth (_ bv7 32))) (assert admit) (check-sat) (pop)
+(push) (assert (= depth limit)) (assert (not admit)) (check-sat) (pop)
+(push) (assert (= depth limit)) (assert (bvugt (bvadd depth (_ bv1 32)) limit)) (check-sat) (pop)

@@ -1,0 +1,39 @@
+name: Scoped provider value resolution abstract SMT
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/scoped-provider-v1.*'
+      - '.github/workflows/scoped-provider-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+      - name: Verify exact revision and replay complete transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          model=verification/formal/scoped-provider-v1.smt2
+          expected=verification/formal/scoped-provider-v1.expected
+          echo "c18fc621796590712246c4c70a76af6728f73792489800e2a4a885053269cdcc  $model" | sha256sum -c -
+          z3 --version
+          actual="$(mktemp)"
+          trap 'rm -f "$actual"' EXIT
+          z3 -smt2 "$model" > "$actual"
+          diff -u "$expected" "$actual"
+          cat "$actual"
+          echo 'MODEL_ONLY: 6 UNSAT, 4 mutant SAT, 2 reachability SAT; NOT_COMPILER_CERTIFIED'

@@ -1,0 +1,33 @@
+; Abstract two-owner release, with nonreused owner and generation identities.
+; Atomic sequential state; owner identity allocation and memory ordering are external.
+(set-logic QF_BV)
+(declare-const owner (_ BitVec 64))
+(declare-const other (_ BitVec 64))
+(declare-const gen (_ BitVec 64))
+(declare-const token_owner (_ BitVec 64))
+(declare-const token_gen (_ BitVec 64))
+(declare-const active Bool)
+(declare-const other_active Bool)
+(define-fun zero () (_ BitVec 64) #x0000000000000000)
+(define-fun one () (_ BitVec 64) #x0000000000000001)
+(define-fun top () (_ BitVec 64) #xffffffffffffffff)
+(define-fun valid () Bool (and (distinct owner zero) (distinct other zero) (distinct owner other)))
+(define-fun release () Bool (and valid active (= token_owner owner) (= token_gen gen) (distinct gen zero)))
+(define-fun next_active () Bool (and active (not release)))
+(define-fun other_release () Bool (and valid other_active (= token_owner other) (= token_gen gen) (distinct gen zero)))
+(define-fun acquire () Bool (and valid (not active) (bvult gen top)))
+(define-fun next_gen () (_ BitVec 64) (ite acquire (bvadd gen one) gen))
+; 1-6: release ownership, exclusivity, replay, failure atomicity, and reacquisition.
+(push) (assert (and release (distinct token_owner owner))) (check-sat) (pop)
+(push) (assert (and release other_release)) (check-sat) (pop)
+(push) (assert (and release next_active)) (check-sat) (pop)
+(push) (assert (and (not release) (xor active next_active))) (check-sat) (pop)
+(push) (assert (and acquire (bvule next_gen gen))) (check-sat) (pop)
+(push) (assert (and acquire (= token_gen gen) (= token_gen next_gen))) (check-sat) (pop)
+; 7-8: positive witnesses, including same-generation distinct owners.
+(push) (assert (and release other_active)) (check-sat) (pop)
+(push) (assert (and acquire (= next_gen top))) (check-sat) (pop)
+; 9-11: weakened rules have concrete witnesses.
+(push) (assert (and valid active (= token_owner other) (= token_gen gen) (distinct gen zero) (not release))) (check-sat) (pop)
+(push) (assert (and valid active (= token_owner owner) (bvult token_gen gen) (distinct token_gen zero) (not release))) (check-sat) (pop)
+(push) (assert (and valid (not active) (= gen top) (= (bvadd gen one) zero))) (check-sat) (pop)

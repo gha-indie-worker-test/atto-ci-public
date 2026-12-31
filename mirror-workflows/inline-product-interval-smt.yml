@@ -1,0 +1,80 @@
+name: Inline product interval SMT (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/inline-product-v1/**'
+      - '.github/workflows/inline-product-interval-smt.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/inline-product-v1/**'
+      - '.github/workflows/inline-product-interval-smt.yml'
+permissions:
+  contents: read
+jobs:
+  symbolic:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install and identify solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes z3
+          z3 --version
+      - name: Execute all obligations and require exact ordered verdicts
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          actual="$(z3 -smt2 formal/inline-product-v1/inline-product.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/inline-product.smt2
+          actual="$(z3 -smt2 formal/inline-product-v1/checked-u32-access.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/checked-u32-access.smt2
+          actual="$(z3 -smt2 formal/inline-product-v1/write-granule.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/write-granule.smt2
+          actual="$(z3 -smt2 formal/inline-product-v1/padded-tail-write.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/padded-tail-write.smt2
+          actual="$(z3 -smt2 formal/inline-product-v1/jvm-u32-refinement.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/jvm-u32-refinement.smt2
+          actual="$(z3 -smt2 formal/inline-product-v1/byte-store-refinement.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/byte-store-refinement.smt2
+          actual="$(z3 -smt2 formal/inline-product-v1/disjoint-mask-composition.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/disjoint-mask-composition.smt2
+          actual="$(z3 -smt2 formal/inline-product-v1/owner-logical-length-permit.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$actual" = "$expected"
+          test "$(git hash-object formal/inline-product-v1/owner-logical-length-permit.smt2)" = "f14f095000627798d51e6eba08d0a9712caef3e0"
+          actual="$(z3 -smt2 formal/inline-product-v1/js-f64-lane-rounding.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          git hash-object formal/inline-product-v1/js-f64-lane-rounding.smt2

@@ -1,0 +1,31 @@
+name: Conditional continuation retirement ranking
+on:
+  pull_request:
+    paths: ['formal/continuation-retirement-rank.mjs', '.github/workflows/continuation-retirement-rank.yml']
+  push:
+    paths: ['formal/continuation-retirement-rank.mjs', '.github/workflows/continuation-retirement-rank.yml']
+permissions:
+  contents: read
+jobs:
+  rank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify bounded graph and mutation witnesses
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/continuation-retirement-rank.mjs)" = 9ce59dc36d81861668c8a0af5fdc7b0009304820
+          node formal/continuation-retirement-rank.mjs > "$RUNNER_TEMP/rank.out" 2> "$RUNNER_TEMP/rank.err"
+          test ! -s "$RUNNER_TEMP/rank.err"
+          printf '%s\n' '{"baseline":{"states":90,"edges":1260,"closed":34,"progress":32,"stutter":444,"unfair":332},"mutations":[{"mutation":"early","bad":"premature-reclaim"},{"mutation":"late","bad":"closed-pending"},{"mutation":"stall","bad":"progress-stall"}]}' | diff - "$RUNNER_TEMP/rank.out"
+          cat "$RUNNER_TEMP/rank.out"
+          git diff --exit-code HEAD --

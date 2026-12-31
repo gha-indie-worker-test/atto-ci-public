@@ -1,0 +1,35 @@
+name: Sealed scalar lifecycle finite reference
+on:
+  pull_request:
+    paths:
+      - 'formal/SealedScalarLifecycleReference.mjs'
+      - '.github/workflows/sealed-scalar-lifecycle-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/SealedScalarLifecycleReference.mjs'
+      - '.github/workflows/sealed-scalar-lifecycle-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify and execute finite model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/SealedScalarLifecycleReference.mjs)" = 0eb354012e6059ca0ca91c80f62702d3ea11394b
+          timeout 60s node formal/SealedScalarLifecycleReference.mjs
+          git diff --exit-code HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'FINITE_MODEL_ONLY; backend_executed=0'

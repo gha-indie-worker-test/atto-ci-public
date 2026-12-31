@@ -1,0 +1,36 @@
+name: "Theatre Java fenced receipt reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreFencedReceiptIdentityReference.mjs'
+      - '.github/workflows/theatre-java-fenced-receipt.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreFencedReceiptIdentityReference.mjs'
+      - '.github/workflows/theatre-java-fenced-receipt.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute bounded identity model
+        run: node formal/TheatreFencedReceiptIdentityReference.mjs
+      - name: Strict Java compilation and default/interpreted execution
+        run: |
+          set -euo pipefail
+          javac -version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" formal/TheatreFencedReceipt.java
+          for mode in default interpreted; do
+            args=()
+            if [ "$mode" = interpreted ]; then args=(-Xint); fi
+            java "${args[@]}" -cp "$RUNNER_TEMP" TheatreFencedReceipt | tee "$RUNNER_TEMP/receipt"
+            grep -Fx 'rounds=1000 pins=9000 stale=1999 foreign=2000 transfers=1000 exception_releases=1000 rotations=1000' "$RUNNER_TEMP/receipt"
+          done

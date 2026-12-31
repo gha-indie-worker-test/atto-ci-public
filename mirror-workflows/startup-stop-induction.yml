@@ -1,0 +1,45 @@
+name: Arbitrary capacity startup STOP induction
+on:
+  pull_request:
+    paths: ['verification/formal/atto_startup_stop_induction.smt2', 'verification/formal/replay_atto_startup_stop_induction.py', '.github/workflows/startup-stop-induction.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/atto_startup_stop_induction.smt2', 'verification/formal/replay_atto_startup_stop_induction.py', '.github/workflows/startup-stop-induction.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact induction and actual mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=verification/formal/atto_startup_stop_induction.smt2
+          replay=verification/formal/replay_atto_startup_stop_induction.py
+          test "$(git hash-object "$model")" = a55621b6b42525cd183cb3fbfbdc362d7265c2a1
+          test "$(git hash-object "$replay")" = 846e9f1fbd77a19f6557c7e9b384ea85966349ac
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libz3-4
+          scratch=$(mktemp -d "$RUNNER_TEMP/startup-stop-induction.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          timeout 60s python3 -I "$replay" "$model" > "$scratch/normal" 2> "$scratch/normal.err"
+          timeout 60s python3 -I -O "$replay" "$model" > "$scratch/optimized" 2> "$scratch/optimized.err"
+          test ! -s "$scratch/normal.err"
+          test ! -s "$scratch/optimized.err"
+          diff -u "$scratch/normal" "$scratch/optimized"
+          grep -E '^[0-9.]+ BASE 15 UNSAT 5 SAT$' "$scratch/normal"
+          for receipt in 'reserve_after_stop 6' 'commit_after_stop 5' 'untrusted_success 9' 'untrusted_failure 9' 'untrusted_exit 9' 'early_return 2' 'refund_success 2' 'rank_forgets_inflight 11' 'cancel_committed 15'; do
+            grep -Fx "MUTANT_DETECTED $receipt" "$scratch/normal"
+          done
+          test "$(wc -l < "$scratch/normal")" = 10
+          git diff --exit-code HEAD --
+          echo STARTUP_STOP_INDUCTION_PASS_ABSTRACT_ONLY

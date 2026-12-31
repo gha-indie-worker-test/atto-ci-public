@@ -1,0 +1,21 @@
+name: Lexical cleanup stack model
+on:
+  pull_request:
+    paths: ['formal/LexicalCleanupStackV1.mjs','.github/workflows/lexical-cleanup-stack-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node formal/LexicalCleanupStackV1.mjs | tee "$RUNNER_TEMP/result"
+          grep -Fx 'LEXICAL_CLEANUP_MODEL_PASS {"states":84,"edges":144,"checks":1680,"denied":1536,"drain":84,"nonTop":48,"failed":60,"stale":72}' "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD --

@@ -1,0 +1,28 @@
+name: Channel Rust LLVM gap audit receipt integrity
+on:
+  pull_request:
+    paths:
+      - 'evidence/channel-generic-multislot-rs-llvm-gaps-20261203.json'
+      - 'tests/channel-generic-multislot-gap-receipt-v1.mjs'
+      - 'fixtures/channel-generic-multislot-v1/manifest.json'
+      - '.github/workflows/channel-generic-multislot-gap-receipt.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Validate exact audit inventory and scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          actual="$(node tests/channel-generic-multislot-gap-receipt-v1.mjs)"
+          test "$actual" = '{"backends":2,"exactProbes":20,"wrappedProbes":20,"positiveControls":2,"qualifiedParityCells":0,"mutantsRejected":10}'
+          printf '%s\n' "$actual"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'

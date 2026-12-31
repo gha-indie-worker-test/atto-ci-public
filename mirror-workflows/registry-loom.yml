@@ -1,0 +1,42 @@
+name: Registry Loom concurrency checks
+on:
+  pull_request:
+    paths: ['verification/registry-loom/**', '.github/workflows/registry-loom.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  loom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Reject foreign or missing PR repository identity before checkout
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          BASE_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            [[ "$HEAD_ID" =~ ^[1-9][0-9]*$ && "$BASE_ID" =~ ^[1-9][0-9]*$ && "$HEAD_ID" == "$BASE_ID" ]]
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and run Loom
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          RUSTUP_TOOLCHAIN: '1.96.0'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          git init /tmp/atto-public-source
+          git -C /tmp/atto-public-source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-runtime.wasm.git 3ce474f14cd079efcc012614ad9788471f339e6b
+          git -C /tmp/atto-public-source checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/atto-public-source rev-parse 'HEAD^{tree}')" = 5496465d73c7077195f07697ec19e1b6b24a9d0d
+          python3 verification/registry-loom/prepare.py /tmp/atto-public-source
+          cd verification/registry-loom
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo test --locked -- --nocapture

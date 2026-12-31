@@ -1,0 +1,34 @@
+name: Shared MIR budget algebra
+on:
+  pull_request:
+    paths: ['formal/MirBudgetAlgebra.smt2','.github/workflows/mir-budget-algebra.yml']
+  push:
+    branches: [main, 'formal/mir-budget-algebra-20261203']
+    paths: ['formal/MirBudgetAlgebra.smt2','.github/workflows/mir-budget-algebra.yml']
+permissions:
+  contents: read
+jobs:
+  algebra:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify exact model and ordered solver outcomes
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/MirBudgetAlgebra.smt2)" = "$(git rev-parse HEAD:formal/MirBudgetAlgebra.smt2)"
+          git hash-object formal/MirBudgetAlgebra.smt2
+          z3 --version
+          timeout 60 z3 formal/MirBudgetAlgebra.smt2 | tee "$RUNNER_TEMP/actual"
+          { for i in $(seq 1 11); do echo unsat; done; for i in $(seq 1 6); do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

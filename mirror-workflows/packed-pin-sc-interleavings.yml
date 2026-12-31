@@ -1,0 +1,33 @@
+name: Packed pin bounded SC interleavings
+on:
+  pull_request:
+    paths: ['verification/packed_pin_sc_interleavings.py', '.github/workflows/packed-pin-sc-interleavings.yml']
+  push:
+    branches: [main]
+    paths: ['verification/packed_pin_sc_interleavings.py', '.github/workflows/packed-pin-sc-interleavings.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact bounded model and negative controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          file=verification/packed_pin_sc_interleavings.py
+          test "$(git hash-object "$file")" = aa5bb56c8156fb489e77234d2f830f90abe0c87c
+          for mode in normal optimized; do
+            flags=()
+            if [ "$mode" = optimized ]; then flags=(-O); fi
+            timeout 30s python3 "${flags[@]}" "$file" > "$RUNNER_TEMP/packed-sc"
+            printf '%s\n' 'BASE workers=2 states=103 edges=204 reclaimed=13' 'BASE workers=3 states=1323 edges=3435 reclaimed=81' 'MUTANT split_admission: admitted after close' 'MUTANT early_free: invalid pin or reclamation state' 'MUTANT lost_release: invalid pin or reclamation state' 'PACKED_PIN_SC_MODEL_PASS' | diff - "$RUNNER_TEMP/packed-sc"
+          done

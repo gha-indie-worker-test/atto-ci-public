@@ -1,0 +1,29 @@
+name: Contextual slot budget reference models
+on:
+  pull_request:
+    paths:
+      - 'tests/contextual-*-slot-budget-model-v1.mjs'
+      - '.github/workflows/contextual-slot-budget-model-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute bounded reference models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          echo "HEAD=$EXPECTED_HEAD TREE=$(git rev-parse 'HEAD^{tree}')"
+          node tests/contextual-cil-slot-budget-model-v1.mjs
+          node tests/contextual-java-slot-budget-model-v1.mjs
+          echo 'HOST_REFERENCE_ONLY; COMPILER_GUEST=NOT_EXECUTED'

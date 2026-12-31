@@ -1,0 +1,61 @@
+name: Quarantine prefix accounting
+on:
+  pull_request:
+    paths: ['formal/QuarantinePrefixAccounting.smt2', '.github/workflows/quarantine-prefix-accounting.yml']
+  push:
+    branches: [main, 'formal/quarantine-reservation-debt-20261204']
+    paths: ['formal/QuarantinePrefixAccounting.smt2', '.github/workflows/quarantine-prefix-accounting.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact proof and mutation controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=formal/QuarantinePrefixAccounting.smt2
+          test "$(git hash-object "$model")" = 2c0e03fe11bb8c1f1bfce55a9b764e0e3d787d43
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          scratch=$(mktemp -d "$RUNNER_TEMP/prefix.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          solve() {
+            timeout 60s z3 -smt2 "$1" > "$2" 2> "$2.err"
+            test ! -s "$2.err"
+            awk '$0 !~ /^(sat|unsat)$/ {bad=1} END {exit (bad || NR != 17)}' "$2"
+          }
+          solve "$model" "$scratch/base"
+          { for i in {1..12}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff -u - "$scratch/base"
+          mutation() {
+            local name="$1" old="$2" new="$3" query="$4"
+            python3 - "$model" "$scratch/$name.smt2" "$old" "$new" <<'PY'
+          import pathlib,sys
+          src,dst,old,new=sys.argv[1:]
+          x=pathlib.Path(src).read_text()
+          if old==new or x.count(old)!=1:
+              raise RuntimeError('nonunique mutation')
+          pathlib.Path(dst).write_text(x.replace(old,new))
+          PY
+            solve "$scratch/$name.smt2" "$scratch/$name.out"
+            test "$(sed -n "${query}p" "$scratch/$name.out")" = sat
+            echo "QUARANTINE_PREFIX_MUTANT_DETECTED $name"
+          }
+          mutation prefix_off_by_one '(> j idx)' '(>= j idx)' 4
+          mutation missing_retirement '(ite release (+ retired 1) retired)' 'retired' 5
+          mutation failure_refund '(ite fail 3 (ite release 0 old))' '(ite fail 0 (ite release 0 old))' 6
+          mutation recovery_without_stop 'auth (= old 3) stopped' 'auth (= old 3)' 7
+          mutation closed_admission '(valid idx) (not closing) (= old 0)' '(valid idx) (= old 0)' 10
+          git diff --exit-code HEAD --
+          echo 'QUARANTINE_PREFIX_PASS 12 UNSAT 5 SAT 5 MUTANTS ABSTRACT_ONLY'

@@ -1,0 +1,92 @@
+name: Channel send ownership reference models (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'contracts/channel-send-ownership-v1.json'
+      - 'tests/channel-send-ownership-model-v1.mjs'
+      - 'tests/channel-send-order-v1.mjs'
+      - 'tests/channel-send-contention-v1.mjs'
+      - 'tests/channel-send-select-v1.mjs'
+      - 'tests/channel-send-shared-lifetime-v1.mjs'
+      - 'tests/channel-send-generation-v1.mjs'
+      - 'tests/channel-select-move-observer-v1.mjs'
+      - 'tests/channel-send-cfg-v1.mjs'
+      - 'tests/channel-send-coverage-v1.mjs'
+      - 'tests/channel-send-paired-settlement-v1.mjs'
+      - 'tests/channel-typed-outcome-refinement-v1.mjs'
+      - 'tests/channel-escrow-fifo-interleavings-v1.mjs'
+      - 'tests/channel-send-escrow-reuse-v1.mjs'
+      - 'tests/channel-notification-ownership-v1.mjs'
+      - 'tests/channel-waiter-age-order-v1.mjs'
+      - 'tests/channel-batch-write-refinement-v1.mjs'
+      - 'tests/channel_send_escrow_reuse_atomic.cpp'
+      - 'tests/channel_owned_escrow_lifetime.cpp'
+      - 'tests/channel-cooperative-progress-v1.mjs'
+      - 'tests/channel-send-handle-mask-v1.mjs'
+      - 'tests/channel_shared_atomic.cpp'
+      - 'tests/channel_shared_generation.cpp'
+      - 'tests/channel_shared_destructor.cpp'
+      - 'tests/channel_shared_atomic_destructor.cpp'
+      - 'tests/channel-send-destructor-v1.mjs'
+      - 'tests/channel-send-destructor-cas-v1.mjs'
+      - '.github/workflows/channel-send-ownership-model-v1.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact head and execute host-only reference models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node tests/channel-send-ownership-model-v1.mjs
+          node tests/channel-send-order-v1.mjs
+          node tests/channel-send-contention-v1.mjs
+          node tests/channel-send-select-v1.mjs
+          node tests/channel-send-shared-lifetime-v1.mjs
+          node tests/channel-send-generation-v1.mjs
+          node tests/channel-send-destructor-v1.mjs
+          node tests/channel-send-destructor-cas-v1.mjs
+          node tests/channel-select-move-observer-v1.mjs
+          node tests/channel-send-cfg-v1.mjs
+          node tests/channel-send-coverage-v1.mjs
+          node tests/channel-send-paired-settlement-v1.mjs
+          node tests/channel-typed-outcome-refinement-v1.mjs
+          node tests/channel-escrow-fifo-interleavings-v1.mjs
+          node tests/channel-send-escrow-reuse-v1.mjs
+          node tests/channel-notification-ownership-v1.mjs
+          node tests/channel-waiter-age-order-v1.mjs
+          node tests/channel-batch-write-refinement-v1.mjs
+          node tests/channel-cooperative-progress-v1.mjs
+          node tests/channel-send-handle-mask-v1.mjs
+          echo 'CHANNEL_SEND_MODEL=PASS'
+          echo 'CHANNEL_SEND_GUEST=NOT_EXECUTED'
+      - name: Execute native atomic lifetime reference under sanitizers (HOST_ONLY)
+        run: |
+          set -eu
+          for cxx in g++ clang++; do
+            "$cxx" --version
+            for opt in -O0 -O2; do
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/channel_shared_atomic.cpp -o "$RUNNER_TEMP/channel-shared-atomic"
+              "$RUNNER_TEMP/channel-shared-atomic"
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/channel_shared_generation.cpp -o "$RUNNER_TEMP/channel-shared-generation"
+              "$RUNNER_TEMP/channel-shared-generation"
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/channel_shared_destructor.cpp -o "$RUNNER_TEMP/channel-shared-destructor"
+              "$RUNNER_TEMP/channel-shared-destructor"
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/channel_shared_atomic_destructor.cpp -o "$RUNNER_TEMP/channel-shared-atomic-destructor"
+              "$RUNNER_TEMP/channel-shared-atomic-destructor"
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/channel_send_escrow_reuse_atomic.cpp -o "$RUNNER_TEMP/channel-escrow-reuse-atomic"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/channel-escrow-reuse-atomic"
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/channel_owned_escrow_lifetime.cpp -o "$RUNNER_TEMP/channel-owned-escrow-lifetime"
+              timeout 30 env ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$RUNNER_TEMP/channel-owned-escrow-lifetime"
+            done
+          done

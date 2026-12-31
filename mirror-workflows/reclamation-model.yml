@@ -1,0 +1,47 @@
+name: Reclamation interleavings (bounded host model)
+on:
+  pull_request:
+    paths:
+      - 'docs/models/reclamation_interleavings*'
+      - '.github/workflows/reclamation-model.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/models/reclamation_interleavings*'
+      - '.github/workflows/reclamation-model.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact model bytes and report tracked tree size
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git ls-tree -rl HEAD | awk '{n++; sum+=$4; if ($4>max) max=$4} END {print "entries",n,"bytes",sum,"largest",max}'
+          src=docs/models/reclamation_interleavings.rs
+          test -f "$src" && test ! -L "$src" || exit 1
+          git cat-file blob "HEAD:$src" | cmp - "$src"
+          git rev-parse "HEAD:$src"
+      - name: Run all three tests in debug and optimized builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc -Vv
+          for level in 0 3; do
+            exe="$RUNNER_TEMP/reclamation-$level"
+            rustc --edition=2021 --test -D warnings -C opt-level="$level" docs/models/reclamation_interleavings.rs -o "$exe"
+            "$exe" --format pretty | tee "$exe.log"
+            for name in reference_counts negative_controls wrap_witness; do
+              grep -Fxq "test $name ... ok" "$exe.log"
+            done
+          done

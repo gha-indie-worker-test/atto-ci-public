@@ -1,0 +1,39 @@
+name: Array prefix receiver-version abstract SMT
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/array-prefix-receiver-version-v1.*'
+      - '.github/workflows/array-prefix-receiver-version.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+      - name: Verify revision and replay strict transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          model=verification/formal/array-prefix-receiver-version-v1.smt2
+          expected=verification/formal/array-prefix-receiver-version-v1.expected
+          echo "31bf0c0efb42300d17e6d2fe2a3e57a2169b6b2652753f3cbdc406cff28dabbe  $model" | sha256sum -c -
+          z3 --version
+          actual="$(mktemp)"
+          trap 'rm -f "$actual"' EXIT
+          z3 -smt2 "$model" > "$actual"
+          diff -u "$expected" "$actual"
+          cat "$actual"
+          echo 'MODEL_ONLY: 5 UNSAT, 5 mutant SAT, 1 reachability SAT; NOT_COMPILER_CERTIFIED'

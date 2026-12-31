@@ -1,0 +1,52 @@
+name: Mailbox dual u64 credits (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/mailbox-dual-credit-u64.smt2, .github/workflows/mailbox-dual-credit-u64.yml]
+  push:
+    branches: [main]
+    paths: [verification/mailbox-dual-credit-u64.smt2, .github/workflows/mailbox-dual-credit-u64.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify model identity and exact transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/mailbox-dual-credit-u64.smt2)" = 5c3b801803884ec2c057e6824921abc4cc0db78a
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-dual-credit-u64.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          joint-admission-equivalent-to-widened-oracle
+          unsat
+          joint-admission-preserves-both-budgets
+          unsat
+          joint-success-is-exact
+          unsat
+          joint-denial-is-neutral
+          unsat
+          zero-byte-message-still-costs-one-slot
+          unsat
+          closed-admission-is-neutral
+          unsat
+          control-slot-first-partial-charge
+          sat
+          control-byte-first-partial-charge
+          sat
+          control-zero-byte-bypasses-full-slot-budget
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "profile": "nested-positional-v1",
+  "cases": [
+    {
+      "id": "inline",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Pixel::make{40,1},Pixel::make{2,3}}; return p.a.x-p.b.x; }\n",
+      "expect": "return",
+      "result": 38
+    },
+    {
+      "id": "constructor",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make(Pixel::make{40,1},Pixel::make{2,3}); return p.a.x-p.b.x; }\n",
+      "expect": "return",
+      "result": -38
+    },
+    {
+      "id": "three-level",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\ndefine struct Frame { Pair p; int z; } with {\n    constructor(Pair p,int z) { self.p=p; self.z=z; }\n}\npub fnc main():int { const f=Frame::make{Pair::make{Pixel::make{40,1},Pixel::make{2,3}},4}; return f.p.a.x+f.z-f.p.b.x; }\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "snapshot",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { let mut a=Pixel::make{40,1}; const p=Pair::make{a,a}; a.move_by(5); return p.a.x+p.b.y; }\n",
+      "expect": "return",
+      "result": 41
+    },
+    {
+      "id": "sibling-isolation",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const a=Pixel::make{20,2}; let mut p=Pair::make{a,a}; p.change(2); return p.a.x+p.b.x; }\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "copy-isolation",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { let mut p=Pair::make{Pixel::make{40,1},Pixel::make{2,3}}; const q=copy! p; p.change(10); return q.a.x+q.b.x; }\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "field-as-operand",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Pixel::make{40,1},Pixel::make{2,3}}; const a=Pixel::make{p.a.x,p.b.x}; return a.x+a.y; }\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "wrong-owner",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Point { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Point::make{1,2},Pixel::make{2,3}}; return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "nominal"
+    },
+    {
+      "id": "unknown-owner",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Missing::make{1,2},Pixel::make{2,3}}; return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "nominal"
+    },
+    {
+      "id": "scalar",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{1,Pixel::make{2,3}}; return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "nominal"
+    },
+    {
+      "id": "wrong-type",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Pixel::make{true,2},Pixel::make{2,3}}; return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "type"
+    },
+    {
+      "id": "missing",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Pixel::make{1},Pixel::make{2,3}}; return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "arity"
+    },
+    {
+      "id": "extra",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Pixel::make{1,2,3},Pixel::make{2,3}}; return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "arity"
+    },
+    {
+      "id": "wrong-local",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Point { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const a=Point::make{40,2}; const p=Pair::make{a,Pixel::make{0,1}}; return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "nominal"
+    },
+    {
+      "id": "unknown-field",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Pixel::make{40,1},Pixel::make{2,3}}; return p.a.w; }\n",
+      "expect": "reject",
+      "reason": "projection"
+    },
+    {
+      "id": "readonly",
+      "source": "define struct Pixel { int x; int y; } with {\n    constructor(int x, int y) { self.x=x+1; self.y=y; }\n    mut mtd move_by(int n):void { self.x=self.x+n; }\n}\ndefine struct Pair { Pixel a; Pixel b; } with {\n    constructor(Pixel a, Pixel b) { self.a=b; self.b=a; }\n    mut mtd change(int n):void { self.a.x=self.a.x+n; }\n}\npub fnc main():int { const p=Pair::make{Pixel::make{40,1},Pixel::make{2,3}}; p.change(1); return p.a.x; }\n",
+      "expect": "reject",
+      "reason": "readonly"
+    }
+  ]
+}

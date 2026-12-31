@@ -1,0 +1,45 @@
+name: "Theatre 64-bit ticket reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreTicketWord64.cpp'
+      - 'formal/TheatreTicketWord64.smt2'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - '.github/workflows/theatre-ticket-word64.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreTicketWord64.cpp'
+      - 'formal/TheatreTicketWord64.smt2'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - '.github/workflows/theatre-ticket-word64.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Boundary, allocation witness and exact transition differential
+        run: |
+          set -euo pipefail
+          node formal/theatre-ticket-transition-replay.mjs > "$RUNNER_TEMP/js.tsv"
+          for flags in '-O2' '-O1 -fsanitize=address,undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreTicketWord64.cpp -o "$RUNNER_TEMP/ticket"
+            "$RUNNER_TEMP/ticket" | tee "$RUNNER_TEMP/receipt"
+            grep -Fx 'lock_free_word=1 epoch_bits=26 boundary_operations=24 hot_operations=1000000 ordinary_new_calls=0' "$RUNNER_TEMP/receipt"
+            "$RUNNER_TEMP/ticket" --differential > "$RUNNER_TEMP/cpp.tsv"
+            cmp "$RUNNER_TEMP/js.tsv" "$RUNNER_TEMP/cpp.tsv"
+            test "$(wc -l < "$RUNNER_TEMP/cpp.tsv")" -eq 8362
+          done
+      - name: Bitvector obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 formal/TheatreTicketWord64.smt2 > "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat sat unsat unsat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof"

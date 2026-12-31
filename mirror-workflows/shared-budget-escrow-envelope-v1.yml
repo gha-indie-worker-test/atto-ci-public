@@ -1,0 +1,26 @@
+name: Shared budget escrow envelope (host only)
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/shared-budget-escrow-envelope-v1.mjs'
+      - '.github/workflows/shared-budget-escrow-envelope-v1.yml'
+permissions:
+  contents: read
+jobs:
+  bounded-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact host model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          test "$(git hash-object verification/formal/shared-budget-escrow-envelope-v1.mjs)" = da3f59d977e57577aae5f77668c34de78b5632a3
+          node verification/formal/shared-budget-escrow-envelope-v1.mjs

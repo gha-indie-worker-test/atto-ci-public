@@ -1,0 +1,27 @@
+name: Earliest feasible sequence scan proof
+on:
+  pull_request:
+    paths: ['formal/SequenceEarliestScanV1.smt2','.github/workflows/sequence-earliest-scan.yml']
+  push:
+    branches: [main]
+    paths: ['formal/SequenceEarliestScanV1.smt2','.github/workflows/sequence-earliest-scan.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object formal/SequenceEarliestScanV1.smt2)" = dc1925c3a10ec67326a585a193859856a98f161d
+          z3 -version
+          timeout 30 z3 -smt2 formal/SequenceEarliestScanV1.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt

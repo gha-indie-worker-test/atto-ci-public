@@ -1,0 +1,91 @@
+name: Typed local loan reference models (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/typed-local-loan-invariant-v1.smt2'
+      - 'formal/typed-local-loan-scope-cut-v1.smt2'
+      - 'formal/typed-local-loan-scope-identity-bounded-v1.js'
+      - 'formal/source-call-result-provenance-v1.js'
+      - 'formal/typed-local-loan-cleanup-bounded-v1.js'
+      - 'formal/projected-reborrow-bounded-v1.js'
+      - '.github/workflows/typed-local-loan-reference-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Require same-repository head
+        env:
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          BASE_REPO_ID: ${{ github.event.repository.id }}
+        run: |
+          set -euo pipefail
+          test -n "$HEAD_REPO_ID"
+          test "$HEAD_REPO_ID" = "$BASE_REPO_ID"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          check-latest: false
+      - name: Verify exact-head bounded ownership models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node formal/typed-local-loan-cleanup-bounded-v1.js > "$RUNNER_TEMP/loan-cleanup.json"
+          node formal/projected-reborrow-bounded-v1.js > "$RUNNER_TEMP/loan-projection.json"
+          node formal/typed-local-loan-scope-identity-bounded-v1.js > "$RUNNER_TEMP/loan-scope-identity.json"
+          node formal/source-call-result-provenance-v1.js > "$RUNNER_TEMP/call-result-provenance.json"
+          node --input-type=commonjs - <<'JS'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const path = require('node:path');
+          const cases = [
+            ['loan-cleanup.json', 306, 7956, 3879, 4077, ['overflow','double-release','stale-release','cancel-leak','move-live']],
+            ['loan-projection.json', 273, 15561, 2125, 13436, ['overlap','widen','escalate','orphan','unfrozen']]
+          ];
+          for (const [file, states, transitions, accepted, denied, mutants] of cases) {
+            const result = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,file),'utf8'));
+            assert.equal(result.classification,'MODEL_ONLY');
+            assert.deepEqual([result.states,result.transitions,result.accepted,result.denied,result.violations],[states,transitions,accepted,denied,0]);
+            const names = Array.isArray(result.mutants) ? result.mutants : Object.keys(result.mutants);
+            assert.deepEqual(names.sort(), mutants.sort());
+            assert.equal(result.accepted + result.denied, result.transitions);
+            console.log(JSON.stringify({file,states,transitions,accepted,denied,mutants,classification:result.classification}));
+          }
+          const scope = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,'loan-scope-identity.json'),'utf8'));
+          assert.equal(scope.classification,'MODEL_ONLY');
+          assert.deepEqual([scope.paths,scope.checks,scope.releases,scope.retained,scope.compositions,scope.violations],[31,7998,2304,5694,29118,0]);
+          assert.deepEqual(Object.keys(scope.mutants).sort(),['depth-only','inclusive-cut','skip-inner']);
+          console.log(JSON.stringify(scope));
+          const result = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,'call-result-provenance.json'),'utf8'));
+          assert.equal(result.classification,'MODEL_ONLY');
+          assert.equal(result.checks,72);
+          assert.equal(result.violations,0);
+          assert.deepEqual(Object.keys(result.mutants).sort(),['auto-await-guest','field-loses-metadata','guard-ignored','leak-internal-task']);
+          console.log(JSON.stringify(result));
+          JS
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+      - name: Verify abstract unbounded reader invariant
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          actual="$(timeout 60s z3 -smt2 formal/typed-local-loan-invariant-v1.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          actual="$(timeout 60s z3 -smt2 formal/typed-local-loan-scope-cut-v1.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          git diff --exit-code HEAD --
+          echo 'MODEL_ONLY: no compiler or guest qualification'

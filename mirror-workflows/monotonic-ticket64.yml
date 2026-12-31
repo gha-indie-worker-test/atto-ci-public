@@ -1,0 +1,41 @@
+name: Monotonic unsigned ticket exhaustion proof
+on:
+  pull_request:
+    paths: ['formal/MonotonicTicket64.smt2', '.github/workflows/monotonic-ticket64.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Qualify abstract ticket model only
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MonotonicTicket64.smt2)" = 6cccfc537401239e3bfd99344652e86ab5841604
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          s=Path('formal/MonotonicTicket64.smt2').read_text()
+          pre=s.split('; 1.')[0]
+          q=[l for l in s.splitlines() if l.startswith('(push)')]
+          def run(s):
+              p=subprocess.run(['z3','-in','-smt2'],input=s,text=True,capture_output=True,timeout=20)
+              if p.returncode or p.stderr: raise SystemExit(repr(p))
+              return p.stdout.splitlines()
+          if run(s)!=['unsat']*9+['sat']*4: raise SystemExit('unexpected proof result')
+          for old,new,index in [('(bvadd x one)','(ite (= x last) one (bvadd x one))',5),('(bvadd x one)','x',6),('(distinct x zero)','true',4),('(bvult ticket x)','(bvule ticket x)',1)]:
+              if pre.count(old)!=1 or run(pre+q[index-1])!=['unsat'] or run(pre.replace(old,new)+q[index-1])!=['sat']: raise SystemExit('mutation not detected')
+              print('SYNTHETIC_MUTANT_DETECTED',index)
+          print('SYNTHETIC_TICKET64_PASS 9 UNSAT 4 SAT 4 MUTANTS')
+          PY

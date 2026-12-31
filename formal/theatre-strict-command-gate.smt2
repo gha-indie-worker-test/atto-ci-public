@@ -1,0 +1,26 @@
+(set-logic QF_LIA)
+; A committed consensus-log entry and its effect are one abstract atomic transition.
+; No cached or independently sampled network reachability is authoritative.
+(declare-const votes Int)(declare-const owner Int)(declare-const epoch Int)(declare-const gen Int)
+(declare-const co Int)(declare-const ce Int)(declare-const cg Int)
+(declare-const phase Int)(declare-const tail Int)(declare-const seq Int)(declare-const value Int)(declare-const delta Int)
+(declare-const idx Int)(declare-const max Int)(declare-const win Int)
+(assert (and (<= 0 votes 3) (> max 0) (<= 0 epoch max) (<= 1 gen max) (<= 0 idx max) (<= 0 tail max) (<= 0 phase 2) (> win 0) (<= (- max) value max) (<= (- max) delta max)))
+(define-fun exact () Bool (and (= co owner) (= ce epoch) (= cg gen)))
+(define-fun accept () Bool (and (>= votes 2) exact (= phase 0) (< idx max) (< tail max) (= seq (+ tail 1)) (<= (- max) (+ value delta) max)))
+(define-fun next-value () Int (ite accept (+ value delta) value))
+(define-fun next-tail () Int (ite accept seq tail))
+(define-fun next-idx () Int (ite accept (+ idx 1) idx))
+(push)(assert accept)(assert (< votes 2))(check-sat)(pop)
+(push)(assert accept)(assert (not exact))(check-sat)(pop)
+(push)(assert accept)(assert (not (= phase 0)))(check-sat)(pop)
+(push)(assert (not accept))(assert (or (distinct next-value value) (distinct next-tail tail) (distinct next-idx idx)))(check-sat)(pop)
+(push)(assert accept)(assert (or (> next-value max) (< next-value (- max)) (> next-tail max) (> next-idx max)))(check-sat)(pop)
+(push)(assert accept)(assert (<= seq tail))(check-sat)(pop)
+(push)(assert accept)(assert (<= seq (- tail win)))(check-sat)(pop)
+(push)(assert accept)(check-sat)(pop)
+; Cached reachability can become stale, even before the current owner changes.
+(declare-const cached Int)
+(push)(assert (>= cached 2))(assert (< votes 2))(assert exact)(assert (= phase 0))(assert (= seq (+ tail 1)))(check-sat)(pop)
+; Ignoring generation admits a malformed or stale generation token.
+(push)(assert (= co owner))(assert (= ce epoch))(assert (distinct cg gen))(assert (= phase 0))(assert (>= votes 2))(check-sat)(pop)

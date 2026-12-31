@@ -1,0 +1,47 @@
+name: Shared continuation lease reference qualification
+on:
+  pull_request:
+    paths:
+      - 'bin/shared-continuation-lease-identity-v1.mjs'
+      - 'bin/shared-continuation-lease-linearizability-v1.mjs'
+      - 'verification/formal/external_lease_accounting.smt2'
+      - 'verification/formal/replay_external_lease_accounting.py'
+      - '.github/workflows/shared-continuation-lease-identity.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'bin/shared-continuation-lease-identity-v1.mjs'
+      - 'bin/shared-continuation-lease-linearizability-v1.mjs'
+      - 'verification/formal/external_lease_accounting.smt2'
+      - 'verification/formal/replay_external_lease_accounting.py'
+      - '.github/workflows/shared-continuation-lease-identity.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute reference models only
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/formal/external_lease_accounting.smt2)" = f95e64784987e3679a013ed77512ba9d8e1d7e38
+          node bin/shared-continuation-lease-identity-v1.mjs | tee "$RUNNER_TEMP/identity.json"
+          grep -Fx '{"scope":"BOUNDED_SHARED_CAPACITY_IDENTITY_MODEL_ONLY","states":418,"transitions":34694,"deniedReleases":9592,"reclaimed":20,"conditionalDrain":144,"mutationsDetected":6,"backendRefinement":"NOT_VERIFIED"}' "$RUNNER_TEMP/identity.json"
+          node bin/shared-continuation-lease-linearizability-v1.mjs | tee "$RUNNER_TEMP/linearizability.json"
+          grep -Fx '{"scope":"BOUNDED_ABSTRACT_HISTORY_LINEARIZABILITY_ONLY","cases":8,"schedulesPerCase":924,"histories":7392,"mutantsDetected":4,"counterexamples":{"split-admission":{"case":0,"schedule":"000010011111"},"stop-refund":{"case":1,"schedule":"000000111111"},"early-reclaim":{"case":1,"schedule":"000000111111"},"stale-release":{"case":4,"schedule":"000000111111"}},"productionRefinement":"NOT_VERIFIED"}' "$RUNNER_TEMP/linearizability.json"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 verification/formal/replay_external_lease_accounting.py
+          git diff --exit-code HEAD --

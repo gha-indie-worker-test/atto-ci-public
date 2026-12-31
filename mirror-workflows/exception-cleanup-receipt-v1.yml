@@ -1,0 +1,31 @@
+name: Abstract exception cleanup receipt proof
+on:
+  pull_request:
+    paths:
+      - 'formal/exception-cleanup-receipt-v1.smt2'
+      - 'formal/verify_exception_cleanup_receipt_v1.py'
+      - '.github/workflows/exception-cleanup-receipt-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact model and mutation checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/exception-cleanup-receipt-v1.smt2)" = ccaf61ed06cbbe9a20096e8c93d69802fe50ea2a
+          test "$(git hash-object formal/verify_exception_cleanup_receipt_v1.py)" = c3a3893be74e6a1718ead7ba5fc8e360548fd6d7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 formal/verify_exception_cleanup_receipt_v1.py

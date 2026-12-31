@@ -1,0 +1,35 @@
+// A04 + A14: results leave in input order although later items finish first;
+// output closes once input is closed and drained.
+susp fnc dbl(int x): int {
+  let mut int spins = 0;
+  while spins < (6 - x) * 2 {
+    rt cooperate;
+    spins = spins + 1;
+  }
+  return x * 2;
+}
+pub susp fnc main(): void {
+  val Channel<int> input = Channel.new<int>(2);
+  val Channel<int> output = Channel.new<int>(1);
+  let Future<void> producer = task {
+    let mut int i = 1;
+    while i <= 5 {
+      writech input, i;
+      i = i + 1;
+    }
+    input.close();
+    return;
+  };
+  val Future<int> stage = Future.map_limit(input, 2, dbl, output);
+  let mut int n = 0;
+  while n < 5 {
+    stdio.stdout.write(readch output);
+    stdio.stdout.write(" ");
+    n = n + 1;
+  }
+  await producer;
+  stdio.stdout.write("|count=");
+  stdio.stdout.write(await stage);
+  stdio.stdout.write("|closed=");
+  stdio.stdout.write(output.is_closed());
+}

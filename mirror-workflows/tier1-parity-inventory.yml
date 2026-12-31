@@ -1,0 +1,28 @@
+name: Tier-1 parity inventory integrity
+on:
+  pull_request:
+    paths:
+      - contracts/tier1-backend-parity-v1.json
+      - contracts/eleven-backend-parity-v1/index.json
+      - lib/eleven-backend-parity-v1.mjs
+      - fixtures/numeric-guest-v1/**
+      - tests/tier1-backend-parity-v1.test.mjs
+      - .github/workflows/tier1-parity-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory-integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify source identity and execute inventory controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node --test tests/tier1-backend-parity-v1.test.mjs

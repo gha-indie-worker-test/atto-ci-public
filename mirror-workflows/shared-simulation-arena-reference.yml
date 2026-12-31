@@ -1,0 +1,131 @@
+name: Shared simulation arena reference (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/shared_simulation_*'
+      - '.github/workflows/shared-simulation-arena-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/shared_simulation_*'
+      - '.github/workflows/shared-simulation-arena-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require source-local head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          check-latest: false
+      - name: Verify exact checkout and execute reference models
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain)"
+          python3 formal/shared_simulation_phase_reference.py
+          python3 -O formal/shared_simulation_phase_reference.py
+          node formal/shared_simulation_receipt_lifecycle.mjs
+          node formal/shared_simulation_address_arithmetic.mjs
+          echo "HOST_REFERENCE_MODELS_EXECUTED=true"
+      - name: Execute interval SMT proof with positive and negative controls
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          actual="$(z3 -T:30 formal/shared_simulation_interval_u64.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nsat\nsat')"
+          echo "HOST_INTERVAL_PROOF_EXECUTED=true"
+      - name: Execute full-width address arithmetic obligations
+        run: |
+          set -euo pipefail
+          actual="$(z3 -T:40 formal/shared_simulation_address_u64.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nsat\nsat')"
+          echo "HOST_ADDRESS_ARITHMETIC_PROOF_EXECUTED=true"
+      - name: Compare native reference against widened arithmetic oracle
+        run: |
+          set -euo pipefail
+          for compiler in g++ clang++; do
+            for optimization in 0 2; do
+              "$compiler" -std=c++20 -O"$optimization" -fsanitize=address,undefined -fno-sanitize-recover=all formal/shared_simulation_address_native.cpp -o "$RUNNER_TEMP/atto-address-reference"
+              result="$("$RUNNER_TEMP/atto-address-reference")"
+              printf '%s\n' "$result"
+              test "$result" = 'accepted=380513 rejected=1150928 total=1531441'
+            done
+          done
+          echo "HOST_NATIVE_ADDRESS_REFERENCE_EXECUTED=true"
+      - name: Execute partition identity and interleaved lane reference checks
+        run: |
+          set -euo pipefail
+          node --max-old-space-size=4096 formal/shared_simulation_partition_identity.mjs
+          actual="$(z3 -T:40 formal/shared_simulation_strided_lanes.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nsat\nsat')"
+          echo "HOST_PARTITION_IDENTITY_AND_LANES_EXECUTED=true"
+      - name: Verify strided partition and arena identity reference models
+        run: |
+          set -euo pipefail
+          node formal/shared_simulation_strided_alias.mjs
+          node formal/shared_simulation_identity.mjs
+          actual="$(z3 -T:20 formal/shared_simulation_stride_residue.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nsat\nunsat')"
+          echo "HOST_STRIDED_AND_IDENTITY_REFERENCE_EXECUTED=true"
+      - name: Verify multi-arena identity and generation exhaustion
+        run: |
+          set -euo pipefail
+          actual="$(z3 -T:30 formal/shared_simulation_multiarena_identity.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat')"
+      - name: Execute native publication reference under sanitizers
+        run: |
+          set -euo pipefail
+          for compiler in g++ clang++; do
+            for optimization in 0 2; do
+              "$compiler" -std=c++20 -pthread -O"$optimization" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie formal/shared_simulation_publication_native.cpp -o "$RUNNER_TEMP/atto-publication-reference"
+              result="$(timeout 60 "$RUNNER_TEMP/atto-publication-reference")"
+              printf '%s\n' "$result"
+              test "$result" = 'epochs=10000 receipts=20000 payload_checks=640000'
+            done
+          done
+          g++ -std=c++20 -pthread -O2 -fsanitize=thread -fno-sanitize-recover=all -fno-pie -no-pie formal/shared_simulation_publication_native.cpp -o "$RUNNER_TEMP/atto-publication-tsan"
+          result="$(timeout 60 "$RUNNER_TEMP/atto-publication-tsan")"
+          printf '%s\n' "$result"
+          test "$result" = 'epochs=10000 receipts=20000 payload_checks=640000'
+          echo "HOST_NATIVE_PUBLICATION_REFERENCE_EXECUTED=true"
+      - name: Check affine partition split, merge and transfer
+        run: |
+          set -euo pipefail
+          node formal/shared_simulation_split_merge.mjs
+      - name: Verify field and index rectangle separation
+        run: |
+          set -euo pipefail
+          actual="$(z3 -T:30 formal/shared_simulation_rectangular_field_separation.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nsat\nsat\nsat')"
+      - name: Verify field extent guard and signed JVM equivalence
+        run: |
+          set -euo pipefail
+          actual="$(z3 -T:30 formal/shared_simulation_field_extent_guard.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nsat\nsat')"
+      - name: Verify multi-byte access containment
+        run: |
+          set -euo pipefail
+          actual="$(z3 -T:30 formal/shared_simulation_access_width.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nsat\nsat')"

@@ -1,0 +1,35 @@
+name: Actor loan ticket observations (host candidate only)
+on:
+  pull_request:
+    paths:
+      - 'formal/actor-loan-ticket-*.mjs'
+      - 'formal/actor-loan-ticket-observation-v1.json'
+      - '.github/workflows/actor-loan-ticket-observation.yml'
+permissions:
+  contents: read
+jobs:
+  host-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require same-repository source
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Verify exact head and execute host-only checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node formal/actor-loan-ticket-quiescence-model.mjs
+          node formal/actor-loan-ticket-retirement-profiles.mjs
+          node formal/actor-loan-ticket-linearizability.mjs
+          node formal/actor-loan-ticket-history-receipt.test.mjs
+          node --test formal/actor-loan-ticket-observation-v1.test.mjs
+          echo 'HOST_ABSTRACT_ONLY; BACKENDS=NOT_EXECUTED'

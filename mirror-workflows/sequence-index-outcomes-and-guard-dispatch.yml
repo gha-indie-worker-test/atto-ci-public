@@ -1,0 +1,48 @@
+name: Sequence index outcome and guard dispatch proof
+on:
+  pull_request:
+    paths:
+      - 'fixtures/sequence-index-guest-v1/**'
+      - 'formal/SequenceIndex*'
+      - 'tests/sequence-index-*.test.mjs'
+      - 'tools/sequence-index-guest-v1/**'
+      - '.github/workflows/sequence-index-outcomes-and-guard-dispatch.yml'
+permissions:
+  contents: read
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute ledger tests and symbolic obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters fixtures/sequence-index-guest-v1/manifest.json)" = 0fa88805ab0d5a84046a2fee1d5dec70e7cb526e
+          test "$(git hash-object --no-filters formal/SequenceIndexOutcomeV1.smt2)" = e066883a55ba44cb913de776ac03f383cac918de
+          node --test tests/sequence-index-guest-v1-source.test.mjs tests/sequence-index-candidate-receipts.test.mjs
+          node --check tools/sequence-index-guest-v1/mutate-artifacts.mjs
+          node --check tools/sequence-index-guest-v1/mutate-wasm-instructions.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          out="$(mktemp -d)"
+          trap 'rm -rf "$out"' EXIT
+          for model in SequenceIndexOutcomeV1:6 SequenceIndexGuardDispatchV1:4; do
+            name="${model%:*}"
+            sat="${model#*:}"
+            timeout 30s z3 -smt2 "formal/$name.smt2" | tee "$out/actual"
+            { for ((i=0;i<6;i++)); do echo unsat; done; for ((i=0;i<sat;i++)); do echo sat; done; } > "$out/expected"
+            diff -u "$out/expected" "$out/actual"
+            echo "SOLVER_PASS $name unsat=6 sat=$sat"
+          done
+          git diff --exit-code HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'MODEL_AND_LEDGER_ONLY; generated_artifacts_not_reexecuted_here'

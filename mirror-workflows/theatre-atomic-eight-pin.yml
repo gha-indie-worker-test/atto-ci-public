@@ -1,0 +1,33 @@
+name: "Theatre atomic eight-reader pin reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreAtomicMultiPin.cpp'
+      - 'formal/TheatreEightPinMaskReference.mjs'
+      - '.github/workflows/theatre-atomic-eight-pin.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreAtomicMultiPin.cpp'
+      - 'formal/TheatreEightPinMaskReference.mjs'
+      - '.github/workflows/theatre-atomic-eight-pin.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exhaustive eight-reader mask reference
+        run: node formal/TheatreEightPinMaskReference.mjs
+      - name: Execute native host reference and sanitizers
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all' '-O1 -g -fsanitize=thread'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreAtomicMultiPin.cpp -o "$RUNNER_TEMP/witness"
+            TSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -Fx 'rounds=1000 reader_lifetimes=8000 payload_words=64000 rotations=2000 terminal_exhaustion=1' "$RUNNER_TEMP/receipt"
+          done

@@ -1,0 +1,29 @@
+name: Mixed cleanup retirement reference
+on:
+  pull_request:
+    paths:
+      - 'bin/mixed-cleanup-retirement-v1.mjs'
+      - 'verification/formal/mixed-cleanup-retirement-v1.md'
+      - '.github/workflows/mixed-cleanup-retirement-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded differential reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          test "$(git hash-object bin/mixed-cleanup-retirement-v1.mjs)" = "addd7205e8952c0b3e565dd8be285ade7e2907db"
+          node bin/mixed-cleanup-retirement-v1.mjs
+          git diff --exit-code HEAD --

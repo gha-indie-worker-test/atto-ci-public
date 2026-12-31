@@ -1,0 +1,64 @@
+name: Typed mailbox poll refinement (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths:
+      - verification/mailbox-poll-refinement.smt2
+      - .github/workflows/typed-mailbox-poll-refinement.yml
+  push:
+    branches: [main]
+    paths:
+      - verification/mailbox-poll-refinement.smt2
+      - .github/workflows/typed-mailbox-poll-refinement.yml
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact model and compare every named result
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/mailbox-poll-refinement.smt2)" = 04aa70a040fcac93a6d756ca9a2713ab90bcd37e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-poll-refinement.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          inductive-credit-invariant
+          unsat
+          credit-conservation
+          unsat
+          closure-absorbing
+          unsat
+          poll-does-not-settle-reservations
+          unsat
+          closed-drained-stable
+          unsat
+          close-preserves-committed
+          unsat
+          abort-refunds-all
+          unsat
+          poll-result-distinguishes-open-and-closed
+          unsat
+          invalid-ticket-neutral
+          unsat
+          mutation-conflates-empty-with-terminal
+          sat
+          mutation-close-drops-committed
+          sat
+          mutation-abort-keeps-pending
+          sat
+          mutation-invalid-ticket-commits
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

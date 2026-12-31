@@ -1,0 +1,23 @@
+name: Counted-ready boundary corpus and select pairwise slot proof
+on:
+  pull_request:
+    paths: ['tests/fixtures/counted-ready-boundary-v1.json','formal/select-pairwise-slot-refinement-v1.smt2','formal/verify-select-pairwise-slot-v1.sh','.github/workflows/select-pairwise-slot-proof.yml']
+  push:
+    branches: [main]
+    paths: ['tests/fixtures/counted-ready-boundary-v1.json','formal/select-pairwise-slot-refinement-v1.smt2','formal/verify-select-pairwise-slot-v1.sh','.github/workflows/select-pairwise-slot-proof.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object tests/fixtures/counted-ready-boundary-v1.json)" = d37b45b9e51d67106bcb27f027df1a1904a53fb9
+          bash formal/verify-select-pairwise-slot-v1.sh

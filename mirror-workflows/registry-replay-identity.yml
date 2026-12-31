@@ -1,0 +1,41 @@
+name: Registry replay identity history
+on:
+  push:
+    paths: ['formal/RegistryReplayIdentity.smt2', '.github/workflows/registry-replay-identity.yml']
+  pull_request:
+    paths: ['formal/RegistryReplayIdentity.smt2', '.github/workflows/registry-replay-identity.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Verify ordered proof transcript
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git hash-object formal/RegistryReplayIdentity.smt2)" = e0a68fce522e18b8899c152b360b6901fbfa2adc
+          timeout 60s z3 -smt2 formal/RegistryReplayIdentity.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          labels=["historical bound preserved UNSAT","fresh registry differs from all historical ids UNSAT","old grant cannot authenticate in new registry UNSAT","exhausted allocation cannot mutate UNSAT","reserved ids never issued UNSAT","fresh grant authenticates SAT","mutant missing registry comparison SAT","mutant wrapping reissues first id SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          if (Path(os.environ["RUNNER_TEMP"])/"proof.out").read_text().splitlines()!=expected:
+              raise SystemExit("unexpected transcript")
+          print("REGISTRY_REPLAY_IDENTITY_PASS 5 UNSAT 3 SAT")
+          PY
+          git diff --exit-code HEAD --

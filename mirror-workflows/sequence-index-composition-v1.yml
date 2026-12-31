@@ -1,0 +1,29 @@
+name: Sequence index composition reference
+on:
+  pull_request:
+    paths:
+      - 'formal/SequenceIndexCompositionV1.smt2'
+      - 'formal/sequence-index-composition-v1.md'
+      - '.github/workflows/sequence-index-composition-v1.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -version
+          z3 formal/SequenceIndexCompositionV1.smt2 | tee "$RUNNER_TEMP/composition-results"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/composition-expected"
+          diff -u "$RUNNER_TEMP/composition-expected" "$RUNNER_TEMP/composition-results"
+          git diff --exit-code HEAD --

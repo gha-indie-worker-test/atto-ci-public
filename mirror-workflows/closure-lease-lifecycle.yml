@@ -1,0 +1,28 @@
+name: Closure lifecycle reference obligations
+on:
+  pull_request:
+    paths:
+      - 'formal/check-closure-lease-lifecycle-v1.mjs'
+      - 'formal/check-closure-invocation-epoch-v1.mjs'
+      - '.github/workflows/closure-lease-lifecycle.yml'
+  push:
+    branches: ['formal/closure-lease-lifecycle-20261203']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exhaust reachable states and require unsafe mutation witnesses
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %T'
+          test "$(git hash-object formal/check-closure-lease-lifecycle-v1.mjs)" = 97c36dc5ade7462bcd77189fa28edc7701671452
+          test "$(git hash-object formal/check-closure-invocation-epoch-v1.mjs)" = 480f9b416b96362cf69872f31d1f86aaa0cdb8f8
+          node formal/check-closure-lease-lifecycle-v1.mjs
+          node formal/check-closure-invocation-epoch-v1.mjs

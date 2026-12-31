@@ -1,0 +1,29 @@
+name: Task typed work composition proof
+on:
+  pull_request:
+    paths: ['formal/TaskTurnWorkComposition.smt2','.github/workflows/task-turn-work-composition.yml']
+  push:
+    branches: [main]
+    paths: ['formal/TaskTurnWorkComposition.smt2','.github/workflows/task-turn-work-composition.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/TaskTurnWorkComposition.smt2 | tee "$RUNNER_TEMP/result"
+          { for i in {1..7}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+          sed '/^(define-fun cost /s/(+ local boundA boundB)/(+ local boundA)/' formal/TaskTurnWorkComposition.smt2 > "$RUNNER_TEMP/mutant.smt2"
+          ! cmp -s formal/TaskTurnWorkComposition.smt2 "$RUNNER_TEMP/mutant.smt2"
+          z3 -T:30 "$RUNNER_TEMP/mutant.smt2" > "$RUNNER_TEMP/mutant.log"
+          test "$(sed -n '1p' "$RUNNER_TEMP/mutant.log")" = sat
+          echo TASK_WORK_MULTIPLICITY_MUTANT_DETECTED

@@ -1,0 +1,44 @@
+name: Typed callable reference models (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'fixtures/typed-lambda-returnof-v1/**'
+      - 'tests/typed_lambda_returnof_v1.test.mjs'
+      - 'tests/typed_callable_*_v1.test.mjs'
+      - '.github/workflows/typed-callable-reference-models.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Require exact checked-out source and execute bounded models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          node --test tests/typed_lambda_returnof_v1.test.mjs tests/typed_callable_closure_lifecycle_v1.test.mjs tests/typed_callable_projection_graph_v1.test.mjs tests/typed_callable_cfg_loan_v1.test.mjs tests/typed_callable_scalar_lifting_v1.test.mjs tests/typed_callable_symbolic_slot_v1.test.mjs
+
+      - name: Install distribution Z3 solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Verify symbolic reference obligations and negative controls
+        run: |
+          set -eu
+          actual="$(z3 -smt2 fixtures/typed-lambda-returnof-v1/callable-symbolic-obligations.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\nsat\nsat\nunsat\nunsat\nsat')"
+          test "$actual" = "$expected"

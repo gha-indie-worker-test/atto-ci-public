@@ -1,0 +1,23 @@
+name: Physical turn admission drain (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorTurnAdmissionDrain.smt2'
+      - '.github/workflows/actor-turn-admission-drain.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          z3 -T:30 -smt2 formal/ActorTurnAdmissionDrain.smt2 > "$RUNNER_TEMP/actual"
+          { for i in {1..9}; do echo unsat; done; for i in {1..10}; do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

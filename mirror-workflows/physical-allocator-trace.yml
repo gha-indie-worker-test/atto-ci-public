@@ -1,0 +1,51 @@
+name: Native allocator boundary trace reconciliation
+on:
+  pull_request:
+    paths: ['formal/physical-allocator-trace.cpp','formal/physical-allocator-trace.test.mjs','.github/workflows/physical-allocator-trace.yml','formal/physical-receipt-capture-v2.mjs','formal/physical-receipt-physical-reconciliation-v1.mjs']
+  push:
+    branches: [main]
+    paths: ['formal/physical-allocator-trace.cpp','formal/physical-allocator-trace.test.mjs','.github/workflows/physical-allocator-trace.yml','formal/physical-receipt-capture-v2.mjs','formal/physical-receipt-physical-reconciliation-v1.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Reconcile actual allocation and free traces
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/physical-allocator-trace.cpp)" = a00bfb99ae039215c3a74c5d9a1ffbe10c9d7396
+          test "$(git hash-object --no-filters formal/physical-allocator-trace.test.mjs)" = ea0f698b4d47332072317e2037da142fa08cad4a
+          test "$(git hash-object --no-filters formal/physical-receipt-capture-v2.mjs)" = 2f4d7db63c932552172e0e7274e94a1c66228a3a
+          test "$(git hash-object --no-filters formal/physical-receipt-physical-reconciliation-v1.mjs)" = 166a1be3a1aeaeed95a0ac2587cc9e05ed235813
+          git init -q "$RUNNER_TEMP/provider"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/provider" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/provider" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          h="$RUNNER_TEMP/provider/src/main/cpp/oreslang/runtime"
+          test "$(git hash-object --no-filters "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          for profile in debug optimized sanitize; do
+            case "$profile" in
+              debug) cxx=g++; flags=(-O0);;
+              optimized) cxx=g++; flags=(-O2);;
+              sanitize) cxx=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cxx" -std=c++20 -Wall -Wextra -Werror -pthread "${flags[@]}" -I"$h" 'formal/physical-allocator-trace.cpp' -o "$RUNNER_TEMP/trace-$profile"
+            timeout 60 "$RUNNER_TEMP/trace-$profile" > "$RUNNER_TEMP/$profile.trace"
+            timeout 60 node 'formal/physical-allocator-trace.test.mjs' "$RUNNER_TEMP/$profile.trace" | tee "$RUNNER_TEMP/$profile.out"
+            grep -Fx 'NATIVE_TRACE_PASS cases=64 physical=256 logical=512 negative=384' "$RUNNER_TEMP/$profile.out"
+          done
+          cmp "$RUNNER_TEMP/debug.trace" "$RUNNER_TEMP/optimized.trace"
+          cmp "$RUNNER_TEMP/debug.trace" "$RUNNER_TEMP/sanitize.trace"
+          git diff --exit-code HEAD --

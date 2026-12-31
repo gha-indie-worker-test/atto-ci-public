@@ -1,0 +1,45 @@
+name: Textual artifact UTF-8 reference
+on:
+  pull_request:
+    paths:
+      - 'contracts/textual-artifact-utf8-v1.json'
+      - 'bin/utf8-admission-reference.mjs'
+      - 'tests/reference/Utf8AdmissionReference.java'
+      - 'verification/formal/utf8-scalar-canonical.smt2'
+      - '.github/workflows/textual-artifact-utf8-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and native library reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          node --version
+          node bin/utf8-admission-reference.mjs
+          java -version
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          javac -d "$scratch" tests/reference/Utf8AdmissionReference.java
+          java -cp "$scratch" Utf8AdmissionReference
+      - name: Verify abstract scalar encoding model
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          test "$(z3 -T:30 verification/formal/utf8-scalar-canonical.smt2)" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat')"

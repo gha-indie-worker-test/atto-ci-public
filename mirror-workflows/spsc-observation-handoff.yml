@@ -1,0 +1,34 @@
+name: SPSC observation and handoff lemmas
+on:
+  pull_request:
+    paths: ['formal/SpscObservationInduction.smt2','formal/SpscSlotHandoff.smt2','formal/SpscObservationHandoff.md','.github/workflows/spsc-observation-handoff.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and ordered solver verdicts
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          test "$(git hash-object formal/SpscObservationInduction.smt2)" = 9f3d43fa129bcac56481e93dd58c353f50064006
+          test "$(git hash-object formal/SpscSlotHandoff.smt2)" = 0f6f742ef706cf3a495b35dbca7ea8af5ecb1f44
+          timeout 60 z3 -smt2 formal/SpscObservationInduction.smt2 > "$RUNNER_TEMP/obs" 2> "$RUNNER_TEMP/obs.err"
+          timeout 60 z3 -smt2 formal/SpscSlotHandoff.smt2 > "$RUNNER_TEMP/hb" 2> "$RUNNER_TEMP/hb.err"
+          test ! -s "$RUNNER_TEMP/obs.err"
+          test ! -s "$RUNNER_TEMP/hb.err"
+          cat "$RUNNER_TEMP/obs" "$RUNNER_TEMP/hb"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/obs"
+          printf '%s\n' unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/hb"

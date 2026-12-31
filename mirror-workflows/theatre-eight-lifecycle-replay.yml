@@ -1,0 +1,50 @@
+name: "Theatre eight-reader lifecycle replay (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreEightLifecycleReplay.java'
+      - 'formal/TheatreEightLifecycleReplay.cpp'
+      - 'formal/theatre-eight-lifecycle-replay.mjs'
+      - '.github/workflows/theatre-eight-lifecycle-replay.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreEightLifecycleReplay.java'
+      - 'formal/TheatreEightLifecycleReplay.cpp'
+      - 'formal/theatre-eight-lifecycle-replay.mjs'
+      - '.github/workflows/theatre-eight-lifecycle-replay.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Generate portable operations and oracle
+        run: |
+          set -euo pipefail
+          node formal/theatre-eight-lifecycle-replay.mjs --operations > "$RUNNER_TEMP/ops"
+          node formal/theatre-eight-lifecycle-replay.mjs > "$RUNNER_TEMP/expected"
+          test "$(wc -l < "$RUNNER_TEMP/expected")" -eq 65792
+          echo "4077f8244315791e1144634c1787ed589657210f1ac1948b58365b96a30cc8b7  $RUNNER_TEMP/expected" | sha256sum -c -
+      - name: Execute Java and compare every result
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" formal/TheatreFencedReceipt.java formal/TheatreEightLifecycleReplay.java
+          java -cp "$RUNNER_TEMP" TheatreEightLifecycleReplay < "$RUNNER_TEMP/ops" > "$RUNNER_TEMP/java"
+          java -Xint -cp "$RUNNER_TEMP" TheatreEightLifecycleReplay < "$RUNNER_TEMP/ops" > "$RUNNER_TEMP/interpreted"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/java"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/interpreted"
+      - name: Execute strict native and sanitizer replay
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic $flags formal/TheatreEightLifecycleReplay.cpp -o "$RUNNER_TEMP/native"
+            "$RUNNER_TEMP/native" < "$RUNNER_TEMP/ops" > "$RUNNER_TEMP/native-results"
+            cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/native-results"
+          done

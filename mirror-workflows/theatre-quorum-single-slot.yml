@@ -1,0 +1,36 @@
+name: Theatre single-slot quorum (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/theatre-quorum-single-slot.mjs'
+      - 'formal/theatre-quorum-intersection.smt2'
+      - '.github/workflows/theatre-quorum-single-slot.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact quorum models and defect controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/theatre-quorum-single-slot.mjs)" = 04ac81dece6b01c1849f6ca8c2e01100aa6cf3ad
+          test "$(git hash-object formal/theatre-quorum-intersection.smt2)" = c77c638933d32d4a95d3171d9cd52b11f5788338
+          node formal/theatre-quorum-single-slot.mjs | tee "$RUNNER_TEMP/quorum.json"
+          node --jitless formal/theatre-quorum-single-slot.mjs > "$RUNNER_TEMP/quorum-jitless.json"
+          cmp "$RUNNER_TEMP/quorum.json" "$RUNNER_TEMP/quorum-jitless.json"
+          node -e 'const x=require(process.argv[1]);if(x.good.states!==4872||x.good.edges!==27468||Object.keys(x.mutants).length!==4||Object.values(x.mutants).some(m=>m.fault!=="conflicting decisions"))process.exit(1)' "$RUNNER_TEMP/quorum.json"
+          actual="$(z3 -smt2 formal/theatre-quorum-intersection.smt2)"
+          expected="$(printf '%s\n' unsat sat unsat sat sat)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"

@@ -1,0 +1,26 @@
+name: Record pun fixture integrity only
+on:
+  pull_request:
+    paths:
+      - 'fixtures/record-pun/v2/**'
+      - 'contracts/record-pun-guest-v2.json'
+      - 'tests/record-pun-guest-v2.test.mjs'
+      - '.github/workflows/record-pun-guest-v2.yml'
+permissions:
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Exact fixture source
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='%H %T'
+          node tests/record-pun-guest-v2.test.mjs

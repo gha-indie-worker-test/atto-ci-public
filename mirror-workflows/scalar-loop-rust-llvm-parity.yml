@@ -1,0 +1,39 @@
+name: Identical source full-width loop Rust standalone LLVM parity
+on:
+  pull_request:
+    paths:
+      - 'fixtures/scalar-loop-storage-v1/**'
+      - '.github/workflows/scalar-loop-rust-llvm-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build exact independent compilers and execute identical source
+        run: |
+          set -euo pipefail
+          git init rust-source
+          git -C rust-source fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git a6c736095b2326cf61505898147c863a19da7970
+          test "$(git -C rust-source rev-parse FETCH_HEAD)" = "a6c736095b2326cf61505898147c863a19da7970"
+          test "$(git -C rust-source rev-parse 'FETCH_HEAD^{tree}')" = "6ce957a2f6e4517e30f47f12fc1c9b7c6e9150e5"
+          git -C rust-source checkout --detach FETCH_HEAD
+          test "$(git -C rust-source write-tree)" = "6ce957a2f6e4517e30f47f12fc1c9b7c6e9150e5"
+          git init llvm-source
+          git -C llvm-source fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 0ccb6d009089d44efc06e4ac5c15a7a01b787bdf
+          test "$(git -C llvm-source rev-parse FETCH_HEAD)" = "0ccb6d009089d44efc06e4ac5c15a7a01b787bdf"
+          test "$(git -C llvm-source rev-parse 'FETCH_HEAD^{tree}')" = "34b0203066a9c7334dba3e36990c2c056c08e611"
+          git -C llvm-source checkout --detach FETCH_HEAD
+          test "$(git -C llvm-source write-tree)" = "34b0203066a9c7334dba3e36990c2c056c08e611"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18
+          (cd rust-source && cargo build --locked --bin attoc)
+          (cd llvm-source && cargo build --locked --offline --release --bin atto-llvm)
+          node fixtures/scalar-loop-storage-v1/qualify-rust-llvm.mjs rust-source/target/debug/attoc llvm-source/target/release/atto-llvm clang-18
+          git -C rust-source diff --exit-code HEAD --
+          git -C llvm-source diff --exit-code HEAD --

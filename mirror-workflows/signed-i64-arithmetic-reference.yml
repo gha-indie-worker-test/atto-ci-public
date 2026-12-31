@@ -1,0 +1,56 @@
+name: Signed i64 arithmetic reference qualification (HOST_REFERENCE_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'fixtures/signed-any-literal/v1/**'
+      - '.github/workflows/signed-i64-arithmetic-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'fixtures/signed-any-literal/v1/**'
+      - '.github/workflows/signed-i64-arithmetic-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and install reference toolchains
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object fixtures/signed-any-literal/v1/verify-all-arithmetic-references.sh)" = b480170d2921df20021201c1dd5479bbb05d9e60
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld libclang-rt-dev openjdk-21-jdk-headless z3
+          clang --version
+          node --version
+          java -version
+          javac -version
+          z3 --version
+      - name: Execute exact reference proofs and native, Wasm, JVM differentials
+        run: |
+          set -euo pipefail
+          bash fixtures/signed-any-literal/v1/verify-all-arithmetic-references.sh | tee "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx 'signed-i64-reference.smt2: 7 UNSAT, 3 SAT controls' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx 'signed-i64-bitvector.smt2: 8 UNSAT, 3 SAT controls' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx 'checked-i64-add-sub-neg.smt2: 6 UNSAT, 3 SAT controls' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx 'checked-i64-shift.smt2: 6 UNSAT, 3 SAT controls' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx 'checked-i64-reassociation.smt2: 6 UNSAT, 3 SAT controls' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx 'checked-i64-power-of-two.smt2: 4 UNSAT, 3 SAT controls' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx '{"cases":686,"values":438,"overflow":248,"wrapMutants":248,"logicalMutants":248,"compilerExecuted":false}' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx '{"cases":698,"nativePass":698,"wasmPass":698,"compilerExecuted":false,"backendParityCertified":false}' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx '{"cases":701,"javaPass":701,"compilerExecuted":false,"backendParityCertified":false}' "$RUNNER_TEMP/signed-i64-reference.log"
+          grep -Fx 'HOST_REFERENCE_ONLY: all reference checks passed; Atto compiler execution NOT_EXECUTED.' "$RUNNER_TEMP/signed-i64-reference.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

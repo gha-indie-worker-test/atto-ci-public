@@ -1,0 +1,32 @@
+name: Messaging SQLite WAL host reference
+on:
+  pull_request:
+    paths:
+      - 'models/messaging-sqlite-wal-reference.cpp'
+      - '.github/workflows/messaging-sqlite-wal-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run exact-head host persistence reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object models/messaging-sqlite-wal-reference.cpp)" = 3e626214ad0bd0175b6acf0d8d84141d5b193591
+          pkg-config --modversion sqlite3
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror models/messaging-sqlite-wal-reference.cpp -lsqlite3 -o "$RUNNER_TEMP/reference"
+            "$RUNNER_TEMP/reference"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined models/messaging-sqlite-wal-reference.cpp -lsqlite3 -o "$RUNNER_TEMP/reference-san"
+          "$RUNNER_TEMP/reference-san"

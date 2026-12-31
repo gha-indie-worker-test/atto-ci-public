@@ -1,0 +1,41 @@
+name: Strict resource order
+on:
+  push:
+    paths: ['formal/StrictResourceOrder.smt2', '.github/workflows/strict-resource-order.yml']
+  pull_request:
+    paths: ['formal/StrictResourceOrder.smt2', '.github/workflows/strict-resource-order.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Exact proof transcript
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git hash-object formal/StrictResourceOrder.smt2)" = 5bb8c0c9fd14b119c99bf2e74407367aaf473291
+          timeout 60s z3 -smt2 formal/StrictResourceOrder.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          labels=["edge strictly increases UNSAT","same rank reacquisition denied UNSAT","descending acquisition denied UNSAT","two edge composition UNSAT","three task cycle UNSAT","acyclic chain SAT","mutant equal rank cycle SAT","mutant omitted guard cycle SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          if (Path(os.environ["RUNNER_TEMP"])/"proof.out").read_text().splitlines()!=expected:
+              raise SystemExit("unexpected transcript")
+          print("STRICT_RESOURCE_ORDER_PASS 5 UNSAT 3 SAT")
+          PY
+          git diff --exit-code HEAD --

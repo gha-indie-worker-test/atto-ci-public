@@ -1,0 +1,40 @@
+name: UTF-8 stream boundary host reference
+on:
+  pull_request:
+    paths:
+      - 'tests/utf8-stream-reference.test.mjs'
+      - 'verification/formal/utf8-stream-width.smt2'
+      - '.github/workflows/utf8-stream-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact head and host reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse HEAD^{tree}
+          node --version
+          node --test tests/utf8-stream-reference.test.mjs
+      - name: Abstract canonical byte-width equivalence
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          z3 verification/formal/utf8-stream-width.smt2 > "$RUNNER_TEMP/utf8-proof"
+          printf 'unsat\nunsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/utf8-expected"
+          diff -u "$RUNNER_TEMP/utf8-expected" "$RUNNER_TEMP/utf8-proof"

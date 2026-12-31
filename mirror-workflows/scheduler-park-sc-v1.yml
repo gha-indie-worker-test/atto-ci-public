@@ -1,0 +1,37 @@
+name: Bounded SC scheduler park and wake model
+on:
+  pull_request:
+    paths: ['formal/scheduler-park-sc-v1/multi-producer.mjs', 'formal/scheduler-park-sc-v1/rank.smt2', '.github/workflows/scheduler-park-sc-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/scheduler-park-sc-v1/multi-producer.mjs', 'formal/scheduler-park-sc-v1/rank.smt2', '.github/workflows/scheduler-park-sc-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact source and enumerate SC schedules
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/scheduler-park-sc-v1/multi-producer.mjs)" = 8cbf410a971f1f185cea6e253f07a9642a8e1811
+          node formal/scheduler-park-sc-v1/multi-producer.mjs
+      - name: Install Z3
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Prove inductive invariant and finite-budget transition bound
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/scheduler-park-sc-v1/rank.smt2)" = 37e73634f15c93049077bd12dbd143ad7a784495
+          timeout 60s z3 -smt2 formal/scheduler-park-sc-v1/rank.smt2 > "$RUNNER_TEMP/park-rank.log" 2> "$RUNNER_TEMP/park-rank.err"
+          test ! -s "$RUNNER_TEMP/park-rank.err"
+          cat "$RUNNER_TEMP/park-rank.log"
+          { for i in {1..5}; do echo unsat; done; for i in {1..7}; do echo sat; done; } | diff - "$RUNNER_TEMP/park-rank.log"
