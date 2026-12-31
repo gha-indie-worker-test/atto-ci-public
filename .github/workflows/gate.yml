@@ -1,11 +1,11 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: inverted 14ba9ad7c 542d03858
+name: inverted 2c2b6647 97b981049
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: 14ba9ad7cbd19ba9ea68cbe21de9f5cf2067b581
-  LL_SHA: 542d0385871ab82d7c9c3bd68e493cb88c612a13
+  CL_SHA: 2c2b66479ed3ad90d28fb4d6d7d3411768dff656
+  LL_SHA: 97b981049d0baed89213d054125f13d3dd3c530a
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -17,12 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [mail-cranelift, mail-llvm, unit-cranelift, unit-llvm]
+        part: [mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, upgrade]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 14ba9ad7cbd19ba9ea68cbe21de9f5cf2067b581, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 2c2b66479ed3ad90d28fb4d6d7d3411768dff656, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: 542d0385871ab82d7c9c3bd68e493cb88c612a13, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: 97b981049d0baed89213d054125f13d3dd3c530a, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -43,4 +43,11 @@ jobs:
               (cd ll && python3 tests/native_http_client_faults.py $C) ;;
             unit-cranelift) cd cl; cargo test --no-fail-fast ;;
             unit-llvm) cd ll; cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast; cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast; python3 tests/test_nominal_upstream_delta.py ;;
+            upgrade)
+              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
+              C=$PWD/cl/target/debug/orescranelift; L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; E=emit-hosted-nominal-object-v1; cd ll
+              for z in 0 1; do node tests/general_actor_upgrade_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; done
+              node tests/general_actor_upgrade_v1.mjs --compiler $C --emit $E --carriers 1,4
+              node tests/general_actor_upgrade_v1.mjs --compiler $L --image-compiler $C --image-emit $E --carriers 1,4
+              node tests/general_actor_upgrade_v1.mjs --compiler $C --emit $E --image-compiler $L --image-emit "" --carriers 1,4 ;;
           esac
