@@ -1,0 +1,32 @@
+name: net arena slots a5634279
+on: push
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        part: [suite]
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.net, ref: a56342790f3a5b90d0313f5447a7ebaa377078ee, persist-credentials: false}
+      - name: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a56342790f3a5b90d0313f5447a7ebaa377078ee
+          sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev libssl-dev libbrotli-dev >/dev/null
+          curl -fsSL https://dot.net/v1/dotnet-install.sh -o $RUNNER_TEMP/i.sh
+          bash $RUNNER_TEMP/i.sh --channel 10.0 --install-dir $RUNNER_TEMP/dotnet >/dev/null
+          export DOTNET_ROOT=$RUNNER_TEMP/dotnet PATH=$RUNNER_TEMP/dotnet:$PATH; dotnet --version
+          case ${{ matrix.part }} in
+            coreclr) python3 verification/verify-mail-actors.py --rounds 5 ;;
+            nativeaot) python3 verification/verify-mail-actors.py --rounds 5 --aot linux-$([ $(uname -m) = x86_64 ] && echo x64 || echo arm64) ;;
+            suite) dotnet run --project verification/Ores.Net.Tests -c Release 2>&1 | tee $RUNNER_TEMP/log | tail -40; grep SUITE_LEDGER $RUNNER_TEMP/log ;;
+          esac
