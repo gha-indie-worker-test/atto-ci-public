@@ -1,0 +1,25 @@
+name: Pattern ownership rollback reference
+on:
+  pull_request:
+    paths: ['tests/pattern-rollback-prefix-reference.mjs','.github/workflows/pattern-rollback-prefix-reference.yml']
+  push:
+    branches: [main]
+    paths: ['tests/pattern-rollback-prefix-reference.mjs','.github/workflows/pattern-rollback-prefix-reference.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object tests/pattern-rollback-prefix-reference.mjs)" = 9c40d920454bbb1fb2e897b161e842852bf0397a
+          actual="$(node tests/pattern-rollback-prefix-reference.mjs)"
+          echo "$actual"
+          test "$actual" = '{"cases":8194,"commits":511,"failures":7172,"guardFalse":511,"differences":{"ignore-discard-failure":3586,"publish-failed":3586,"publish-before-guard":5666,"leak-last":5666,"fifo":3766}}'

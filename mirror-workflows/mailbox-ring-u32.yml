@@ -1,0 +1,56 @@
+name: Mailbox ring u32 machine arithmetic (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/mailbox-ring-u32.smt2, .github/workflows/mailbox-ring-u32.yml]
+  push:
+    branches: [main]
+    paths: [verification/mailbox-ring-u32.smt2, .github/workflows/mailbox-ring-u32.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source and exact solver transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/mailbox-ring-u32.smt2)" = 4c26c2e9133e76944d59140ee7339ba7e1a9240c
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-ring-u32.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          gap-positive-and-exact
+          unsat
+          tail-matches-widened-oracle
+          unsat
+          tail-in-range
+          unsat
+          no-wrap-branch-addition-exact
+          unsat
+          admitted-increment-exact
+          unsat
+          admitted-decrement-exact
+          unsat
+          next-head-in-range
+          unsat
+          next-head-matches-widened-oracle
+          unsat
+          control-naive-narrow-addition
+          sat
+          control-full-increment-wraps
+          sat
+          control-empty-decrement-wraps
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

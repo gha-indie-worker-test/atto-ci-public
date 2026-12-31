@@ -1,0 +1,30 @@
+name: Independent Rust scoped DATA certificate reference (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['formal/scoped-data-certificate-v1.rs','.github/workflows/scoped-data-certificate-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/scoped-data-certificate-v1.rs','.github/workflows/scoped-data-certificate-v1.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact source and run independent Rust reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          rustc --version
+          for opt in 0 2; do
+            rustc --edition=2021 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" formal/scoped-data-certificate-v1.rs -o "$RUNNER_TEMP/scoped"
+            "$RUNNER_TEMP/scoped" --nocapture
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"

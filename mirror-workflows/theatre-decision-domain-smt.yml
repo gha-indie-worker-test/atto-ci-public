@@ -1,0 +1,25 @@
+name: Theatre decision domain SMT (MODEL ONLY)
+on:
+  pull_request:
+    paths: ['formal/theatre-decision-domain-u64.smt2','ci/check-theatre-decision-domain-smt.mjs','.github/workflows/theatre-decision-domain-smt.yml']
+permissions:
+  contents: read
+jobs:
+  smt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact source and SMT safety obligations
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          node ci/check-theatre-decision-domain-smt.mjs

@@ -1,0 +1,36 @@
+name: Bounded physical receipt history
+on:
+  pull_request:
+    paths: ['formal/physical-receipt-history-v1*.mjs', '.github/workflows/physical-receipt-history-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/physical-receipt-history-v1*.mjs', '.github/workflows/physical-receipt-history-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded receipt history reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for src in formal/physical-receipt-history-v1.mjs formal/physical-receipt-history-v1.test.mjs; do
+            test "$(git hash-object --no-filters "$src")" = "$(git rev-parse "HEAD:$src")"
+          done
+          timeout 60 node formal/physical-receipt-history-v1.test.mjs | tee "$RUNNER_TEMP/receipt-history.json"
+          node --input-type=module - "$RUNNER_TEMP/receipt-history.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), {"baseline":{"cases":738,"sequentialPermutations":720,"legal":2,"illegal":718,"additional":18},"concurrent":{"cases":11520,"families":8,"intervalSchedules":90,"legal":2744,"illegal":8776,"witnesses":2744},"detected":["ignore-real-time","ignore-owner","ignore-charge","ignore-generation","ignore-generation-watermark","release-while-pinned","early-settlement","allow-new-pin-during-retirement"]});
+          console.log('BOUNDED_RECEIPT_HISTORY_REFERENCE_PASS');
+          JS
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

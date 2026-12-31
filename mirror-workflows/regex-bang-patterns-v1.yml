@@ -1,0 +1,33 @@
+name: Regex bang target registry (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'contracts/regex-bang-patterns-v1.json'
+      - 'tests/regex-bang-patterns-v1-registry.test.mjs'
+      - '.github/workflows/regex-bang-patterns-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact-head target-only registry validation
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git rev-parse HEAD^{tree}
+          git hash-object contracts/regex-bang-patterns-v1.json
+          git hash-object tests/regex-bang-patterns-v1-registry.test.mjs
+          node --test tests/regex-bang-patterns-v1-registry.test.mjs

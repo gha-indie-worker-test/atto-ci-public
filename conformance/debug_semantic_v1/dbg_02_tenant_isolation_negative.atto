@@ -1,0 +1,30 @@
+// Conformance case: dbg_02_tenant_isolation_negative
+// Contract: atto-debug-semantic-v1 (negative receipt: cross-tenant isolation)
+//
+// Expected runner behavior:
+// 1. Spawn actor in TenantVM `tenant_a` and actor in TenantVM `tenant_b`.
+// 2. Authenticate debugger session scoped strictly to `tenant_a`.
+// 3. Attempt `inspect_allocation` on an allocation ID owned by `tenant_b`.
+// 4. Assert `PERMISSION_DENIED` with zero leakage of type, size, or existence.
+
+define actor TenantWorkerA as
+    receive(ActorMail<int> message): void {
+        stdio.println(message.value);
+        return;
+    }
+end
+
+define actor TenantWorkerB as
+    receive(ActorMail<int> message): void {
+        stdio.println(message.value);
+        return;
+    }
+end
+
+pub fnc main(): int {
+    val worker_a = spawn TenantWorkerA();
+    val worker_b = spawn TenantWorkerB();
+    worker_a.send(10);
+    worker_b.send(9999);
+    return 0;
+}

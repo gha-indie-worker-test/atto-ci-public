@@ -1,0 +1,93 @@
+name: Native actor cache ledger reference
+on:
+  pull_request:
+    paths: ['verification/ActorCacheAtomicLedgerV1.cpp', 'verification/ActorCacheAtomicLedgerV1.java', 'verification/ActorCacheShardReceiptV1.cpp', 'verification/ActorCacheShardReceiptV1.java', 'formal/ActorCacheShardReceiptV1.smt2', '.github/workflows/actor-cache-atomic-native.yml']
+  push:
+    branches: [main]
+    paths: ['verification/ActorCacheAtomicLedgerV1.cpp', 'verification/ActorCacheAtomicLedgerV1.java', 'verification/ActorCacheShardReceiptV1.cpp', 'verification/ActorCacheShardReceiptV1.java', 'formal/ActorCacheShardReceiptV1.smt2', '.github/workflows/actor-cache-atomic-native.yml']
+permissions:
+  contents: read
+jobs:
+  native-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cxx: g++
+            flags: '-O2'
+          - cxx: g++
+            flags: '-O1 -g -fsanitize=thread'
+          - cxx: clang++
+            flags: '-O1 -fsanitize=address,undefined -fno-omit-frame-pointer'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact native reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          CXX: ${{ matrix.cxx }}
+          FLAGS: ${{ matrix.flags }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/ActorCacheAtomicLedgerV1.cpp)" = ef8b86e43fa0f465c99c5c3693953bdf64bdb32d
+          "$CXX" -std=c++20 -Wall -Wextra -Werror $FLAGS -pthread verification/ActorCacheAtomicLedgerV1.cpp -latomic -o "$RUNNER_TEMP/ledger"
+          timeout 60s "$RUNNER_TEMP/ledger" | tee "$RUNNER_TEMP/ledger.out"
+          grep -Ex 'exhaustive_cases=169176 concurrent_cycles=100000 lock_free=[01]' "$RUNNER_TEMP/ledger.out"
+          test "$(git hash-object verification/ActorCacheShardReceiptV1.cpp)" = a979060bb35a4b650078606c1f18c54c037c5a2e
+          "$CXX" -std=c++20 -Wall -Wextra -Werror $FLAGS -pthread verification/ActorCacheShardReceiptV1.cpp -latomic -o "$RUNNER_TEMP/receipt"
+          timeout 60s "$RUNNER_TEMP/receipt" | tee "$RUNNER_TEMP/receipt.out"
+          printf '%s\n' 'receipt_cases=14508 duplicate_release_races=1000' | diff - "$RUNNER_TEMP/receipt.out"
+          git diff --exit-code
+  managed-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact managed reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/ActorCacheAtomicLedgerV1.java)" = 759c1c978c174ad9fb588f8e309e91516be12564
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/ActorCacheAtomicLedgerV1.java
+          timeout 60s java -cp "$RUNNER_TEMP" ActorCacheAtomicLedgerV1 | tee "$RUNNER_TEMP/jvm.out"
+          timeout 60s java -Xint -cp "$RUNNER_TEMP" ActorCacheAtomicLedgerV1 | tee "$RUNNER_TEMP/xint.out"
+          printf '%s\n' 'exhaustive_cases=169176 concurrent_cycles=100000' | diff - "$RUNNER_TEMP/jvm.out"
+          diff "$RUNNER_TEMP/jvm.out" "$RUNNER_TEMP/xint.out"
+          test "$(git hash-object verification/ActorCacheShardReceiptV1.java)" = ab0a828e92749a51c18dc4a158624a2a432e3669
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/ActorCacheShardReceiptV1.java
+          timeout 60s java -cp "$RUNNER_TEMP" ActorCacheShardReceiptV1 | tee "$RUNNER_TEMP/receipt-jvm.out"
+          timeout 60s java -Xint -cp "$RUNNER_TEMP" ActorCacheShardReceiptV1 | tee "$RUNNER_TEMP/receipt-xint.out"
+          printf '%s\n' 'receipt_cases=14508 duplicate_release_races=1000' | diff - "$RUNNER_TEMP/receipt-jvm.out"
+          diff "$RUNNER_TEMP/receipt-jvm.out" "$RUNNER_TEMP/receipt-xint.out"
+          git diff --exit-code
+  receipt-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact generation proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/ActorCacheShardReceiptV1.smt2)" = 815c0c1db4a52a2faf401fdf311eb873a4fae84d
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/ActorCacheShardReceiptV1.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          git diff --exit-code

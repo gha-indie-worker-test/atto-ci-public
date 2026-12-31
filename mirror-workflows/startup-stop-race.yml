@@ -1,0 +1,43 @@
+name: Startup STOP launch commitment reference
+on:
+  pull_request:
+    paths: ['verification/formal/atto_startup_stop_race.py', '.github/workflows/startup-stop-race.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/atto_startup_stop_race.py', '.github/workflows/startup-stop-race.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact startup STOP model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=verification/formal/atto_startup_stop_race.py
+          test "$(git hash-object "$model")" = 735793457f9deb84b6681ac29c35beb6097fbbe0
+          scratch=$(mktemp -d "$RUNNER_TEMP/startup-stop.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          timeout 60s python3 "$model" > "$scratch/normal" 2> "$scratch/normal.err"
+          timeout 60s python3 -O "$model" > "$scratch/optimized" 2> "$scratch/optimized.err"
+          test ! -s "$scratch/normal.err"
+          test ! -s "$scratch/optimized.err"
+          diff -u "$scratch/normal" "$scratch/optimized"
+          for receipt in '1 (True, 15, 17, 3,' '2 (True, 81, 143, 5,' '3 (True, 469, 1165, 7,' '4 (True, 2833, 9153, 9,'; do
+            grep -F "BASE $receipt" "$scratch/normal"
+          done
+          for mutant in reserve_after_stop commit_after_stop cancel_inflight duplicate_outcome untrusted_outcome early_return; do
+            test "$(grep -c "^MUTANT $mutant (False," "$scratch/normal")" = 1
+          done
+          test "$(wc -l < "$scratch/normal")" = 10
+          git diff --exit-code HEAD --
+          echo STARTUP_STOP_RACE_PASS_ABSTRACT_ONLY

@@ -1,0 +1,54 @@
+name: Mailbox byte credits u64 (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/mailbox-byte-u64.smt2, .github/workflows/mailbox-byte-u64.yml]
+  push:
+    branches: [main]
+    paths: [verification/mailbox-byte-u64.smt2, .github/workflows/mailbox-byte-u64.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify model identity and exact transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/mailbox-byte-u64.smt2)" = d744af270d4e6a2ab9ca6e697572b2878afb4f2b
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-byte-u64.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          admission-equivalent-to-widened-oracle
+          unsat
+          admission-preserves-capacity
+          unsat
+          accepted-charge-exact
+          unsat
+          denied-charge-neutral
+          unsat
+          refund-preserves-capacity
+          unsat
+          accepted-refund-exact
+          unsat
+          denied-refund-neutral
+          unsat
+          charge-then-refund-restores
+          unsat
+          control-narrow-addition-admits-overflow
+          sat
+          control-unchecked-refund-wraps
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

@@ -1,0 +1,50 @@
+name: Heap alignment padding reference
+on:
+  pull_request:
+    paths:
+      - 'formal/HeapAlignmentPaddingReference.mjs'
+      - 'formal/HeapAlignmentPadding.smt2'
+      - '.github/workflows/heap-alignment-padding-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute alignment reference and mutation controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object formal/HeapAlignmentPaddingReference.mjs)" = '5746686e9af4bdcc74c5998535db4cba93c6bb52'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          actual="$(timeout 60s node formal/HeapAlignmentPaddingReference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"counts":{"exhaustive":87380,"boundary32":1498},"mutants":{"fullPad":5443,"roundDown":83435,"narrowAligned":49019,"narrowRaw":44221}}'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - name: Install solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+      - name: Verify ordered symbolic proof and controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/HeapAlignmentPadding.smt2)" = '6bd061019e5feab2e066f6eb8bfa02afe8daf316'
+          actual="$(timeout 60s z3 -smt2 formal/HeapAlignmentPadding.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

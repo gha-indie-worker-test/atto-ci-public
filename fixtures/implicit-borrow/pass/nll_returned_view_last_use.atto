@@ -1,0 +1,14 @@
+// expect-exit: 42
+// TARGET_ONLY: not yet guest executed
+// A borrowed result ends at last use; a later exclusive write is legal.
+define class Child as pub let int value = 21; end
+define class Parent as pub let mut Child child; end
+fnc child(Parent p): Borrow<Child> { return p.child; }
+fnc update(mut Parent p): void { set p.child.value <- p.child.value + 1; return; }
+pub fnc main(): int {
+  val Parent p = new Parent(new Child());
+  val view = child(p);
+  val old = view.value;
+  update(borrow! p);
+  return old + p.child.value - 1;
+}

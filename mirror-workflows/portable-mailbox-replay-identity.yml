@@ -1,0 +1,35 @@
+name: Portable mailbox replay identity (HOST_REFERENCE)
+on:
+  pull_request:
+    paths:
+      - 'formal/portable-mailbox-replay-identity.mjs'
+      - 'formal/portable-mailbox-replay-scopes.mjs'
+      - 'formal/portable-mailbox-replay-publication.mjs'
+      - 'formal/portable-mailbox-split-claim.mjs'
+      - 'formal/portable-mailbox-replay-reclamation.mjs'
+      - 'docs/portable-mailbox-replay-identity-draft.md'
+      - '.github/workflows/portable-mailbox-replay-identity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact reference model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          node formal/portable-mailbox-replay-identity.mjs
+          node formal/portable-mailbox-replay-scopes.mjs
+          node formal/portable-mailbox-replay-publication.mjs
+          node formal/portable-mailbox-split-claim.mjs
+          node formal/portable-mailbox-replay-reclamation.mjs

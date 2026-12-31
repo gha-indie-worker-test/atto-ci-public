@@ -1,0 +1,30 @@
+name: Theatre joint committed-prefix proof (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/theatre-joint-committed-prefix.mjs'
+      - 'formal/TheatreJointCommittedPrefixInduction.smt2'
+      - '.github/workflows/theatre-joint-committed-prefix.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Exact head finite grammar and inductive cut proofs
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node formal/theatre-joint-committed-prefix.mjs
+          node --jitless formal/theatre-joint-committed-prefix.mjs
+          z3 -T:30 -smt2 formal/TheatreJointCommittedPrefixInduction.smt2 | tee /tmp/joint-proof
+          { for i in {1..8}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > /tmp/joint-expected
+          diff -u /tmp/joint-expected /tmp/joint-proof

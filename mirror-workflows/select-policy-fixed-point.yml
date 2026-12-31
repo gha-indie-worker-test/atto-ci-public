@@ -1,0 +1,27 @@
+name: Select policy finite closure
+on:
+  pull_request:
+    paths: ['tests/select-policy-commit-model-v1.test.mjs','.github/workflows/select-policy-fixed-point.yml']
+  push:
+    branches: [main]
+    paths: ['tests/select-policy-commit-model-v1.test.mjs','.github/workflows/select-policy-fixed-point.yml']
+permissions:
+  contents: read
+jobs:
+  finite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Explore finite state closure and require mutant counterexamples
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/select-policy-commit-model-v1.test.mjs

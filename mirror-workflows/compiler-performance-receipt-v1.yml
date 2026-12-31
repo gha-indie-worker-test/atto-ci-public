@@ -1,0 +1,25 @@
+name: Compiler performance reference gate
+on:
+  pull_request:
+    paths:
+      - tests/compiler_performance_receipt_v1.rs
+      - tests/compiler_performance_elf_baseline_v1.sh
+      - .github/workflows/compiler-performance-receipt-v1.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and execute reference tests
+        run: |
+          set -euo pipefail
+          rustc --version
+          rustc --test tests/compiler_performance_receipt_v1.rs -o "$RUNNER_TEMP/receipt-tests"
+          "$RUNNER_TEMP/receipt-tests" --test-threads=1
+
+      - name: Execute native ELF reference baseline
+        run: bash tests/compiler_performance_elf_baseline_v1.sh

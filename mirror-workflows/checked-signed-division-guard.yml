@@ -1,0 +1,37 @@
+name: Signed division guard definedness
+on:
+  pull_request:
+    paths: ['formal/CheckedSignedDivisionGuard.smt2','.github/workflows/checked-signed-division-guard.yml']
+  push:
+    branches: [main]
+    paths: ['formal/CheckedSignedDivisionGuard.smt2','.github/workflows/checked-signed-division-guard.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify all ordered safety and mutation results
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/CheckedSignedDivisionGuard.smt2)" = 49fbc64eff947ab7e709bd630bc6845f5f12abfd
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          timeout 60 z3 formal/CheckedSignedDivisionGuard.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          grep -E '^(sat|unsat|unknown)$' "$RUNNER_TEMP/actual" > "$RUNNER_TEMP/answers"
+          { for width in 32 64; do for i in {1..6}; do echo unsat; done; for i in {1..4}; do echo sat; done; done; } | diff - "$RUNNER_TEMP/answers"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

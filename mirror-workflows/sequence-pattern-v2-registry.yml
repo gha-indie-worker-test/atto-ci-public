@@ -1,0 +1,37 @@
+name: Sequence pattern v2 target registry integrity (HOST ONLY)
+on:
+  push:
+    paths:
+      - 'contracts/sequence-pattern-v2-registry.json'
+      - 'tests/sequence-pattern-v2-registry.test.mjs'
+      - 'tests/sequence-pattern-first-witness-reference.mjs'
+      - '.github/workflows/sequence-pattern-v2-registry.yml'
+  pull_request:
+    paths:
+      - 'contracts/sequence-pattern-v2-registry.json'
+      - 'tests/sequence-pattern-v2-registry.test.mjs'
+      - 'tests/sequence-pattern-first-witness-reference.mjs'
+      - '.github/workflows/sequence-pattern-v2-registry.yml'
+permissions:
+  contents: read
+jobs:
+  host-registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Run HOST-ONLY source registry integrity checks
+        run: |
+          node --version
+          node --test tests/sequence-pattern-v2-registry.test.mjs
+      - name: Replay bounded first-witness reference (HOST ONLY)
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/sequence-pattern-first-witness-reference.mjs)" = "698e3433fd38489f0fcb671a00ab5299b565482c"
+          node tests/sequence-pattern-first-witness-reference.mjs

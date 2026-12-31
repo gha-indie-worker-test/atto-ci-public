@@ -1,0 +1,22 @@
+(set-logic QF_LIA)
+; Fixed membership, one slot; valid signatures and unique proposer per ballot assumed.
+(declare-const b Int)(declare-const p Int)(declare-const a Int)(declare-const v Int)(declare-const old Int)
+(declare-const highest Int)(declare-const adopted Int)(declare-const count Int)
+(assert (and (> b 0) (<= 0 a p) (<= 0 highest b) (<= 0 count 3)))
+(define-fun accept () Bool (and (>= count 2) (>= b p) (or (= highest 0) (= v adopted)) (or (distinct a b) (= v old))))
+(define-fun p2 () Int (ite accept b p))
+(define-fun a2 () Int (ite accept b a))
+(define-fun v2 () Int (ite accept v old))
+(push)(assert accept)(assert (< b p))(check-sat)(pop)
+(push)(assert accept)(assert (and (> highest 0) (distinct v adopted)))(check-sat)(pop)
+(push)(assert accept)(assert (and (= a b) (distinct v old)))(check-sat)(pop)
+(push)(assert (not accept))(assert (or (distinct p2 p) (distinct a2 a) (distinct v2 old)))(check-sat)(pop)
+(push)(assert (or (< p2 p) (< a2 a) (> a2 p2)))(check-sat)(pop)
+(push)(assert accept)(assert (< count 2))(check-sat)(pop)
+(push)(assert accept)(assert (> b p))(assert (> highest 0))(check-sat)(pop)
+; Weak guards: stale accept and nonadopting proposer both reachable.
+(push)(assert (< b p))(assert (>= count 2))(check-sat)(pop)
+(push)(assert (> highest 0))(assert (distinct v adopted))(assert (>= b p))(assert (>= count 2))(check-sat)(pop)
+; Two signed votes in distinct ballots do not certify a common ballot.
+(declare-const b1 Int)(declare-const b2 Int)
+(push)(assert (> b1 0))(assert (> b2 b1))(assert (= count 2))(check-sat)(pop)

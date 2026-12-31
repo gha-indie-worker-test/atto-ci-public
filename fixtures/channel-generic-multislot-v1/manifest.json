@@ -1,0 +1,146 @@
+{
+  "schema": "atto.channel.generic-multislot-pairs.v1",
+  "source": {
+    "repository": "atto-lang/atto-source.java",
+    "head": "f61817315caf66e4c022494ef5d25a233ecf319b",
+    "testBlob": "f0be2647f7d1a5ef56fb9586ec65f2756a42be30",
+    "referenceBlob": "e5cd4d04798f7b87cb975862c17423846486f461"
+  },
+  "scope": "Strict compile-only; exact known numeric width identity at direct generic Channel inputs, not runtime parity. Derived negative for independent slots is prospective.",
+  "evidenceStatus": "not-executed",
+  "backends": [
+    "java-graalvm",
+    "llvm",
+    "net",
+    "rs",
+    "wasm",
+    "js",
+    "forge",
+    "cranelift",
+    "atto",
+    "hdl",
+    "realtime"
+  ],
+  "pairs": [
+    {
+      "id": "generic-identity-retag",
+      "sourceMethod": "genericIdentityTransportCannotRetagKnownChannel",
+      "origin": "java-paired-test",
+      "template": "fnc carry<T>(Channel<T> input): Channel<T> {\n    return input;\n}\nfnc compute(): int {\n    val Channel<i8> original = Channel.new<i8>(1);\n    val Channel<@> view = carry<i8>(original);\n    return 9;\n}\n",
+      "acceptSubstitution": "i8",
+      "rejectSubstitution": "int",
+      "rejectReason": "incompatible-numeric-width",
+      "acceptSource": "fnc carry<T>(Channel<T> input): Channel<T> {\n    return input;\n}\nfnc compute(): int {\n    val Channel<i8> original = Channel.new<i8>(1);\n    val Channel<i8> view = carry<i8>(original);\n    return 9;\n}\n",
+      "rejectSource": "fnc carry<T>(Channel<T> input): Channel<T> {\n    return input;\n}\nfnc compute(): int {\n    val Channel<i8> original = Channel.new<i8>(1);\n    val Channel<int> view = carry<i8>(original);\n    return 9;\n}\n",
+      "evidence": {
+        "java-graalvm": "not-executed",
+        "llvm": "not-executed",
+        "net": "not-executed",
+        "rs": "not-executed",
+        "wasm": "not-executed",
+        "js": "not-executed",
+        "forge": "not-executed",
+        "cranelift": "not-executed",
+        "atto": "not-executed",
+        "hdl": "not-executed",
+        "realtime": "not-executed"
+      }
+    },
+    {
+      "id": "generic-identity-write",
+      "sourceMethod": "genericIdentityTransportPreservesWriteWidth",
+      "origin": "java-paired-test",
+      "template": "fnc carry<T>(Channel<T> input): Channel<T> {\n    return input;\n}\nfnc compute(): int {\n    val original = Channel.new<i8>(1);\n    val transported = carry<i8>(original);\n    writech transported, @;\n    return 9;\n}\n",
+      "acceptSubstitution": "127",
+      "rejectSubstitution": "128",
+      "rejectReason": "numeric-literal-out-of-range",
+      "acceptSource": "fnc carry<T>(Channel<T> input): Channel<T> {\n    return input;\n}\nfnc compute(): int {\n    val original = Channel.new<i8>(1);\n    val transported = carry<i8>(original);\n    writech transported, 127;\n    return 9;\n}\n",
+      "rejectSource": "fnc carry<T>(Channel<T> input): Channel<T> {\n    return input;\n}\nfnc compute(): int {\n    val original = Channel.new<i8>(1);\n    val transported = carry<i8>(original);\n    writech transported, 128;\n    return 9;\n}\n",
+      "evidence": {
+        "java-graalvm": "not-executed",
+        "llvm": "not-executed",
+        "net": "not-executed",
+        "rs": "not-executed",
+        "wasm": "not-executed",
+        "js": "not-executed",
+        "forge": "not-executed",
+        "cranelift": "not-executed",
+        "atto": "not-executed",
+        "hdl": "not-executed",
+        "realtime": "not-executed"
+      }
+    },
+    {
+      "id": "explicit-generic-width",
+      "sourceMethod": "genericChannelInputsMustAgreeWithAnExplicitWidth",
+      "origin": "java-paired-test",
+      "template": "fnc carry<T>(Channel<T> input): Channel<T> { return input; }\nfnc compute(): int {\n    val original = Channel.new<i8>(1);\n    val output = carry<@>(original);\n    return 42;\n}\n",
+      "acceptSubstitution": "i8",
+      "rejectSubstitution": "int",
+      "rejectReason": "incompatible-numeric-width",
+      "acceptSource": "fnc carry<T>(Channel<T> input): Channel<T> { return input; }\nfnc compute(): int {\n    val original = Channel.new<i8>(1);\n    val output = carry<i8>(original);\n    return 42;\n}\n",
+      "rejectSource": "fnc carry<T>(Channel<T> input): Channel<T> { return input; }\nfnc compute(): int {\n    val original = Channel.new<i8>(1);\n    val output = carry<int>(original);\n    return 42;\n}\n",
+      "evidence": {
+        "java-graalvm": "not-executed",
+        "llvm": "not-executed",
+        "net": "not-executed",
+        "rs": "not-executed",
+        "wasm": "not-executed",
+        "js": "not-executed",
+        "forge": "not-executed",
+        "cranelift": "not-executed",
+        "atto": "not-executed",
+        "hdl": "not-executed",
+        "realtime": "not-executed"
+      }
+    },
+    {
+      "id": "same-slot-inferred-width",
+      "sourceMethod": "genericChannelInputsMustAgreeWithinOneSlot",
+      "origin": "java-paired-test",
+      "template": "fnc choose<T>(Channel<T> first, Channel<T> second, T seed): Channel<T> { return first; }\nfnc compute(): int {\n    val first = Channel.new<int>(1);\n    val second = Channel.new<@>(1);\n    val output = choose(first, second, 42);\n    return 42;\n}\n",
+      "acceptSubstitution": "int",
+      "rejectSubstitution": "i8",
+      "rejectReason": "incompatible-numeric-width",
+      "acceptSource": "fnc choose<T>(Channel<T> first, Channel<T> second, T seed): Channel<T> { return first; }\nfnc compute(): int {\n    val first = Channel.new<int>(1);\n    val second = Channel.new<int>(1);\n    val output = choose(first, second, 42);\n    return 42;\n}\n",
+      "rejectSource": "fnc choose<T>(Channel<T> first, Channel<T> second, T seed): Channel<T> { return first; }\nfnc compute(): int {\n    val first = Channel.new<int>(1);\n    val second = Channel.new<i8>(1);\n    val output = choose(first, second, 42);\n    return 42;\n}\n",
+      "evidence": {
+        "java-graalvm": "not-executed",
+        "llvm": "not-executed",
+        "net": "not-executed",
+        "rs": "not-executed",
+        "wasm": "not-executed",
+        "js": "not-executed",
+        "forge": "not-executed",
+        "cranelift": "not-executed",
+        "atto": "not-executed",
+        "hdl": "not-executed",
+        "realtime": "not-executed"
+      }
+    },
+    {
+      "id": "independent-generic-slots",
+      "sourceMethod": "independentGenericChannelSlotsMayHaveDifferentWidths",
+      "origin": "java-positive-derived-negative",
+      "template": "fnc choose<T, U>(Channel<T> first, Channel<U> second): Channel<T> { return first; }\nfnc compute(): int {\n    val first = Channel.new<i8>(1);\n    val second = Channel.new<int>(1);\n    val output = choose<i8, @>(first, second);\n    return 42;\n}\n",
+      "acceptSubstitution": "int",
+      "rejectSubstitution": "i8",
+      "rejectReason": "incompatible-numeric-width",
+      "acceptSource": "fnc choose<T, U>(Channel<T> first, Channel<U> second): Channel<T> { return first; }\nfnc compute(): int {\n    val first = Channel.new<i8>(1);\n    val second = Channel.new<int>(1);\n    val output = choose<i8, int>(first, second);\n    return 42;\n}\n",
+      "rejectSource": "fnc choose<T, U>(Channel<T> first, Channel<U> second): Channel<T> { return first; }\nfnc compute(): int {\n    val first = Channel.new<i8>(1);\n    val second = Channel.new<int>(1);\n    val output = choose<i8, i8>(first, second);\n    return 42;\n}\n",
+      "evidence": {
+        "java-graalvm": "not-executed",
+        "llvm": "not-executed",
+        "net": "not-executed",
+        "rs": "not-executed",
+        "wasm": "not-executed",
+        "js": "not-executed",
+        "forge": "not-executed",
+        "cranelift": "not-executed",
+        "atto": "not-executed",
+        "hdl": "not-executed",
+        "realtime": "not-executed"
+      }
+    }
+  ]
+}

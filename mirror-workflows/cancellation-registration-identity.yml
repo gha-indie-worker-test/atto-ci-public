@@ -1,0 +1,55 @@
+name: Cancellation registration identity
+on:
+  push:
+    paths: ['formal/CancellationRegistrationIdentity.smt2', 'formal/cancellation-hook-lifecycle.py', 'formal/cancellation-physical-debt.py', '.github/workflows/cancellation-registration-identity.yml']
+  pull_request:
+    paths: ['formal/CancellationRegistrationIdentity.smt2', 'formal/cancellation-hook-lifecycle.py', 'formal/cancellation-physical-debt.py', '.github/workflows/cancellation-registration-identity.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Verify ordered proof transcript
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git hash-object formal/CancellationRegistrationIdentity.smt2)" = 69afe14d9cf8b6c89a72ab41420d7e1b1b9653ec
+          timeout 60s z3 -smt2 formal/CancellationRegistrationIdentity.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          labels=["historical id cannot collide UNSAT","exhausted stored registration denied UNSAT","denial cannot advance counter UNSAT","reserved stored identity denied UNSAT","late revoker never requires identity UNSAT","retired observer never stored or delivered UNSAT","cancelled late observer respects revocation barrier UNSAT","other authority unchanged UNSAT","final stored registration SAT","late revoker at exhaustion SAT","mutant wrap collides with historical id SAT","mutant exhaustion rejects immediate cleanup SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          if (Path(os.environ["RUNNER_TEMP"])/"proof.out").read_text().splitlines()!=expected:
+              raise SystemExit("unexpected transcript")
+          print("CANCELLATION_REGISTRATION_IDENTITY_PASS 8 UNSAT 4 SAT")
+          PY
+          git diff --exit-code HEAD --
+      - name: Explore stored-hook capture, close and delivery interleavings
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/cancellation-hook-lifecycle.py)" = 4d2b6a13f77a6283e54488671faac7955079b8ab
+          timeout 60s python3 formal/cancellation-hook-lifecycle.py | tee "$RUNNER_TEMP/hook-lifecycle.out"
+          grep -Fx 'HOOK_LIFECYCLE_ABSTRACT_PASS 5329 states 170528 attempts 22484 edges 4 mutants' "$RUNNER_TEMP/hook-lifecycle.out"
+          git diff --exit-code HEAD --
+      - name: Verify physical hook debt and generation-fenced receipts
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/cancellation-physical-debt.py)" = 06c60024b4916bcaa26247cf19f23cf5c4b73c48
+          timeout 60s python3 formal/cancellation-physical-debt.py | tee "$RUNNER_TEMP/physical-debt.out"
+          grep -Fx 'PHYSICAL_HOOK_DEBT_PASS 108 states 2484 attempts 189 changes 90 stopped 18 quiet 4 mutants' "$RUNNER_TEMP/physical-debt.out"
+          git diff --exit-code HEAD --

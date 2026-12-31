@@ -1,0 +1,45 @@
+name: Theatre reservation and physical retirement (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreFanoutReservationReference.mjs'
+      - 'formal/TheatrePhysicalRetirementReference.mjs'
+      - 'formal/TheatreReusableAdmissionReference.mjs'
+      - 'formal/TheatreQuiescenceTraceReference.mjs'
+      - 'formal/TheatreQuiescenceHost.java'
+      - 'formal/TheatreQuiescenceHost.cpp'
+      - 'formal/TheatreQuiescenceHostCheck.mjs'
+      - '.github/workflows/theatre-reservation-retirement-reference.yml'
+permissions:
+  contents: read
+jobs:
+  bounded-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head host reference models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node formal/TheatreFanoutReservationReference.mjs
+          node formal/TheatrePhysicalRetirementReference.mjs
+          node formal/TheatreReusableAdmissionReference.mjs
+          node formal/TheatreQuiescenceTraceReference.mjs
+          javac -version
+          mkdir -p "$RUNNER_TEMP/theatre-host"
+          javac -d "$RUNNER_TEMP/theatre-host" formal/TheatreQuiescenceHost.java
+          node formal/TheatreQuiescenceHostCheck.mjs "$RUNNER_TEMP/theatre-host"
+          g++ --version
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 formal/TheatreQuiescenceHost.cpp -o "$RUNNER_TEMP/theatre-host/native"
+          node formal/TheatreQuiescenceHostCheck.mjs --native "$RUNNER_TEMP/theatre-host/native"
+          clang++ --version
+          clang++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer formal/TheatreQuiescenceHost.cpp -o "$RUNNER_TEMP/theatre-host/native-san"
+          ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 node formal/TheatreQuiescenceHostCheck.mjs --native "$RUNNER_TEMP/theatre-host/native-san"

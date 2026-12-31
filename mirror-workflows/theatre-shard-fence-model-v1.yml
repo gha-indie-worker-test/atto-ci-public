@@ -1,0 +1,33 @@
+name: Theatre shard fencing bounded reference (host only)
+on:
+  pull_request:
+    paths:
+      - 'tests/theatre-shard-fence-model-v1.mjs'
+      - 'tests/theatre-shard-recovery-model-v2.mjs'
+      - 'tests/theatre-joint-membership-quorum-v1.mjs'
+      - 'tests/theatre_shard_recovery_v2.cpp'
+      - '.github/workflows/theatre-shard-fence-model-v1.yml'
+permissions:
+  contents: read
+jobs:
+  bounded-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head bounded model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node tests/theatre-shard-fence-model-v1.mjs
+          node tests/theatre-shard-recovery-model-v2.mjs
+          node tests/theatre-joint-membership-quorum-v1.mjs
+          test "$(git hash-object tests/theatre_shard_recovery_v2.cpp)" = 98333fe62dfd0ac13173e5ec0170d9b33ffe889a
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 tests/theatre_shard_recovery_v2.cpp -o "$RUNNER_TEMP/theatre-shard-recovery"
+          "$RUNNER_TEMP/theatre-shard-recovery"

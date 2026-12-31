@@ -1,0 +1,61 @@
+name: Bounded arena receipt and reclamation reference
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/pin_receipt_reuse_model.py'
+      - 'verification/formal/reclaim_interleavings.py'
+      - '.github/workflows/arena-reclaim-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'verification/formal/pin_receipt_reuse_model.py'
+      - 'verification/formal/reclaim_interleavings.py'
+      - '.github/workflows/arena-reclaim-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact reference models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 --version
+          a=verification/formal/pin_receipt_reuse_model.py
+          b=verification/formal/reclaim_interleavings.py
+          test "$(git hash-object "$a")" = aa4d6e50db310ecf970b510d018d936e3cd655d7
+          test "$(git hash-object "$b")" = 682ad58d04b3a356bc357cc36877f93f60c21f5f
+          scratch=$(mktemp -d "$RUNNER_TEMP/arena-reference.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          for model in "$a" "$b"; do
+            timeout 30s python3 "$model" > "$scratch/normal"
+            timeout 30s python3 -O "$model" > "$scratch/optimized"
+            diff -u "$scratch/normal" "$scratch/optimized"
+            cat "$scratch/normal"
+            if test "$model" = "$b"; then
+              grep -Fx "BASE (True, 1796, 5083, ['claim', 'close', 'finish', 'load', 'pin', 'restart', 'retry', 'return'])" "$scratch/normal"
+              for mutant in stale_return stale_claim early_claim double_claim wrong_owner stale_finish early_restart; do
+                test "$(grep -c "^$mutant (False," "$scratch/normal")" = 1
+              done
+              test "$(wc -l < "$scratch/normal")" = 8
+            else
+              grep -Fx 'five replay/denial controls passed' "$scratch/normal"
+              grep -F "baseline: (True, 96, 176," "$scratch/normal"
+              for mutant in admit_closed close_drops_count ignore_epoch ignore_ticket ignore_quiet early_reclaim; do
+                test "$(grep -c "^$mutant (False," "$scratch/normal")" = 1
+              done
+              test "$(wc -l < "$scratch/normal")" = 8
+            fi
+          done
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo ARENA_REFERENCE_PASS_SC_BOUNDED_ONLY

@@ -1,0 +1,30 @@
+name: Theatre certified journal fencing (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/theatre-certified-fence.smt2'
+      - '.github/workflows/theatre-certified-fence.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify exact fencing model and witnesses
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/theatre-certified-fence.smt2)" = c758e7411f85f356306b8f12ac93770ee0541df1
+          actual="$(z3 -smt2 formal/theatre-certified-fence.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"

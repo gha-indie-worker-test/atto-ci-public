@@ -1,0 +1,85 @@
+{
+  "status": "NOT_EXECUTED",
+  "source_pr": "https://github.com/atto-lang/atto-common-source/pull/524",
+  "provider_mappings": {
+    "s3": {
+      "create": "If-None-Match: *",
+      "replace": "If-Match: one strong ETag",
+      "source": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html"
+    },
+    "r2": {
+      "create": "If-None-Match: *",
+      "replace": "If-Match: one strong ETag",
+      "source": "https://developers.cloudflare.com/r2/api/s3/conditional-operations/"
+    },
+    "gcs": {
+      "create": "ifGenerationMatch=0",
+      "replace": "ifGenerationMatch=<current live object generation>",
+      "source": "https://cloud.google.com/storage/docs/request-preconditions",
+      "note": "Read the generation and bytes from the same object version; don't coerce a generation to an ETag."
+    }
+  },
+  "cases": [
+    {
+      "id": "P01",
+      "action": "create absent chunk",
+      "expect": "exactly one creation; bytes and SHA-256 match"
+    },
+    {
+      "id": "P02",
+      "action": "concurrent create same key with unequal bytes",
+      "expect": "one winner; loser verifies and rejects mismatched content; no overwrite"
+    },
+    {
+      "id": "P03",
+      "action": "replace a manifest with stale token",
+      "expect": "conflict and unchanged head"
+    },
+    {
+      "id": "P04",
+      "action": "replace a manifest with wildcard or malformed token",
+      "expect": "local rejection before network request"
+    },
+    {
+      "id": "P05",
+      "action": "lost conditional write acknowledgment",
+      "expect": "unknown commit; match unique operation identity on read or remain unknown"
+    },
+    {
+      "id": "P06",
+      "action": "superseding publication after lost ack",
+      "expect": "unknown commit, never infer noncommit"
+    },
+    {
+      "id": "P07",
+      "action": "stream exceeds bound or declared length",
+      "expect": "reject without acknowledging restore"
+    },
+    {
+      "id": "P08",
+      "action": "cancel or expire while awaiting data",
+      "expect": "cancel/deadline for read; uncertainty for in-flight writes"
+    },
+    {
+      "id": "P09",
+      "action": "denied or expired credentials",
+      "expect": "no successful acknowledgment; no secret in error text"
+    },
+    {
+      "id": "P10",
+      "action": "head metadata observed at generation A while bytes read at generation B",
+      "expect": "reject/retry consistent read"
+    },
+    {
+      "id": "P11",
+      "action": "delete or overwrite attempt against referenced chunk",
+      "expect": "denied by storage authorization/retention; not proven by CAS"
+    },
+    {
+      "id": "P12",
+      "action": "provider-level retries disabled for mutable CAS",
+      "expect": "no automatic resend after ambiguous outcome"
+    }
+  ],
+  "qualification": "Run each applicable case separately on disposable MinIO, real AWS S3, real Cloudflare R2 and GCS; record exact source SHA, actual service and API, endpoint class, SDK version, test logs and status. Emulator results never qualify real provider. No cloud credentials in this repository."
+}

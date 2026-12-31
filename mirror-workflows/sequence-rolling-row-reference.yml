@@ -1,0 +1,25 @@
+name: Sequence rolling-row reference
+on:
+  pull_request:
+    paths: ['tests/sequence-rolling-row-reference.mjs','.github/workflows/sequence-rolling-row-reference.yml']
+  push:
+    branches: [main]
+    paths: ['tests/sequence-rolling-row-reference.mjs','.github/workflows/sequence-rolling-row-reference.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object tests/sequence-rolling-row-reference.mjs)" = b0894e95f140ffe3914d58e688677186434c587a
+          actual="$(node tests/sequence-rolling-row-reference.mjs)"
+          echo "$actual"
+          test "$actual" = '{"count":16254,"accepted":2142,"differences":{"prefix":910,"forward":2112,"stale-end":3287,"wrong-row":1096,"ignore-predicate":9658}}'

@@ -1,0 +1,32 @@
+name: Fixed array Option selection SMT
+on:
+  pull_request:
+    paths:
+      - 'proofs/fixed-array-option-selection-v1.smt2'
+      - '.github/workflows/fixed-array-option-selection-smt.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Prove exact bounded selection model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object proofs/fixed-array-option-selection-v1.smt2)" = eb6663cb822c1a58a11a5bbcb9170a7429fb2fa1
+          z3 -version
+          timeout 30s z3 -smt2 proofs/fixed-array-option-selection-v1.smt2 | tee "$RUNNER_TEMP/selection.log"
+          test "$(grep -Ex 'sat|unsat|unknown' "$RUNNER_TEMP/selection.log" | paste -sd ' ' -)" = 'unsat unsat unsat unsat sat sat'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'FIXED_ARRAY_OPTION_SELECTION_PASS obligations=4 controls=2'

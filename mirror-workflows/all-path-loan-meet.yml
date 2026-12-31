@@ -1,0 +1,29 @@
+name: All-path loan meet reference
+on:
+  pull_request:
+    paths:
+      - 'formal/all-path-loan-dag.mjs'
+      - 'formal/AllPathLoanMeet.smt2'
+      - '.github/workflows/all-path-loan-meet.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object formal/all-path-loan-dag.mjs)" = 'ac83049e6507386e3fc6624ddedcee98a51dfee0'
+          test "$(git hash-object formal/AllPathLoanMeet.smt2)" = '942fc4bd8293e2889643304235ab7d0fdad56118'
+          actual="$(node formal/all-path-loan-dag.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"graphs":315,"scenarios":35280,"points":176400,"unionFalseAdmissions":19338,"unissued":10080}'
+          actual="$(timeout 30s z3 -smt2 formal/AllPathLoanMeet.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat sat sat sat)"

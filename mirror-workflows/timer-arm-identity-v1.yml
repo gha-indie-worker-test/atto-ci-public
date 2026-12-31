@@ -1,0 +1,26 @@
+name: Timer physical registration identity (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['verification/formal/timer-arm-identity-v1.mjs', '.github/workflows/timer-arm-identity-v1.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/timer-arm-identity-v1.mjs', '.github/workflows/timer-arm-identity-v1.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact head and mutation-sensitive lifecycle exploration
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          node verification/formal/timer-arm-identity-v1.mjs

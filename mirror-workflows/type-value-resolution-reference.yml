@@ -1,0 +1,31 @@
+name: Bounded type-value resolution reference
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/type-value-resolution-reference-v1.mjs'
+      - '.github/workflows/type-value-resolution-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          file=verification/formal/type-value-resolution-reference-v1.mjs
+          test "$(git hash-object "$file")" = b142d6057ec639e5660c2647dffdebe27c6673a0
+          result="$(node "$file")"
+          printf '%s\n' "$result"
+          test "$result" = '{"lookupCases":12,"substitutionCases":160,"mutationControls":7}'
+          echo 'BOUNDED_REFERENCE_ONLY; NOT_COMPILER_CERTIFIED'

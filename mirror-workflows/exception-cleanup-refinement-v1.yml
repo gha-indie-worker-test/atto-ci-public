@@ -1,0 +1,28 @@
+name: Abstract exception cleanup refinement
+on:
+  pull_request:
+    paths: ['formal/exception-cleanup-refinement-v1.smt2','formal/verify_exception_cleanup_refinement_v1.py','.github/workflows/exception-cleanup-refinement-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact abstract model and mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/exception-cleanup-refinement-v1.smt2)" = af8dfdd124cd0948a85956b55a5b522d39578342
+          test "$(git hash-object formal/verify_exception_cleanup_refinement_v1.py)" = 63d22facb0b61026c1d87ee47e4abb332a9ff247
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 formal/verify_exception_cleanup_refinement_v1.py
+          git diff --exit-code HEAD --

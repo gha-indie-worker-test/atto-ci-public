@@ -1,0 +1,28 @@
+name: Abstract exception disposition prefix induction
+on:
+  pull_request:
+    paths: ['formal/exception-disposition-prefix.smt2','formal/verify_exception_disposition_prefix.py','.github/workflows/exception-disposition-prefix.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact abstract model and mutants
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/exception-disposition-prefix.smt2)" = 12bc5dfc8ba13489693a2cd770e21f5e61f76ca7
+          test "$(git hash-object formal/verify_exception_disposition_prefix.py)" = 1bc413f6a71406b286e00b1e58bc4c4b2b37d717
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 formal/verify_exception_disposition_prefix.py
+          git diff --exit-code HEAD --

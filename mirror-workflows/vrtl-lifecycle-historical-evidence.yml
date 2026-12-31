@@ -1,0 +1,32 @@
+name: Historical virtual lifecycle evidence integrity
+on:
+  pull_request:
+    paths:
+      - 'evidence/vrtl-lifecycle-historical-v1.json'
+      - 'tests/vrtl-lifecycle-historical-evidence-v1.test.mjs'
+      - '.github/workflows/vrtl-lifecycle-historical-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  structural-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact checkout
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --test tests/vrtl-lifecycle-historical-evidence-v1.test.mjs
+      - run: echo 'HISTORICAL_METADATA_INTEGRITY_ONLY; CURRENT_GUEST_NOT_EXECUTED; NOT_CERTIFIED'

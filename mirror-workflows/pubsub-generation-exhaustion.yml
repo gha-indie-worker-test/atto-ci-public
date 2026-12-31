@@ -1,0 +1,31 @@
+name: Pubsub ticket generation exhaustion (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/pubsub-generation-exhaustion-v1.mjs'
+      - '.github/workflows/pubsub-generation-exhaustion.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea528caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify exact model and bounded reference outcomes
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/formal/pubsub-generation-exhaustion-v1.mjs)" = 9938edac595b77a48a6a337dd47f29d9f95f1c87
+          node verification/formal/pubsub-generation-exhaustion-v1.mjs > "$RUNNER_TEMP/pubsub-generation-model.json"
+          cat "$RUNNER_TEMP/pubsub-generation-model.json"
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const r=JSON.parse(fs.readFileSync(process.argv[1])); assert.deepEqual(r.baselines.map(x=>[x.states,x.edges,x.staleChecks,x.violation]),[[14,23,4,null],[20,40,12,null],[278,849,224,null],[1154,4771,2112,null]]); assert.equal(r.mutations.length,3); assert.ok(r.mutations.every(x=>x.violation));' "$RUNNER_TEMP/pubsub-generation-model.json"
+          git diff --exit-code HEAD

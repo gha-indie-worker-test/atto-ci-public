@@ -1,0 +1,305 @@
+{
+  "schema_version": 1,
+  "profile": "struct-named-overloads-v1",
+  "rules": {
+    "signature": [
+      "nominal owner",
+      "member kind",
+      "member name",
+      "ordered static parameter types"
+    ],
+    "named_separators": [
+      ":",
+      "="
+    ],
+    "align_overload_labels_by_index": true,
+    "positional_after_named": false,
+    "shift_arguments": false,
+    "defaults": "trailing scalar literals",
+    "precedence": [
+      "exact supplied types with every slot bound",
+      "unique type-compatible candidate with legal omissions"
+    ],
+    "evaluate_supplied": "once in lexical source order",
+    "evaluate_omitted": "once in formal order after selection",
+    "shape": "positional fields in declaration order, bypassing constructors"
+  },
+  "cases": [
+    {
+      "id": "ctor-reorder",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(z: 1, x: 4, y: 2);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 421
+    },
+    {
+      "id": "ctor-equals",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(y = 3, x = 4);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 433
+    },
+    {
+      "id": "ctor-mixed",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(4, z: 2);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 422
+    },
+    {
+      "id": "ctor-explicit-zero",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4, y: 0);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 403
+    },
+    {
+      "id": "ctor-only-last",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 4, int y? ??= 2) { self.n = x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make(y: 7);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 47
+    },
+    {
+      "id": "ctor-only-boolean",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 42, bool y? ??= false) { self.n = x; }\n}\nfnc main(): int {\n    const A a = A::make(y: true);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "ctor-no-shift",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 42, bool y? ??= false) { self.n = x; }\n}\nfnc main(): int {\n    const A a = A::make(true);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "argument type"
+    },
+    {
+      "id": "ctor-required",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(z: 4);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "missing argument"
+    },
+    {
+      "id": "ctor-duplicate",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(x: 1, x = 2);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "duplicate argument"
+    },
+    {
+      "id": "ctor-duplicate-positional",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(4, x: 2);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "duplicate argument"
+    },
+    {
+      "id": "ctor-unknown",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(x: 1, extra: 4);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "unknown label"
+    },
+    {
+      "id": "ctor-unexpected-positional",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4, 2);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "positional after named"
+    },
+    {
+      "id": "ctor-wrong-type",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make(x: false);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "argument type"
+    },
+    {
+      "id": "ctor-exact",
+      "source": "define struct A { int n; } with {\n    constructor(int x) { self.n = x + 1000; }\n    constructor(int x, int y? ??= 2) { self.n = x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 1004
+    },
+    {
+      "id": "ctor-exact-reversed",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2) { self.n = x * 10 + y; }\n    constructor(int x) { self.n = x + 1000; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 1004
+    },
+    {
+      "id": "ctor-longer",
+      "source": "define struct A { int n; } with {\n    constructor(int x) { self.n = x + 1000; }\n    constructor(int x, int y? ??= 2) { self.n = x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4, y: 3);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 43
+    },
+    {
+      "id": "ctor-typed",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2) { self.n = x * 10 + y; }\n    constructor(int x, bool y? ??= true) { self.n = x + 50; }\n}\nfnc main(): int {\n    const A a = A::make(y: false, x: 4);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 54
+    },
+    {
+      "id": "ctor-typed-reversed",
+      "source": "define struct A { int n; } with {\n    constructor(int x, bool y? ??= true) { self.n = x + 50; }\n    constructor(int x, int y? ??= 2) { self.n = x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make(y: 3, x: 4);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 43
+    },
+    {
+      "id": "ctor-tie",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2) { self.n = x * 10 + y; }\n    constructor(int x, bool y? ??= true) { self.n = x + 50; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "ambiguous overload"
+    },
+    {
+      "id": "ctor-unequal-omissions",
+      "source": "define struct A { int n; } with {\n    constructor(int x, int y? ??= 2, int z? ??= 3) { self.n = x * 100 + y * 10 + z; }\n    constructor(int x, bool y? ??= true) { self.n = x + 50; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "ambiguous overload"
+    },
+    {
+      "id": "ctor-divergent-labels",
+      "source": "define struct A { int n; } with {\n    constructor(int x) { self.n = x + 1000; }\n    constructor(bool value) { self.n = 17; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "inconsistent labels"
+    },
+    {
+      "id": "ctor-divergent-positional",
+      "source": "define struct A { int n; } with {\n    constructor(int x) { self.n = x + 1000; }\n    constructor(bool value) { self.n = 17; }\n}\nfnc main(): int {\n    const A a = A::make(4);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 1004
+    },
+    {
+      "id": "method-reorder",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(z: 1, x: 4, y: 2);\n}\n",
+      "expect": "return",
+      "result": 421
+    },
+    {
+      "id": "method-equals",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(y = 3, x = 4);\n}\n",
+      "expect": "return",
+      "result": 433
+    },
+    {
+      "id": "method-mixed",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(4, z: 2);\n}\n",
+      "expect": "return",
+      "result": 422
+    },
+    {
+      "id": "method-explicit-zero",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4, y: 0);\n}\n",
+      "expect": "return",
+      "result": 403
+    },
+    {
+      "id": "method-only-last",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x? ??= 4, int y? ??= 2): int { return x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(y: 7);\n}\n",
+      "expect": "return",
+      "result": 47
+    },
+    {
+      "id": "method-only-boolean",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x? ??= 42, bool y? ??= false): int { return x; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(y: true);\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "method-no-shift",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x? ??= 42, bool y? ??= false): int { return x; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(true);\n}\n",
+      "expect": "reject",
+      "reason": "argument type"
+    },
+    {
+      "id": "method-required",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(z: 4);\n}\n",
+      "expect": "reject",
+      "reason": "missing argument"
+    },
+    {
+      "id": "method-duplicate",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 1, x = 2);\n}\n",
+      "expect": "reject",
+      "reason": "duplicate argument"
+    },
+    {
+      "id": "method-duplicate-positional",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(4, x: 2);\n}\n",
+      "expect": "reject",
+      "reason": "duplicate argument"
+    },
+    {
+      "id": "method-unknown",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 1, extra: 4);\n}\n",
+      "expect": "reject",
+      "reason": "unknown label"
+    },
+    {
+      "id": "method-unexpected-positional",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4, 2);\n}\n",
+      "expect": "reject",
+      "reason": "positional after named"
+    },
+    {
+      "id": "method-wrong-type",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: false);\n}\n",
+      "expect": "reject",
+      "reason": "argument type"
+    },
+    {
+      "id": "method-exact",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x): int { return x + 1000; }\n    mtd calc(int x, int y? ??= 2): int { return x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4);\n}\n",
+      "expect": "return",
+      "result": 1004
+    },
+    {
+      "id": "method-exact-reversed",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2): int { return x * 10 + y; }\n    mtd calc(int x): int { return x + 1000; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4);\n}\n",
+      "expect": "return",
+      "result": 1004
+    },
+    {
+      "id": "method-longer",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x): int { return x + 1000; }\n    mtd calc(int x, int y? ??= 2): int { return x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4, y: 3);\n}\n",
+      "expect": "return",
+      "result": 43
+    },
+    {
+      "id": "method-typed",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2): int { return x * 10 + y; }\n    mtd calc(int x, bool y? ??= true): int { return x + 50; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(y: false, x: 4);\n}\n",
+      "expect": "return",
+      "result": 54
+    },
+    {
+      "id": "method-typed-reversed",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, bool y? ??= true): int { return x + 50; }\n    mtd calc(int x, int y? ??= 2): int { return x * 10 + y; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(y: 3, x: 4);\n}\n",
+      "expect": "return",
+      "result": 43
+    },
+    {
+      "id": "method-tie",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2): int { return x * 10 + y; }\n    mtd calc(int x, bool y? ??= true): int { return x + 50; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4);\n}\n",
+      "expect": "reject",
+      "reason": "ambiguous overload"
+    },
+    {
+      "id": "method-unequal-omissions",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x, int y? ??= 2, int z? ??= 3): int { return x * 100 + y * 10 + z; }\n    mtd calc(int x, bool y? ??= true): int { return x + 50; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4);\n}\n",
+      "expect": "reject",
+      "reason": "ambiguous overload"
+    },
+    {
+      "id": "method-divergent-labels",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x): int { return x + 1000; }\n    mtd calc(bool value): int { return 17; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(x: 4);\n}\n",
+      "expect": "reject",
+      "reason": "inconsistent labels"
+    },
+    {
+      "id": "method-divergent-positional",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd calc(int x): int { return x + 1000; }\n    mtd calc(bool value): int { return 17; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.calc(4);\n}\n",
+      "expect": "return",
+      "result": 1004
+    },
+    {
+      "id": "shape-constructor",
+      "source": "define struct A { int x; int y; } with {\n    constructor(int x, int y) { self.x = x + 10; self.y = y; }\n}\nfnc main(): int {\n    const A a = A::make(x: 4, y: 2);\n    return a.x * 10 + a.y;\n}\n",
+      "expect": "return",
+      "result": 142
+    },
+    {
+      "id": "shape-direct",
+      "source": "define struct A { int x; int y; } with {\n    constructor(int x, int y) { self.x = x + 10; self.y = y; }\n}\nfnc main(): int {\n    const A a = A::make{4, 2};\n    return a.x * 10 + a.y;\n}\n",
+      "expect": "return",
+      "result": 42
+    }
+  ]
+}

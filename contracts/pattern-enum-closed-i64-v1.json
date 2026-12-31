@@ -1,0 +1,194 @@
+{
+  "schema": "atto.pattern-enum.closed-i64.v1",
+  "status": "candidate-not-qualified",
+  "spec": "https://github.com/atto-lang/atto-spec/pull/493",
+  "semantics": "Initial closed equality-only profile. Deferred-feature negatives are profile checks, not language-wide prohibition. Source vectors must be admitted by actual backend parser/checker and diagnose intended reasons; generic compiler rejection alone does not qualify a cell.",
+  "cases": [
+    {
+      "id": "literal",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "closed-alias",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Alias -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "literal-input",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(5) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "negative-input",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(-7) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(-7); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "wide-input",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(1) -> 0, P.Exactly(4294967297) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(4294967297); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "fallback",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(5) -> 0, _ -> 42 end; } pub fnc main(): int { return classify(6); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "min-i64",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(-9223372036854775808) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(-9223372036854775808); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "max-i64",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(9223372036854775807) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(9223372036854775807); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "disjoint-inline-membership",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five -> 0, in [6,7] -> 42, _ -> 0 end; } pub fnc main(): int { return classify(6); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "alias-overlap",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five -> 42, P.Alias -> 0, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "parameter-overlap",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five -> 42, P.Exactly(5) -> 0, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "missing-coverage",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five -> 42 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "exhaustiveness"
+    },
+    {
+      "id": "partial-membership-overlap",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five -> 42, in [5,7] -> 0, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "type-overlap",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five -> 42, is int -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "preceding-membership-overlap",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over in [1,5] -> 42, in [5,7] -> 1, P.Exactly(8) -> 2, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "membership-named-overlap",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over in [1,5] -> 42, P.Exactly(5) -> 0, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "missing-arg",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly() -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "arity"
+    },
+    {
+      "id": "wrong-type",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(true) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "type"
+    },
+    {
+      "id": "runtime-arg",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(x) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported"
+    },
+    {
+      "id": "expression-arg",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Exactly(5+0) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported"
+    },
+    {
+      "id": "extra-arg",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Five() -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "arity"
+    },
+    {
+      "id": "unknown-member",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over P.Missing -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unbound"
+    },
+    {
+      "id": "on-wrapper",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int x): int { return match<int> x over on P.Five -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "type"
+    },
+    {
+      "id": "indirect-cycle",
+      "source": "define enum P as A -> P.B B -> P.A end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "cycle"
+    },
+    {
+      "id": "self-cycle",
+      "source": "define enum P as A -> P.A end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "cycle"
+    },
+    {
+      "id": "duplicate-member",
+      "source": "define enum P as A -> on 5 A -> on 7 end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "duplicate"
+    },
+    {
+      "id": "range-deferred",
+      "source": "define enum P as A -> on > 0 end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported"
+    },
+    {
+      "id": "wildcard-deferred",
+      "source": "define enum P as A -> on _ end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported"
+    },
+    {
+      "id": "out-of-range",
+      "source": "define enum P as A -> on 9223372036854775808 end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "integer_range"
+    },
+    {
+      "id": "escape",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end pub fnc main(): int { return P.Five; }",
+      "reject": "type"
+    },
+    {
+      "id": "shadow",
+      "source": "define enum P as Five -> on 5 Alias -> P.Five Exactly(int x) -> on x end fnc classify(int P): int { return match<int> P over P.Five -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "shadow"
+    }
+  ],
+  "backend_status": {
+    "atto-source.java": "not_executed",
+    "atto-source.llvm": "not_executed",
+    "atto-source.net": "not_executed",
+    "atto-runtime.wasm": "not_executed",
+    "atto-source.forge": "not_executed",
+    "atto-source.cranelift": "not_executed",
+    "atto-source.rs": "not_executed",
+    "atto-source.js": "not_executed",
+    "atto-source.hdl": "not_executed",
+    "atto-source.atto": "not_executed",
+    "atto-source.realtime": "not_executed"
+  },
+  "scoped_evidence": {
+    "backend": "atto-source.js",
+    "head": "d749a4ec18482d33c8462dc416e236d74aa4492d",
+    "pull_request": "https://github.com/atto-lang/atto-source.js/pull/478",
+    "test_blob": "2b27bde3c64429090c13fc225517bb3f2453f176",
+    "scope": "adapted V8 exact source module and ESM execution, not native Node or full compiler CI; 9 positive guest values and 22 ProgramCompileError rejections, not independently matched diagnostic classes; no cell promotion",
+    "hosted": {
+      "run": "https://github.com/athlet-o/atto-ci/actions/runs/47217113783/job/144649426383",
+      "node": "22.23.5",
+      "verified_public_blobs": 16,
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "skipped": 0,
+      "scope": "actual Node execution of focused JS candidate and direct-static-pattern parent regressions; not full repository CI or independent exact diagnostic classification for each registry cell"
+    },
+    "integrated_into_feature_branch": "06a626142285390497bf077c02f6c15af9db2ebe"
+  }
+}

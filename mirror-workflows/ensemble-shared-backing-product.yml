@@ -1,0 +1,27 @@
+name: Ensemble shared backing product (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/ensemble-shared-backing-product-v1.mjs'
+      - '.github/workflows/ensemble-shared-backing-product.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact bounded shared backing product
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/ensemble-shared-backing-product-v1.mjs)" = 0c46e16c11a7f43627a4e1a389846c9cb8ca17e1
+          node models/ensemble-shared-backing-product-v1.mjs | tee "$RUNNER_TEMP/model.json"
+          node -e 'const r=require(process.argv[1]);if(r.positive.states!==937||r.positive.edges!==31858||r.positive.witness.length!==6||Object.keys(r.negative).length!==5)throw Error("coverage");' "$RUNNER_TEMP/model.json"
+          echo 'HOST_REFERENCE_ONLY; guest NOT_EXECUTED'

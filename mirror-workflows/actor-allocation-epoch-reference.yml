@@ -1,0 +1,32 @@
+name: Actor allocation epoch reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorAllocationEpochReference.mjs'
+      - '.github/workflows/actor-allocation-epoch-reference.yml'
+      - 'contracts/actor-allocation-epoch-v1.md'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head epoch reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          actual="$(timeout 90s node formal/ActorAllocationEpochReference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"scenarios":16,"states":16896,"edges":270336,"denied":225682,"retired":17178,"reborn":3616,"staleCommit":11994,"staleRefund":7070,"globalDenied":1010,"mutants":{"oldCommit":1680,"oldRefund":330,"omitGlobal":1010,"peerRetire":1314,"epochReuse":3616}}'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

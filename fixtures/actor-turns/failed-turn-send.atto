@@ -1,0 +1,21 @@
+// A failed turn must publish neither its state nor its sends (spec ch. 18).
+define actor Sink as
+  receive(ActorMail<int> mail): void { stdio.println("sink got " + to_string(mail.value)); }
+end
+define actor Producer as
+  state { let int next = 5; let ActorRef<Sink> sink; }
+  init(ActorRef<Sink> target): void using state.write { self.handle_state(critical-write |s| -> { s.sink = target; }); }
+  receive(ActorMail<int> mail): void using state.read, state.write {
+    val int n = self.handle_state(critical-read |s| -> s.next);
+    val target = self.handle_state(critical-read |s| -> s.sink);
+    target.send(n);
+    self.handle_state(critical-write |s| -> { s.next = n + 1; });
+    if mail.value eq 1 do panic! new Error("after sending"); fi
+  }
+end
+pub susp fnc main(): int {
+  val sink = await spawn Sink();
+  val p = await spawn Producer(sink);
+  p.send(1); p.send(0);
+  return 0;
+}

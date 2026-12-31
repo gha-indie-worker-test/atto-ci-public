@@ -1,0 +1,72 @@
+name: five-backend-scalar-receipt-host-only
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  structural-receipts:
+    # Never check out an arbitrary fork head in this private-source workflow.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact head and clean tracked tree
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          echo "COMMIT_SHA=$(git rev-parse HEAD)"
+          echo "TREE_SHA=$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Verify source-free receipt and pinned fixture host tests (NOT native Oreslang)
+        run: |
+          node --test test/five-backend-scalar-gate.test.mjs test/five-backend-scalar-fixtures.test.mjs
+          echo 'HOST-ONLY. No compiler or native guest executed, no backend parity certified.'
+      - name: Run complete DOP v1 receipt security suites (SOURCE-FREE, NON-PROMOTING)
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify HEAD)" = "$EXPECTED_HEAD"
+          # New DOP test files must receive a reviewed workflow update: never
+          # silently omit an added identity/provenance test from CI.
+          expected_suites=(
+            tests/dop-evidence-file-v1.test.mjs
+            tests/dop-execution-integration-v1.test.mjs
+            tests/dop-execution-profile-v1.test.mjs
+            tests/dop-four-layout-input-security.test.mjs
+            tests/dop-github-api-v1.test.mjs
+            tests/dop-github-run-snapshot-v1.test.mjs
+            tests/dop-heterogeneous-soa-quota-v1.test.mjs
+            tests/dop-inverted-bool-i64-v1.test.mjs
+            tests/dop-inverted-mixed-v1.test.mjs
+            tests/dop-layout-topology-v1.test.mjs
+            tests/dop-physical-layout-v1.test.mjs
+            tests/dop-runner-job-evidence-v1.test.mjs
+            tests/dop-scalar-guest-v1.test.mjs
+            tests/dop-workflow-identity-v1.test.mjs
+            tests/dop-workflow-source-v1.test.mjs
+          )
+          # Check exact paths, not just a count: a replacement or symlink must fail.
+          actual_suites="$(find tests -maxdepth 1 -name 'dop-*.test.mjs' -print | LC_ALL=C sort)"
+          expected_inventory="$(printf '%s\n' "${expected_suites[@]}")"
+          test "$actual_suites" = "$expected_inventory"
+          for suite in "${expected_suites[@]}"; do
+            test -f "$suite" && test ! -L "$suite"
+          done
+          timeout 240s node --test "${expected_suites[@]}"
+          test "$(git rev-parse --verify HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          echo 'DOP_HOST_RECEIPT_SECURITY_TESTS_PASSED_NON_PROMOTING=true'
+          echo 'NOT_EXECUTED: no AttoLang compiler or guest program was run.'

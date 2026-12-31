@@ -1,0 +1,18 @@
+// One failing source fails the merge.
+fnc bad(int x): int {
+  if x == 2; do throw! Error("two"); fi
+  return x;
+}
+pub susp fnc main(): void {
+  val Channel<int> a = Channel.new<int>(8);
+  writech a, 1;
+  writech a, 2;
+  writech a, 3;
+  a.close();
+  val Channel<int> b = Channel.new<int>(8);
+  writech b, 10;
+  writech b, 20;
+  writech b, 30;
+  b.close();
+  stdio.stdout.write(await Future.all_settled([Stream.merge([Stream.from_ch(a).map(bad), Stream.from_ch(b)]).fold(0, |int s, int x| -> s + x)]));
+}

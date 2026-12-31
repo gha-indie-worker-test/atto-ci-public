@@ -1,0 +1,48 @@
+name: Deployment admission SMT and supplemental host model (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/deployment-admission-v1.smt2'
+      - 'formal/check-deployment-admission-v1.mjs'
+      - 'contracts/declarative-distributed-architecture-v1.json'
+      - 'contracts/architecture-gitops-v1.json'
+      - 'tests/declarative-distributed-architecture-v1.test.mjs'
+      - '.github/workflows/deployment-admission-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/deployment-admission-v1.smt2'
+      - 'formal/check-deployment-admission-v1.mjs'
+      - 'contracts/declarative-distributed-architecture-v1.json'
+      - 'contracts/architecture-gitops-v1.json'
+      - 'tests/declarative-distributed-architecture-v1.test.mjs'
+      - '.github/workflows/deployment-admission-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install distribution solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Verify exact tree and replay abstract checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node --test tests/declarative-distributed-architecture-v1.test.mjs
+          node formal/check-deployment-admission-v1.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"

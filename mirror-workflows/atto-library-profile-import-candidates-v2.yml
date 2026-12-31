@@ -1,0 +1,34 @@
+name: Canonical typed core import v2 (source contract only)
+on:
+  pull_request:
+    paths:
+      - 'contracts/atto-library-profile-import-candidates-v2.json'
+      - 'fixtures/atto-library-profiles/v2/**'
+      - 'tests/atto-library-profile-import-candidates-v2.test.mjs'
+      - '.github/workflows/atto-library-profile-import-candidates-v2.yml'
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify checkout and fetch pinned public source
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          common="$RUNNER_TEMP/common"
+          git init "$common"
+          git -C "$common" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git 1e29ec38b5fb2511d95f1b0c89dd3a8841130dc0
+          git -C "$common" checkout --detach FETCH_HEAD
+          echo "ATTO_COMMON_SOURCE=$common" >> "$GITHUB_ENV"
+      - name: Run source contract and mutation controls
+        run: node --test tests/atto-library-profile-import-candidates-v2.test.mjs

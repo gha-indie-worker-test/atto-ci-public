@@ -1,0 +1,28 @@
+name: Direct reactor handoff model
+on:
+  pull_request:
+    paths:
+      - 'formal/DirectReactorHandoffV1.mjs'
+      - '.github/workflows/direct-reactor-handoff-model.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact source and exhaustive model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/DirectReactorHandoffV1.mjs)" = 7901825638385c2aa6ca537307a2f04350da97fb
+          node formal/DirectReactorHandoffV1.mjs
+          git diff --exit-code HEAD --

@@ -1,0 +1,702 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AttoLang proof-to-implementation receipt v1 (structural only)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "claim",
+    "proof",
+    "implementation",
+    "refinement",
+    "mutationControls"
+  ],
+  "properties": {
+    "schema": {
+      "const": "attolang.proof-implementation/1"
+    },
+    "claim": {
+      "enum": [
+        "MODEL_ONLY",
+        "MODEL_PLUS_IMPLEMENTATION_TESTS",
+        "MUTATION_SENSITIVE"
+      ]
+    },
+    "proof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "modelRepository",
+        "modelCommit",
+        "modelPath",
+        "modelSha256",
+        "solver",
+        "solverVersion",
+        "expectedUnsat",
+        "observedUnsat",
+        "expectedSat",
+        "observedSat",
+        "expectedVerdicts",
+        "observedVerdicts",
+        "transcriptSha256",
+        "run"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+        },
+        "kind": {
+          "enum": [
+            "smt-lib",
+            "bounded-model",
+            "theorem-prover"
+          ]
+        },
+        "modelRepository": {
+          "type": "string"
+        },
+        "modelCommit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "modelPath": {
+          "type": "string"
+        },
+        "modelSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "solver": {
+          "type": "string"
+        },
+        "solverVersion": {
+          "type": "string"
+        },
+        "expectedUnsat": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observedUnsat": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expectedSat": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observedSat": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "transcriptSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "run": {
+          "$ref": "#/$defs/run"
+        },
+        "expectedVerdicts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "items": {
+            "enum": [
+              "SAT",
+              "UNSAT"
+            ]
+          }
+        },
+        "observedVerdicts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "items": {
+            "enum": [
+              "SAT",
+              "UNSAT"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "expectedVerdicts": {
+              "minItems": 1
+            },
+            "observedVerdicts": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "expectedUnsat": {
+              "minimum": 0
+            },
+            "observedUnsat": {
+              "minimum": 0
+            },
+            "expectedSat": {
+              "minimum": 0
+            },
+            "observedSat": {
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "source",
+        "compilerCommit",
+        "compilerBinarySha256",
+        "testsExecuted",
+        "testsPassed",
+        "testsFailed",
+        "testManifestSha256",
+        "run"
+      ],
+      "properties": {
+        "backend": {
+          "enum": [
+            "java",
+            "rs",
+            "llvm",
+            "net",
+            "cranelift",
+            "wasm",
+            "js",
+            "forge",
+            "wasmtime"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "compilerCommit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "compilerBinarySha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "testsExecuted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testsPassed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testsFailed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testManifestSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "run": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/run"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "java"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.java"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "rs"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.rs"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "llvm"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.llvm"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "net"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.net"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "cranelift"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.cranelift"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "wasm"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-runtime.wasm"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "js"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.js"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "forge"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.forge"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "wasmtime"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source": {
+                "properties": {
+                  "repository": {
+                    "const": "atto-lang/atto-source.wasmtime"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "refinement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "crosswalkPath",
+        "crosswalkSha256",
+        "proofObligations",
+        "implementationAssertions",
+        "reviewStatus"
+      ],
+      "properties": {
+        "crosswalkPath": {
+          "type": "string"
+        },
+        "crosswalkSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "proofObligations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "string"
+          }
+        },
+        "implementationAssertions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "string"
+          }
+        },
+        "reviewStatus": {
+          "const": "UNREVIEWED"
+        }
+      }
+    },
+    "mutationControls": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "targetPath",
+          "mutatedSource",
+          "originalBlobSha256",
+          "mutatedBlobSha256",
+          "expectedInvariant",
+          "outcome",
+          "run"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "targetPath": {
+            "type": "string"
+          },
+          "mutatedBlobSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expectedInvariant": {
+            "type": "string"
+          },
+          "outcome": {
+            "const": "KILLED"
+          },
+          "run": {
+            "$ref": "#/$defs/run"
+          },
+          "mutatedSource": {
+            "$ref": "#/$defs/source"
+          },
+          "originalBlobSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "head",
+        "runId",
+        "attempt",
+        "jobId",
+        "executedSteps",
+        "status",
+        "conclusion"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "runId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "jobId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "executedSteps": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "const": "completed"
+        },
+        "conclusion": {
+          "const": "success"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "commit",
+        "treeSha",
+        "blobManifestSha256",
+        "paths"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "treeSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "blobManifestSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?/)(?!.*\\\\\\\\)[^\\\\u0000-\\\\u001f\\\\u007f]+$"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "claim": {
+            "const": "MODEL_ONLY"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "implementation": {
+            "properties": {
+              "testsExecuted": {
+                "const": 0
+              },
+              "testsPassed": {
+                "const": 0
+              },
+              "testsFailed": {
+                "const": 0
+              },
+              "run": {
+                "type": "null"
+              },
+              "compilerBinarySha256": {
+                "type": "null"
+              }
+            }
+          },
+          "mutationControls": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "claim": {
+            "const": "MODEL_PLUS_IMPLEMENTATION_TESTS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "implementation": {
+            "properties": {
+              "testsExecuted": {
+                "minimum": 1
+              },
+              "run": {
+                "$ref": "#/$defs/run"
+              },
+              "compilerBinarySha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "mutationControls": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "claim": {
+            "const": "MUTATION_SENSITIVE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "implementation": {
+            "properties": {
+              "testsExecuted": {
+                "minimum": 1
+              },
+              "run": {
+                "$ref": "#/$defs/run"
+              },
+              "compilerBinarySha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "mutationControls": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

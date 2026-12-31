@@ -1,0 +1,49 @@
+name: Actual continuation physical backing
+on:
+  pull_request:
+    paths: ['verification/multi-pool-actual-refinement-v1/continuation_physical_backing.cpp', '.github/workflows/continuation-physical-backing.yml']
+  push:
+    branches: [main]
+    paths: ['verification/multi-pool-actual-refinement-v1/continuation_physical_backing.cpp', '.github/workflows/continuation-physical-backing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Actual release barrier and physical accounting
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          inc="$RUNNER_TEMP/headers"
+          mkdir "$inc"
+          git init "$RUNNER_TEMP/llvm"
+          git -C "$RUNNER_TEMP/llvm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 242690038ccd152d642aa8a531d85ef0e55b8a50
+          test "$(git -C "$RUNNER_TEMP/llvm" rev-parse FETCH_HEAD)" = 242690038ccd152d642aa8a531d85ef0e55b8a50
+          for spec in NativeSelectContinuationFence.hpp:bcebf672c7c7c1bdc2a9dff5b96b51179c7f0ec5 MultiPoolScopedAllocationV1.hpp:ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e MultiPoolReservationLedgerV1.hpp:88677b213ef1f0fde8b7924d93df7208a49593d5; do
+            name="${spec%:*}"
+            git -C "$RUNNER_TEMP/llvm" show "FETCH_HEAD:src/main/cpp/oreslang/runtime/$name" > "$inc/$name"
+            test "$(git hash-object "$inc/$name")" = "${spec#*:}"
+          done
+          src=verification/multi-pool-actual-refinement-v1/continuation_physical_backing.cpp
+          test "$(git hash-object "$src")" = "$(git rev-parse "HEAD:$src")"
+          g++ -std=c++20 -O2 -pthread -Wall -Wextra -Werror -I"$inc" "$src" -o "$RUNNER_TEMP/gcc"
+          clang++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -I"$inc" "$src" -o "$RUNNER_TEMP/clang"
+          g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread -fno-sanitize-recover=all -I"$inc" "$src" -o "$RUNNER_TEMP/tsan"
+          export TSAN_OPTIONS=halt_on_error=1
+          for exe in gcc clang tsan; do
+            timeout 60 "$RUNNER_TEMP/$exe" > "$RUNNER_TEMP/$exe.out"
+            printf '%s\n' 'CONTINUATION_PHYSICAL_BACKING_PASS running=64 queued=64 rollback=128' | diff - "$RUNNER_TEMP/$exe.out"
+            cat "$RUNNER_TEMP/$exe.out"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

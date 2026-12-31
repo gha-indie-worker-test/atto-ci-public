@@ -1,0 +1,40 @@
+name: Left-Right bounded model and native scalar host probe
+on:
+  pull_request:
+    paths:
+      - 'formal/left_right_*'
+      - '.github/workflows/left-right-host-probe.yml'
+  push:
+    branches: ['experiment/left-right-ticket-model-20261205']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Execute bounded model and negative controls
+        run: |
+          node --version
+          node formal/left_right_snapshot_model.mjs
+          node formal/left_right_lifecycle_model.mjs
+          node formal/left_right_writer_recovery_model.mjs
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        optimization: [0, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run sanitizer probe
+        env:
+          CXX: ${{ matrix.compiler }}
+          OPT: ${{ matrix.optimization }}
+        run: |
+          "$CXX" --version
+          "$CXX" -std=c++17 -O"$OPT" -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie formal/left_right_scalar_probe.cpp -o /tmp/left-right-probe
+          timeout 60s /tmp/left-right-probe

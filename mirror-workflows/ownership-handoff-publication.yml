@@ -1,0 +1,44 @@
+name: Ownership handoff publication reference
+on:
+  pull_request:
+    paths: ['formal/ownership-handoff-publication-v1.mjs', '.github/workflows/ownership-handoff-publication.yml']
+  push:
+    branches: [main]
+    paths: ['formal/ownership-handoff-publication-v1.mjs', '.github/workflows/ownership-handoff-publication.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute reference and require complete mutation witnesses
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          src=formal/ownership-handoff-publication-v1.mjs
+          test "$(git hash-object "$src")" = "$(git rev-parse "HEAD:$src")"
+          timeout 30 node "$src" > "$RUNNER_TEMP/handoff.json"
+          node --input-type=module - "$RUNNER_TEMP/handoff.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.equal(r.baseline.violation,null);
+          for(const k of ['states','edges','completed']) assert(Number.isSafeInteger(r.baseline[k])&&r.baseline[k]>0);
+          const expected={'skip-release':'stale receiver view','skip-acquire':'stale receiver view','accept-stale':'epoch mismatch','cancel-retires':'publication with physically live loan','allow-live':'publication with physically live loan'};
+          assert.deepEqual(Object.keys(r.mutations).sort(),Object.keys(expected).sort());
+          for(const [name,violation] of Object.entries(expected)){
+            const m=r.mutations[name];assert.equal(m.violation,violation);assert(Array.isArray(m.witness)&&m.witness.length>0&&m.witness.every(x=>typeof x==='string'&&x.length>0));
+          }
+          console.log(JSON.stringify(r));
+          console.log('OWNERSHIP_HANDOFF_REFERENCE_PASS mutants=5');
+          JS
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

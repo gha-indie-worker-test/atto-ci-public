@@ -1,0 +1,5 @@
+# Nested-match backend diagnostic probe
+
+The probe consumes the six immutable fixtures from #889. It verifies Git blob hashes before invoking actual compiler CLIs. It records compiler exit, stdout, stderr, artifact existence and SHA-256, and (where the adapter supports it) actual guest output. Rejection without a recognized semantic diagnostic is **not** parity. Rust/Wasm default compilation and its separate quantity-only strict verifier are distinct probe profiles. Rust/Wasm and Forge adapter admission is not guest execution; no automatic promotion of any conformance cell. Java strict CLI and JavaScript program-v2 execute admitted positive guests. This intentionally does not reinterpret guest code or transform source.
+
+Run with `python3 tests/probe-nested-match-backends-v1.py --profile PROFILE --fixtures fixtures/nested-match-completion/v1 --compiler COMMAND ...`. Run only trusted compiler binaries in a controlled CI environment. This diagnostic probe uses per-process 30-second timeout and is not a resource/security sandbox. External exact revision, compiler and artifact provenance remain required before promoting receipts.

@@ -1,0 +1,26 @@
+// No item is lost or repeated with two live producers.
+pub susp fnc main(): void {
+  val Channel<int> a = Channel.new<int>(0);
+  val Channel<int> b = Channel.new<int>(1);
+  let Future<void> pa = task {
+    let mut int i = 0;
+    while i < 500 {
+      writech a, i;
+      i = i + 1;
+    }
+    a.close();
+    return;
+  };
+  let Future<void> pb = task {
+    let mut int i = 0;
+    while i < 500 {
+      writech b, i;
+      i = i + 1;
+    }
+    b.close();
+    return;
+  };
+  stdio.stdout.write(await Stream.merge([Stream.from_ch(a), Stream.from_ch(b)]).fold(0, |int s, int x| -> s + x));
+  await pa;
+  await pb;
+}

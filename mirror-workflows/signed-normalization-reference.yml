@@ -1,0 +1,58 @@
+name: Signed i64 normalization native and Wasm reference
+on:
+  pull_request:
+    paths: ['formal/signed-normalization-reference/**','.github/workflows/signed-normalization-reference.yml']
+  push:
+    branches: [main]
+    paths: ['formal/signed-normalization-reference/**','.github/workflows/signed-normalization-reference.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source and execute native and Wasm reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cd formal/signed-normalization-reference
+          test "$(git hash-object normalize.c)" = 863cf8ec39df7e225b33c935bb4d8e493dc73cee
+          test "$(git hash-object test.mjs)" = dac971db757a206bf217f2f15db8d0550ef67b40
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld gcc
+          for mode in gcc clang san; do
+            case "$mode" in
+              gcc) cc=gcc; flags=(-O2);;
+              clang) cc=clang; flags=(-O2);;
+              san) cc=clang; flags=(-O1 -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" normalize.c -o "$RUNNER_TEMP/ref-$mode"
+            result=$(timeout 60s "$RUNNER_TEMP/ref-$mode")
+            test "$result" = 'NORMALIZATION_NATIVE_PASS cases=250169'
+          done
+          clang --target=wasm32 -O2 -nostdlib -Wl,--no-entry -Wl,--export=normalize normalize.c -o "$RUNNER_TEMP/ref.wasm"
+          result=$(timeout 60s node test.mjs "$RUNNER_TEMP/ref.wasm")
+          test "$result" = 'NORMALIZATION_WASM_PASS cases=250169'
+          for mutant in OMIT_ADJUSTMENT WRONG_SIGN; do
+            gcc -std=c11 -O2 -D"$mutant" normalize.c -o "$RUNNER_TEMP/mutant"
+            rc=0
+            timeout 60s "$RUNNER_TEMP/mutant" > "$RUNNER_TEMP/native.log" 2>&1 || rc=$?
+            test "$rc" = 1
+            grep -Fx NORMALIZATION_MISMATCH "$RUNNER_TEMP/native.log"
+            clang --target=wasm32 -O2 -nostdlib -D"$mutant" -Wl,--no-entry -Wl,--export=normalize normalize.c -o "$RUNNER_TEMP/mutant.wasm"
+            rc=0
+            timeout 60s node test.mjs "$RUNNER_TEMP/mutant.wasm" > "$RUNNER_TEMP/wasm.log" 2>&1 || rc=$?
+            test "$rc" = 1
+            grep -F 'AssertionError [ERR_ASSERTION]: NORMALIZATION_MISMATCH' "$RUNNER_TEMP/wasm.log"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo NORMALIZATION_REFERENCE_ONLY_PASS

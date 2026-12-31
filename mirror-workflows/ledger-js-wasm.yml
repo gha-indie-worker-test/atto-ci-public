@@ -1,0 +1,54 @@
+name: Merged JS Wasm ledger two-slot and staged-charge proof
+on:
+  pull_request:
+    paths:
+      - 'formal/MultiPoolStagedCharge.smt2'
+      - 'verification/ledger-two-slots/ledger-two-slots.mjs'
+      - '.github/workflows/ledger-js-wasm.yml'
+  push:
+    branches: ['test/js-wasm-ledger-staged-charge-dec05']
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact proof and execute both merged host ledgers
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MultiPoolStagedCharge.smt2)" = f543fed65e3e2ff68924219a58a00508a7be9340
+          test "$(git hash-object verification/ledger-two-slots/ledger-two-slots.mjs)" = ca3643b533f02ff5bc260616636557ee2ab3bfe0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          node --version
+          timeout 60s z3 -smt2 formal/MultiPoolStagedCharge.smt2 > "$RUNNER_TEMP/proof" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/proof"
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$1"
+            git -C "$1" -c credential.helper= fetch --no-tags --depth=1 "$2" "$3"
+            test "$(git -C "$1" rev-parse FETCH_HEAD)" = "$3"
+            test "$(git -C "$1" rev-parse 'FETCH_HEAD^{tree}')" = "$4"
+          }
+          fetch_exact "$RUNNER_TEMP/js" https://github.com/atto-lang/atto-source.js.git cc96a59049a4d46cc46340e1ac6153557a119140 8f4be24b380d3c0a7de6e35b931b885c4ca3a48a
+          fetch_exact "$RUNNER_TEMP/wasm" https://github.com/atto-lang/atto-runtime.wasm.git cbedceefa84c3525abbb6328697c965e0e86d0d2 5e3c10ef1da92f38d3cf206117ebb12b1e43d24b
+          for backend in js wasm; do
+            dir="$RUNNER_TEMP/$backend"
+            git -C "$dir" show FETCH_HEAD:src/multi-pool-reservation-ledger-v1.mjs > "$dir/ledger.mjs"
+            test "$(git hash-object "$dir/ledger.mjs")" = fc9709b260575562d2cc9aa76faaa6a2ce977043
+            timeout 120s node verification/ledger-two-slots/ledger-two-slots.mjs "$dir/ledger.mjs" > "$dir/out"
+            printf '%s\n' 'LEDGER_TWO_SLOTS_PASS histories=250000 second_accepted=86569 both=33594' | diff -u - "$dir/out"
+            cat "$dir/out"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo MERGED_JS_WASM_HOST_LEDGER_PASS histories=500000 configurations=2

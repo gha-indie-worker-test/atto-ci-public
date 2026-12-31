@@ -1,0 +1,203 @@
+{
+  "schema": "atto.deployment-control-parity.v1",
+  "status": "CANDIDATE_HOST_REFERENCE_ONLY",
+  "scope": "Portable operator/runtime contract; no provider or compiled guest qualification claimed.",
+  "backends": [
+    {
+      "backend": "java",
+      "repository": "atto-lang/atto-source.java",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "rs",
+      "repository": "atto-lang/atto-source.rs",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "llvm",
+      "repository": "atto-lang/atto-source.llvm",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "net",
+      "repository": "atto-lang/atto-source.net",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "cranelift",
+      "repository": "atto-lang/atto-source.cranelift",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "wasm",
+      "repository": "atto-lang/atto-runtime.wasm",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "js",
+      "repository": "atto-lang/atto-source.js",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "forge",
+      "repository": "atto-lang/atto-source.forge",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    },
+    {
+      "backend": "wasmtime",
+      "repository": "atto-lang/atto-source.wasmtime",
+      "status": "NOT_EXECUTED",
+      "executed_receipt": null
+    }
+  ],
+  "cases": [
+    {
+      "id": "fresh-command",
+      "scenario": "Current process generation, fresh key, supported operation",
+      "expected": "ACCEPTED_ONCE"
+    },
+    {
+      "id": "exact-retry",
+      "scenario": "Repeat identical command and key",
+      "expected": "ORIGINAL_RECEIPT_NO_EFFECT"
+    },
+    {
+      "id": "key-rebinding",
+      "scenario": "Repeat key with changed target or payload",
+      "expected": "CONFLICT_NO_EFFECT"
+    },
+    {
+      "id": "stale-process",
+      "scenario": "Fresh key with stale process generation",
+      "expected": "CONFLICT_NO_EFFECT"
+    },
+    {
+      "id": "stale-actor",
+      "scenario": "Fresh key with stale actor generation",
+      "expected": "CONFLICT_NO_EFFECT"
+    },
+    {
+      "id": "unsupported-capability",
+      "scenario": "Request unsupported lifecycle operation",
+      "expected": "REJECT_NO_EFFECT"
+    },
+    {
+      "id": "lost-response",
+      "scenario": "Lose response after durable effect and retry identical request",
+      "expected": "ORIGINAL_RECEIPT_NO_EFFECT"
+    },
+    {
+      "id": "restart-retry",
+      "scenario": "Restart process after accepted command and retry identical key",
+      "expected": "ORIGINAL_RECEIPT_NO_EFFECT"
+    },
+    {
+      "id": "stateful-scale",
+      "scenario": "Attempt invalid singleton replica count",
+      "expected": "REJECT_NO_EFFECT"
+    },
+    {
+      "id": "migration-before-fence",
+      "scenario": "Activate destination before durable source fence",
+      "expected": "REJECT_NO_EFFECT"
+    },
+    {
+      "id": "migration-stale-owner",
+      "scenario": "Old source attempts mutation after durable ownership transfer",
+      "expected": "REJECT_NO_EFFECT"
+    },
+    {
+      "id": "readiness-not-acceptance",
+      "scenario": "Accepted operation before observed readiness",
+      "expected": "NOT_CONVERGED"
+    },
+    {
+      "id": "dependency-unhealthy",
+      "scenario": "Dependency not ready or unknown",
+      "expected": "BLOCK_DEPENDENT_ACTIVATION"
+    },
+    {
+      "id": "resource-overflow",
+      "scenario": "Requested resources exceed representable or admitted limit",
+      "expected": "REJECT_NO_EFFECT"
+    },
+    {
+      "id": "operation-key-lookup",
+      "scenario": "Authenticated operator looks up its original idempotency key after losing a response",
+      "expected": "ORIGINAL_LOCAL_RECORD_NO_EFFECT"
+    },
+    {
+      "id": "operation-key-unknown",
+      "scenario": "Lookup key has no durable local record",
+      "expected": "UNKNOWN_NOT_PROOF_NO_EFFECT"
+    },
+    {
+      "id": "operation-key-unauthorized",
+      "scenario": "Unauthenticated lookup of any key",
+      "expected": "REJECT_NO_DISCLOSURE_NO_EFFECT"
+    },
+    {
+      "id": "operation-key-mismatch",
+      "scenario": "Control response identity does not match the requested key",
+      "expected": "REJECT_MISMATCH_NO_EFFECT"
+    },
+    {
+      "id": "desired-revision-conflict",
+      "scenario": "Two writers submit changes from one prior desired revision",
+      "expected": "ONE_CAS_WINNER"
+    },
+    {
+      "id": "desired-pending-preserved",
+      "scenario": "New desired revision arrives while an operation is unresolved",
+      "expected": "ORIGINAL_RESERVATION_PRESERVED"
+    },
+    {
+      "id": "desired-reopen",
+      "scenario": "Controller restarts after persisting a reservation",
+      "expected": "RECOVER_ORIGINAL_KEY"
+    },
+    {
+      "id": "desired-unproven-settlement",
+      "scenario": "Settlement requested without matching converged receipt and fresh generation",
+      "expected": "REJECT_KEEP_RESERVATION"
+    },
+    {
+      "id": "observation-future",
+      "scenario": "Runtime observation timestamp is later than the controller clock",
+      "expected": "REJECT_NO_MUTATION"
+    },
+    {
+      "id": "observation-expired",
+      "scenario": "Runtime observation exceeds configured freshness budget",
+      "expected": "REJECT_NO_MUTATION"
+    },
+    {
+      "id": "settlement-sample-replay",
+      "scenario": "Settlement reuses or predates reservation observation or runtime acceptance",
+      "expected": "REJECT_KEEP_RESERVATION"
+    },
+    {
+      "id": "competing-reservation",
+      "scenario": "Two controllers reserve the same desired revision concurrently",
+      "expected": "ONE_RESERVATION_SAME_RECOVERY_KEY"
+    }
+  ],
+  "receipt_requirements": [
+    "backend",
+    "exact_head_sha",
+    "tree_sha",
+    "executed_job_url",
+    "case_id",
+    "observed_outcome",
+    "effect_count",
+    "negative_control_receipt"
+  ]
+}

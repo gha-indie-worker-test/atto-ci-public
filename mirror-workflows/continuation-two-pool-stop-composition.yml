@@ -1,0 +1,35 @@
+name: Continuation two-pool STOP composition
+on:
+  pull_request:
+    paths: ['formal/ContinuationTwoPoolStopComposition.smt2', '.github/workflows/continuation-two-pool-stop-composition.yml', 'verification/continuation_two_pool_stop_mutations.py']
+  push:
+    branches: [main]
+    paths: ['formal/ContinuationTwoPoolStopComposition.smt2', '.github/workflows/continuation-two-pool-stop-composition.yml', 'verification/continuation_two_pool_stop_mutations.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact composition and witnesses
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ContinuationTwoPoolStopComposition.smt2)" = 0fb0fc960f0da0f05e9ff8f3bd949f37e3c45f60
+          z3 -smt2 formal/ContinuationTwoPoolStopComposition.smt2 | tee "$RUNNER_TEMP/results"
+          { for i in {1..10}; do echo unsat; done; for i in {1..6}; do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/results"
+          python3 verification/continuation_two_pool_stop_mutations.py | tee "$RUNNER_TEMP/mutants"
+          grep -Fx 'COMPOSITION_MUTATIONS_PASS mutants=8' "$RUNNER_TEMP/mutants"
+          python3 -O verification/continuation_two_pool_stop_mutations.py | tee "$RUNNER_TEMP/mutants-opt"
+          diff -u "$RUNNER_TEMP/mutants" "$RUNNER_TEMP/mutants-opt"
+          git diff --exit-code HEAD --

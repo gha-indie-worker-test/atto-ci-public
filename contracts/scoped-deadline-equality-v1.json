@@ -1,0 +1,147 @@
+{
+  "schema": "atto.scoped-deadline-equality.v1",
+  "scope": "Virtual-clock single scoped task; no wall clock or general multi-task scheduler proof. Source cases exactly reproduce the successful Rust generator; inherited comments are provenance, explicit oracle governs each derived variant. Backend adapters must record real compile/guest execution and actual cleanup counters, without assuming Rust-specific memory offsets or panic numbering.",
+  "source_head": "bf0220dc1f57a223d20b9548b55c19b69a0f36aa",
+  "source_tree": "14bab8e7682f16fd905e2957cc3c1c004e49ef4f",
+  "source_test": "tests/v2_scoped_resources.rs",
+  "receipt": "https://github.com/gha-indie-worker-test/atto-ci/actions/runs/47199796380/job/144587942455",
+  "proof": {
+    "source_blob": "276a69f45f3602a75054e21279f35c74add4dc7a",
+    "scope": "single sleeping task arithmetic",
+    "unsat": 6,
+    "sat_controls": 3
+  },
+  "cases": [
+    {
+      "id": "single-resume",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: span retained over suspension\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"playground.demo\") as current_span {\n    with timeout(2000) {\n      current_span.set_attribute(\"feature\", \"import\");\n      await sleep(1);\n      stdio.println(\"span retained over suspension\");\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "span retained over suspension\n",
+        "completion": "return_0",
+        "opens": 1,
+        "closes": 1,
+        "live_during_normal_output": 1,
+        "rust_wasm_panic_code": 0
+      }
+    },
+    {
+      "id": "nested-resume",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: both spans alive\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"outer\") as outer {\n    with timeout(3000) {\n      using span(\"inner\") as inner {\n        with timeout(2000) {\n          await sleep(1);\n          inner.set_attribute(\"stage\", \"resumed\");\n          outer.set_attribute(\"stage\", \"resumed\");\n          stdio.println(\"both spans alive\");\n        }\n      }\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "both spans alive\n",
+        "completion": "return_0",
+        "opens": 2,
+        "closes": 2,
+        "live_during_normal_output": 2,
+        "rust_wasm_panic_code": 0
+      }
+    },
+    {
+      "id": "aliases",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: span retained over suspension\nimport span as start_span from pkg \"core.telemetry\";\nimport sleep as delay from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using start_span(\"playground.demo\") as current_span {\n    with timeout(2000) {\n      current_span.set_attribute(\"feature\", \"import\");\n      await delay(1);\n      stdio.println(\"span retained over suspension\");\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "span retained over suspension\n",
+        "completion": "return_0",
+        "opens": 1,
+        "closes": 1,
+        "live_during_normal_output": 1,
+        "rust_wasm_panic_code": 0
+      }
+    },
+    {
+      "id": "single-before",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: span retained over suspension\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"playground.demo\") as current_span {\n    with timeout(2000) {\n      current_span.set_attribute(\"feature\", \"import\");\n      await sleep(1999);\n      stdio.println(\"span retained over suspension\");\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "span retained over suspension\n",
+        "completion": "return_0",
+        "opens": 1,
+        "closes": 1,
+        "live_during_normal_output": 1,
+        "rust_wasm_panic_code": 0
+      }
+    },
+    {
+      "id": "single-tie",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: span retained over suspension\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"playground.demo\") as current_span {\n    with timeout(2000) {\n      current_span.set_attribute(\"feature\", \"import\");\n      await sleep(2000);\n      stdio.println(\"span retained over suspension\");\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "",
+        "completion": "checked_timeout_or_invalid_duration",
+        "opens": 1,
+        "closes": 1,
+        "live_during_normal_output": 1,
+        "rust_wasm_panic_code": 7
+      }
+    },
+    {
+      "id": "single-after",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: span retained over suspension\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"playground.demo\") as current_span {\n    with timeout(2000) {\n      current_span.set_attribute(\"feature\", \"import\");\n      await sleep(2001);\n      stdio.println(\"span retained over suspension\");\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "",
+        "completion": "checked_timeout_or_invalid_duration",
+        "opens": 1,
+        "closes": 1,
+        "live_during_normal_output": 1,
+        "rust_wasm_panic_code": 7
+      }
+    },
+    {
+      "id": "nested-before",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: both spans alive\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"outer\") as outer {\n    with timeout(3000) {\n      using span(\"inner\") as inner {\n        with timeout(2000) {\n          await sleep(1999);\n          inner.set_attribute(\"stage\", \"resumed\");\n          outer.set_attribute(\"stage\", \"resumed\");\n          stdio.println(\"both spans alive\");\n        }\n      }\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "both spans alive\n",
+        "completion": "return_0",
+        "opens": 2,
+        "closes": 2,
+        "live_during_normal_output": 2,
+        "rust_wasm_panic_code": 0
+      }
+    },
+    {
+      "id": "nested-inner-tie",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: both spans alive\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"outer\") as outer {\n    with timeout(3000) {\n      using span(\"inner\") as inner {\n        with timeout(2000) {\n          await sleep(2000);\n          inner.set_attribute(\"stage\", \"resumed\");\n          outer.set_attribute(\"stage\", \"resumed\");\n          stdio.println(\"both spans alive\");\n        }\n      }\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "",
+        "completion": "checked_timeout_or_invalid_duration",
+        "opens": 2,
+        "closes": 2,
+        "live_during_normal_output": 2,
+        "rust_wasm_panic_code": 7
+      }
+    },
+    {
+      "id": "nested-outer-tie",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: both spans alive\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"outer\") as outer {\n    with timeout(1000) {\n      using span(\"inner\") as inner {\n        with timeout(2000) {\n          await sleep(1000);\n          inner.set_attribute(\"stage\", \"resumed\");\n          outer.set_attribute(\"stage\", \"resumed\");\n          stdio.println(\"both spans alive\");\n        }\n      }\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "",
+        "completion": "checked_timeout_or_invalid_duration",
+        "opens": 2,
+        "closes": 2,
+        "live_during_normal_output": 2,
+        "rust_wasm_panic_code": 7
+      }
+    },
+    {
+      "id": "negative-sleep",
+      "source": "// expect-exit: 0\n// java: rejects\n// expect-stdout: both spans alive\nimport span from pkg \"core.telemetry\";\nimport sleep from pkg \"std.time\";\n\npub suspends fnc main(): int {\n  using span(\"outer\") as outer {\n    with timeout(3000) {\n      using span(\"inner\") as inner {\n        with timeout(2000) {\n          await sleep(-1);\n          inner.set_attribute(\"stage\", \"resumed\");\n          outer.set_attribute(\"stage\", \"resumed\");\n          stdio.println(\"both spans alive\");\n        }\n      }\n    }\n  }\n  return 0;\n}\n",
+      "oracle": {
+        "stdout": "",
+        "completion": "checked_timeout_or_invalid_duration",
+        "opens": 2,
+        "closes": 2,
+        "live_during_normal_output": 2,
+        "rust_wasm_panic_code": 7
+      }
+    }
+  ],
+  "backends": {
+    "rust-browser-wasm": "EXECUTED_PASS_PINNED_HEAD",
+    "java": "NOT_EXECUTED",
+    "java-native-image": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED"
+  }
+}

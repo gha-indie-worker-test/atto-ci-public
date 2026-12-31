@@ -1,0 +1,26 @@
+name: Messaging device cursor finite reference
+on:
+  pull_request:
+    paths:
+      - 'models/messaging-device-cursor-v1.mjs'
+      - '.github/workflows/messaging-device-cursor-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded reference at exact head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git hash-object models/messaging-device-cursor-v1.mjs
+          node models/messaging-device-cursor-v1.mjs

@@ -1,0 +1,75 @@
+name: Flattened machine refinement (HOST MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'verification/flattened-line-layout-v1.smt2'
+      - 'verification/flattened-machine-refinement-v1.smt2'
+      - 'verification/flattened-mixed-native-reference.c'
+      - 'verification/FlattenedLayoutReference.java'
+      - 'verification/flattened-layout-dataview.mjs'
+      - 'ci/check-flattened-proof-transcripts.sh'
+      - 'ci/test-flattened-proof-transcripts.sh'
+      - '.github/workflows/flattened-machine-refinement.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Same-repository head only
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test -n "$HEAD_ID"; test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact source and gate mutation checks
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD^{tree}
+          git hash-object verification/flattened-line-layout-v1.smt2 verification/flattened-machine-refinement-v1.smt2 ci/check-flattened-proof-transcripts.sh ci/test-flattened-proof-transcripts.sh
+          bash ci/test-flattened-proof-transcripts.sh
+      - name: Install solver
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Execute both models and require exact verdicts
+        run: |
+          set -euo pipefail
+          z3 --version
+          bash ci/check-flattened-proof-transcripts.sh
+      - name: Execute mixed-width native and Wasm reference (not Atto guest)
+        run: |
+          set -euo pipefail
+          clang --version
+          node --version
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          src=verification/flattened-mixed-native-reference.c
+          git hash-object "$src"
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=address,undefined -fno-sanitize-recover=all "$src" -o "$work/native"
+            "$work/native"
+            clang --target=wasm32-unknown-unknown -ffreestanding -nostdlib -O"$opt" -Wl,--no-entry -Wl,--export=run_layout_checks "$src" -o "$work/reference.wasm"
+            node -e 'const fs=require("fs"); WebAssembly.instantiate(fs.readFileSync(process.argv[1])).then(({instance})=>{const n=instance.exports.run_layout_checks();console.log("HOST_MODEL_ONLY wasm cases="+n);if(n!==63)process.exit(1);}).catch(e=>{console.error(e);process.exit(1);})' "$work/reference.wasm"
+          done
+      - name: Execute JVM and JS mixed-width host references
+        run: |
+          set -euo pipefail
+          java -version
+          javac -version
+          node --version
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          git hash-object verification/FlattenedLayoutReference.java verification/flattened-layout-dataview.mjs
+          javac -Xlint:all -Werror -d "$work" verification/FlattenedLayoutReference.java
+          java -cp "$work" FlattenedLayoutReference
+          java -Xint -cp "$work" FlattenedLayoutReference
+          node verification/flattened-layout-dataview.mjs

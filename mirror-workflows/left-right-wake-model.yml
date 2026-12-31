@@ -1,0 +1,52 @@
+name: Left-Right writer wake bounded model
+on:
+  pull_request:
+    paths:
+      - 'formal/left_right_writer_wake_model.mjs'
+      - '.github/workflows/left-right-wake-model.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/left_right_writer_wake_model.mjs'
+      - '.github/workflows/left-right-wake-model.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.16.0
+      - name: Verify exact model, reachable histories and missed-wake controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/left_right_writer_wake_model.mjs)" = df3c8238823ed3a2cd3a4686f9226faad6a153e9
+          timeout 60 node formal/left_right_writer_wake_model.mjs > "$RUNNER_TEMP/wake.json"
+          node --input-type=module - "$RUNNER_TEMP/wake.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.equal(r.length,7);
+          const keys=['N','rounds','states','edges','parks','wakes','completed'];
+          const expected=[[1,1,17,20,1,1,2],[2,1,56,83,4,4,4],[2,2,337,503,20,20,21],[3,2,1517,2711,94,94,60]];
+          for(let i=0;i<4;i++){assert.equal(r[i].mutant,'none');assert.equal(r[i].bad,undefined);assert.deepEqual(keys.map(k=>r[i][k]),expected[i]);}
+          for(const [i,m] of ['skip_recheck','drop_wake','ignore_pending'].entries()){
+            const x=r[i+4];assert.equal(x.mutant,m);
+            assert.equal(x.bad,'lost wake: physically retired reader, writer parked without notification');
+            assert.equal(x.trace[0],'initial');assert(x.trace.length>=4);
+            assert.equal(x.N,2);assert.equal(x.rounds,1);
+          }
+          console.log('LEFT_RIGHT_WAKE_REFERENCE_PASS profiles=4 states=1927 transitions=3317 mutants=3');
+          JS
+          git diff --exit-code HEAD --

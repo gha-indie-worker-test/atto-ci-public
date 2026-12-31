@@ -1,0 +1,34 @@
+name: contextual-scoped-frame-aot-model-v1 (host reference only)
+on:
+  pull_request:
+    paths:
+      - 'tests/contextual-scoped-frame-aot-model-v1.mjs'
+      - 'tests/contextual-checked-dag-refinement-model-v1.mjs'
+      - '.github/workflows/contextual-scoped-frame-aot-model-v1.yml'
+  push:
+    paths:
+      - 'tests/contextual-scoped-frame-aot-model-v1.mjs'
+      - 'tests/contextual-checked-dag-refinement-model-v1.mjs'
+      - '.github/workflows/contextual-scoped-frame-aot-model-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact reference model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='%H %T'
+          node tests/contextual-scoped-frame-aot-model-v1.mjs
+          node tests/contextual-checked-dag-refinement-model-v1.mjs
+          git diff --exit-code HEAD --
+          echo HOST_REFERENCE_ONLY

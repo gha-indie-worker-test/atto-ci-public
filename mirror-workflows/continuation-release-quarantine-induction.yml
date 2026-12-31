@@ -1,0 +1,32 @@
+name: Continuation release quarantine induction
+on:
+  pull_request:
+    paths: ['formal/ContinuationReleaseQuarantineInduction.smt2', '.github/workflows/continuation-release-quarantine-induction.yml']
+  push:
+    branches: [main]
+    paths: ['formal/ContinuationReleaseQuarantineInduction.smt2', '.github/workflows/continuation-release-quarantine-induction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install SMT solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact induction and witnesses
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ContinuationReleaseQuarantineInduction.smt2)" = ec5e1caf369e4710a19132a1056acd3cca9806c6
+          z3 -version
+          z3 -smt2 formal/ContinuationReleaseQuarantineInduction.smt2 | tee "$RUNNER_TEMP/results"
+          { for i in {1..8}; do echo unsat; done; for i in {1..6}; do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/results"
+          git diff --exit-code HEAD --

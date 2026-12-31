@@ -1,0 +1,30 @@
+name: Continuation coherent snapshot accounting model
+on:
+  pull_request:
+    paths: ['verification/formal/continuation_snapshot_accounting.smt2', 'verification/formal/replay_continuation_snapshot_accounting.py', '.github/workflows/continuation-snapshot-accounting.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/continuation_snapshot_accounting.smt2', 'verification/formal/replay_continuation_snapshot_accounting.py', '.github/workflows/continuation-snapshot-accounting.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay model and mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/formal/continuation_snapshot_accounting.smt2)" = 45297c3511bc75864b2a76322bf22b83f5e87920
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 verification/formal/replay_continuation_snapshot_accounting.py
+          git diff --exit-code HEAD --

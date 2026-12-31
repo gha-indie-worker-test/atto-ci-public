@@ -1,0 +1,35 @@
+name: Unsigned dispatch quantum abstract SMT
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/unsigned-dispatch-quantum-v1.*'
+      - '.github/workflows/unsigned-dispatch-quantum-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Replay exact bit-vector model
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git rev-parse HEAD HEAD^{tree}
+          model=verification/formal/unsigned-dispatch-quantum-v1.smt2
+          echo "4488aca92bd319b4672281e56ee9772dd78d3073bdad19176ebab1e1a3b970f4  $model" | sha256sum -c -
+          z3 --version
+          actual="$(mktemp)"
+          trap 'rm -f "$actual"' EXIT
+          z3 -smt2 "$model" > "$actual"
+          diff -u verification/formal/unsigned-dispatch-quantum-v1.expected "$actual"
+          cat "$actual"
+          echo 'MODEL_ONLY: 5 UNSAT, 2 mutant SAT, 2 transition SAT; NOT_COMPILER_CERTIFIED'

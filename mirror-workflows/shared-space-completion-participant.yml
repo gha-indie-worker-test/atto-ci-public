@@ -1,0 +1,35 @@
+name: Shared space completion participant reference
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-shared-space-completion-participant.mjs'
+      - 'formal/owner_completion_ticket_identity.smt2'
+      - 'formal/replay-owner-completion-ticket-identity.mjs'
+      - '.github/workflows/shared-space-completion-participant.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact-head enrolled completion reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node formal/verify-shared-space-completion-participant.mjs
+      - name: Replay ticket identity and denial proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/owner_completion_ticket_identity.smt2)" = 3b6870fb29d2d337e8920a54ba610c412f11fdff
+          test "$(git hash-object formal/replay-owner-completion-ticket-identity.mjs)" = 2d5312e4b0301bfd4c10ebc53cc6b9c9e9e2aba7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node formal/replay-owner-completion-ticket-identity.mjs | tee "$RUNNER_TEMP/owner-ticket.log"
+          grep -Fx 'OWNER_TICKET_IDENTITY_PASS unsat=7 sat=3 mutants=5 ABSTRACT_ONLY' "$RUNNER_TEMP/owner-ticket.log"

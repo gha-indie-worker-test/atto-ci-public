@@ -1,0 +1,48 @@
+name: Ordered replay native host qualification (not guest parity)
+on:
+  pull_request:
+    paths:
+      - 'research/versioned-borrow/replay_ordered.cpp'
+      - '.github/workflows/versioned-borrow-ordered-replay.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        optimization: [1, 2]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute pinned native source
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+          CXX: ${{ matrix.compiler }}
+          OPT: ${{ matrix.optimization }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          "$CXX" -std=c++17 -O"$OPT" -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie research/versioned-borrow/replay_ordered.cpp -o /tmp/ordered_replay
+          timeout 60 /tmp/ordered_replay
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run thread sanitizer on pinned source
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          g++ -std=c++17 -O1 -g -pthread -fsanitize=thread -no-pie research/versioned-borrow/replay_ordered.cpp -o /tmp/ordered_replay
+          timeout 60 /tmp/ordered_replay

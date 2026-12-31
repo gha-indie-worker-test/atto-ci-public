@@ -1,0 +1,46 @@
+name: Four-backend exceptional SSA conformance
+on:
+  pull_request:
+    paths:
+      - 'formal/exceptional-ssa/**'
+      - 'tests/exceptional-ssa-oracle.py'
+      - '.github/workflows/exceptional-ssa-four-backend.yml'
+permissions:
+  contents: read
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay shared proof against four public compiler heads
+        run: |
+          set -euo pipefail
+          python3 tests/exceptional-ssa-oracle.py | tee "$RUNNER_TEMP/oracle"
+          grep -Fx 'EXCEPTIONAL_SSA_ORACLE_PASS fault_vectors=8 value_combinations=2048 mutants=4/4' "$RUNNER_TEMP/oracle"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          mkdir -p "$RUNNER_TEMP/backends"
+          while IFS=' ' read -r repo ref; do
+            name="${repo##*/}"
+            git init -q "$RUNNER_TEMP/backends/$name"
+            git -C "$RUNNER_TEMP/backends/$name" remote add origin "https://github.com/$repo.git"
+            git -C "$RUNNER_TEMP/backends/$name" fetch --quiet --depth=1 origin "$ref"
+            git -C "$RUNNER_TEMP/backends/$name" checkout --quiet --detach FETCH_HEAD
+            proof="$RUNNER_TEMP/backends/$name/verification/exceptional-ssa/exceptional_ssa.smt2"
+            expected="$RUNNER_TEMP/backends/$name/verification/exceptional-ssa/expected.txt"
+            test "$(git -C "$RUNNER_TEMP/backends/$name" hash-object "$proof")" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
+            test "$(git -C "$RUNNER_TEMP/backends/$name" hash-object "$expected")" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
+            z3 -smt2 "$proof" > "$RUNNER_TEMP/$name.results"
+            diff -u "$expected" "$RUNNER_TEMP/$name.results"
+            echo "EXCEPTIONAL_SSA_BACKEND_PASS $repo@$ref"
+          done <<'BACKENDS'
+          atto-lang/atto-source.rs f6ce3fa573c698d5ec9a6f38e914ba2ace40501f
+          atto-lang/atto-source.java 543618f1670d07a754c4f030db3cd97df04f675f
+          atto-lang/atto-source.cranelift 85c8d0be9e8a7e32698fad5bf143cb845812b224
+          atto-lang/atto-source.llvm 2f2e948af261c9f448f98bc62c055eb19b8f5a1a
+          BACKENDS
+          echo EXCEPTIONAL_SSA_FOUR_BACKEND_PASS

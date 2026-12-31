@@ -1,0 +1,31 @@
+name: Weighted checkpoint finite width proof
+on:
+  pull_request:
+    paths: ['formal/weighted-checkpoint-certificate-v1/finite-width.smt2', '.github/workflows/weighted-checkpoint-finite-width.yml']
+  push:
+    branches: [main]
+    paths: ['formal/weighted-checkpoint-certificate-v1/finite-width.smt2', '.github/workflows/weighted-checkpoint-finite-width.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact finite-width transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/weighted-checkpoint-certificate-v1/finite-width.smt2 > "$RUNNER_TEMP/proof" 2> "$RUNNER_TEMP/err"
+          test ! -s "$RUNNER_TEMP/err"
+          { for i in {1..3}; do printf '%s\n' unsat unsat unsat sat sat; done; echo sat; } | diff - "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'

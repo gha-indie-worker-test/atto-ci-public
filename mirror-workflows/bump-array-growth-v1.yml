@@ -1,0 +1,29 @@
+name: Owner bump Array growth contract
+on:
+  pull_request:
+    paths: ['formal/bump-array-growth-v1/**','.github/workflows/bump-array-growth-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/bump-array-growth-v1/**','.github/workflows/bump-array-growth-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          node formal/bump-array-growth-v1/census.mjs | tee "$RUNNER_TEMP/actual"
+          cmp formal/bump-array-growth-v1/expected.json "$RUNNER_TEMP/actual"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60s z3 formal/bump-array-growth-v1/growth.smt2 | tee "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof"
+          git diff --exit-code HEAD --

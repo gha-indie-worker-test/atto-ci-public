@@ -1,0 +1,33 @@
+name: Many-owner physical backing induction
+on:
+  pull_request:
+    paths: ['formal/many-owner-backing-induction.smt2','.github/workflows/many-owner-backing-induction.yml']
+  push:
+    branches: [main]
+    paths: ['formal/many-owner-backing-induction.smt2','.github/workflows/many-owner-backing-induction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Exact proof transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters formal/many-owner-backing-induction.smt2)" = 3dae582bca82de54aa49238b7e4651ff74db2c7a
+          timeout 30 z3 -smt2 formal/many-owner-backing-induction.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          cat "$RUNNER_TEMP/proof.out"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'

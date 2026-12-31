@@ -1,0 +1,2 @@
+# Shared lambda nesting counter
+Executed locally with Z3 4.13.3.0: six UNSAT and three SAT. Exact blob c26e57e3d4d5f3e3ef3eb3d9f817a89bf7b37e8f, SHA256 c56e2403f990ed50c231ce5d66e434bbe058025a5bcd96d7f2994b5388b48f5e. Models an abstract shared nesting counter with max eight and restore-on-return. This is not a proof of actual host stack use, parser recursion or Rust refinement. The candidate's executed focused step failed; no stack-safety certification.

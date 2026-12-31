@@ -1,0 +1,24 @@
+name: Theatre concurrent isolation model
+on:
+  pull_request:
+    paths: ['formal/theatre-concurrent-isolation.mjs','.github/workflows/theatre-concurrent-isolation.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact head strict serializability model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node formal/theatre-concurrent-isolation.mjs
+          node --jitless formal/theatre-concurrent-isolation.mjs
+          git diff --exit-code

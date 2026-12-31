@@ -1,0 +1,30 @@
+(set-logic QF_LIA)
+(declare-const cap Int)
+(declare-const max Int)
+(declare-const e Int)(declare-const g Int)(declare-const s Int)(declare-const d Int)(declare-const phase Int)
+(declare-const e2 Int)(declare-const g2 Int)(declare-const s2 Int)(declare-const d2 Int)(declare-const p2 Int)
+(declare-const action Int)
+; phases: 0 active, 1 sealed, 2 restoring; actions: 0 admit, 1 settle, 2 seal, 3 transfer, 4 publish
+(define-fun inv ((ep Int)(gen Int)(serial Int)(debt Int)(p Int)) Bool
+(and (<= 0 ep max) (<= 1 gen max) (<= 0 serial max) (<= 0 debt cap) (<= debt serial) (<= 0 p 2) (=> (= p 2) (= debt 0))))
+(assert (and (> cap 0) (> max 0) (inv e g s d phase)))
+(define-fun transfer () Bool (and (= action 3) (>= phase 1) (= d 0) (< e max) (< g max) (= e2 (+ e 1)) (= g2 (+ g 1)) (= s2 0) (= d2 0) (= p2 2)))
+(define-fun stable () Bool (and (= e2 e) (= g2 g)))
+(define-fun step () Bool (or
+(and (= action 0) (= phase 0) (< d cap) (< s max) stable (= s2 (+ s 1)) (= d2 (+ d 1)) (= p2 phase))
+(and (= action 1) (< phase 2) (> d 0) stable (= s2 s) (= d2 (- d 1)) (= p2 phase))
+(and (= action 2) (< phase 2) stable (= s2 s) (= d2 d) (= p2 1))
+transfer
+(and (= action 4) (= phase 2) stable (= s2 s) (= d2 d) (= p2 0))))
+(push)(assert step)(assert (not (inv e2 g2 s2 d2 p2)))(check-sat)(pop)
+(push)(assert step)(assert (and (= action 0) (> phase 0)))(check-sat)(pop)
+(push)(assert step)(assert (and (= action 3) (> d 0)))(check-sat)(pop)
+(push)(assert step)(assert (or (< e2 e) (< g2 g)))(check-sat)(pop)
+(push)(assert step)(assert (and (= action 3) (or (= e2 e) (= g2 g))))(check-sat)(pop)
+(push)(assert step)(assert (and (= action 0) (<= s2 s)))(check-sat)(pop)
+(push)(assert step)(assert (and (= action 3) (or (= e max) (= g max))))(check-sat)(pop)
+; witnesses: sealed settlement, transfer after drain, missing debt guard, missing generation increment
+(push)(assert step)(assert (and (= action 1) (= phase 1) (= d 1)))(check-sat)(pop)
+(push)(assert transfer)(check-sat)(pop)
+(push)(assert (and (= phase 1) (> d 0) (< e max) (< g max) (= p2 2) (= d2 0)))(check-sat)(pop)
+(push)(assert (and (= phase 1) (= d 0) (< e max) (= e2 (+ e 1)) (= g2 g)))(check-sat)(pop)

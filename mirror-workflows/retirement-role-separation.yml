@@ -1,0 +1,35 @@
+name: Retirement role separation
+on:
+  push:
+    paths: ['formal/RetirementRoleSeparation.smt2', '.github/workflows/retirement-role-separation.yml']
+  pull_request:
+    paths: ['formal/RetirementRoleSeparation.smt2', '.github/workflows/retirement-role-separation.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Exact proof
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git hash-object formal/RetirementRoleSeparation.smt2)" = 0e3c0d7e83175992e4fafc7c22769836cc76b39a
+          timeout 60s z3 -smt2 formal/RetirementRoleSeparation.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          labels=["normal retirement preserves success UNSAT","retirement revokes unclaimed wait UNSAT","inactive resume denied UNSAT","claimed frame retains finish authority UNSAT","exhausted live registration denied UNSAT","exhaustion cannot suppress retired wait revocation UNSAT","valid active resume SAT","claimed cancellation finish SAT","mutant discards native revocation on retirement SAT","mutant normal retirement rewrites settled result SAT"]
+          expected=[v for l in labels for v in (l,l.split()[-1].lower())]
+          assert (Path(os.environ["RUNNER_TEMP"])/"proof.out").read_text().splitlines()==expected
+          print("RETIREMENT_ROLE_SEPARATION_PASS 6 UNSAT 4 SAT")
+          PY

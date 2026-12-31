@@ -1,0 +1,26 @@
+name: Shared receipt slot admission induction
+on:
+  pull_request:
+    paths: ['formal/PoolSlotAdmissionInduction.smt2', '.github/workflows/pool-slot-admission-induction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact proof and replay
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/PoolSlotAdmissionInduction.smt2)" = cc9ed1a4ff33f1031e9fe6941c92775f40fee400
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/PoolSlotAdmissionInduction.smt2 > "$RUNNER_TEMP/slots.out" 2> "$RUNNER_TEMP/slots.err"
+          test ! -s "$RUNNER_TEMP/slots.err"
+          { for i in {1..6}; do echo unsat; done; for i in {1..2}; do echo sat; done; } | diff - "$RUNNER_TEMP/slots.out"
+          cat "$RUNNER_TEMP/slots.out"

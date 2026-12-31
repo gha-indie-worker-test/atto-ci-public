@@ -1,0 +1,24 @@
+name: Literal shared-return selector symbolic reference
+on:
+  pull_request:
+    paths:
+      - 'formal/LiteralSharedReturnSelector.smt2'
+      - '.github/workflows/literal-shared-return-selector.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object formal/LiteralSharedReturnSelector.smt2)" = '7cdb29e2be14f8e9cce1895c2f5a6b4476a687a4'
+          actual="$(timeout 30s z3 -smt2 formal/LiteralSharedReturnSelector.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat sat sat sat sat)"

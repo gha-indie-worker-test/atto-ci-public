@@ -1,0 +1,606 @@
+{
+  "contract": "atto-long-lived-channel-gateway",
+  "version": 1,
+  "status": "PROPOSED_NOT_RATIFIED",
+  "normative_spec": "https://github.com/atto-lang/atto-spec/pull/586",
+  "shared_contract": "https://github.com/atto-lang/atto-common-source/pull/287",
+  "backend_profiles": [
+    "java",
+    "llvm",
+    "forge",
+    "wasm",
+    "wasmtime",
+    "net",
+    "cranelift",
+    "rs",
+    "js",
+    "atto"
+  ],
+  "evidence_policy": {
+    "statuses": [
+      "PASSED",
+      "FAILED",
+      "EXPECTED_REJECT",
+      "UNSUPPORTED",
+      "NOT_EXECUTED"
+    ],
+    "initial_status": "NOT_EXECUTED",
+    "zero_step_ci": "NOT_EXECUTED",
+    "host_socket_tests_are_guest_evidence": false,
+    "source_integrity_is_guest_evidence": false,
+    "model_is_provider_execution_evidence": false,
+    "require_exact_source_commit_tree_and_fixture_blobs": true,
+    "require_compiler_binary_digest": true,
+    "require_runtime_and_provider_version": true,
+    "require_real_transport_accept_and_full_duplex": true,
+    "require_real_worker_dispatch_and_result_correlation": true,
+    "require_actual_reconnect_after_disconnect": true,
+    "require_slow_consumer_backpressure": true,
+    "require_tenant_isolation_positive_and_negative": true,
+    "require_provider_limit_specific_tests": true,
+    "require_explicit_unsupported_profile_for_no_listener": true,
+    "require_resident_puller_has_live_minimum_capacity": true,
+    "require_source_queue_ack_after_durable_worker_handoff": true,
+    "require_bounded_visibility_or_ack_deadline_renewal": true,
+    "require_no_unintended_dual_consumption": true
+  },
+  "distinctions": {
+    "listener_service": "Supervisor-owned and continuously running when accepting raw TCP; not a sleeping Lambda/function.",
+    "connection_session": "One physical connection owner with one ordered read path and writer.",
+    "channel_actor": "Logical tenant/channel/partition owner serving many sessions; never owns their raw sockets.",
+    "worker_invocation": "Ephemeral bounded computation dispatched through durable queue/event source.",
+    "queue_acceptance": "Durable handoff only, not worker completion or client delivery.",
+    "reply_delivery": "Must validate request, tenant, session and current connection epoch.",
+    "keepalive": "Transport idle tracking only; application heartbeat and health are separate."
+  },
+  "cases": [
+    {
+      "id": "GW01",
+      "name": "Persistent connection handles sequential requests",
+      "expected": "One authenticated physical connection remains owned by one session across many sequential request/response exchanges until explicit close or policy timeout.",
+      "positive_control": "Open one loopback/real provider connection and execute at least 100 ordered request/reply cycles while asserting one physical connection and monotonically increasing request sequence.",
+      "negative_control": "Close the connection after each request or create a fresh session owner on every frame; the positive test must detect the broken persistent-session behavior.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW02",
+      "name": "Single physical reader and ordered writer",
+      "expected": "A raw TCP connection has one serialized read owner and one ordered write path; actors cannot race arbitrary readers/writers on the byte stream.",
+      "positive_control": "Submit frames from multiple logical producers through the session writer and verify deterministic whole-frame ordering and no interleaved bytes.",
+      "negative_control": "Attempt concurrent direct writes/reads on the same raw stream and require rejection or serialization before bytes are emitted.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW03",
+      "name": "Channel actor serves multiple sessions",
+      "expected": "One tenant/channel actor can route to multiple live sessions without owning or aliasing their sockets.",
+      "positive_control": "Connect multiple sessions to one channel and verify each receives only its authorized correlated delivery.",
+      "negative_control": "Forge a session reference or route a tenant-B payload through tenant-A's channel; verify denial.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW04",
+      "name": "Tenant and channel isolation",
+      "expected": "Session, channel, connection pool and reply routes are partitioned by authenticated tenant and policy scope.",
+      "positive_control": "Use two authenticated tenants with same channel name and verify their channels and results remain disjoint.",
+      "negative_control": "Reuse a broker/session/socket lease across tenant identities and require fail-closed rejection.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW05",
+      "name": "Worker cold-start does not block the session",
+      "expected": "The session remains live while durable work waits for an ephemeral worker invocation; ingress does not synchronously hold a socket operation waiting for cold start.",
+      "positive_control": "Delay worker start, continue heartbeats or unrelated channel traffic, then correlate the delayed result to its request.",
+      "negative_control": "Block the session's only reader/writer or listener carrier while awaiting worker startup; demonstrate starvation and reject the implementation.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW06",
+      "name": "Queue admission differs from worker completion",
+      "expected": "An accepted response means the request was durably admitted, not that a worker ran or its effect completed.",
+      "positive_control": "Delay worker invocation after durable admission and verify the protocol emits the correct accepted receipt before any completion result.",
+      "negative_control": "Return a completed/effected status solely because the queue accepted the message.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW07",
+      "name": "Duplicate worker delivery is idempotent",
+      "expected": "At-least-once queue redelivery cannot apply the same non-idempotent business effect twice.",
+      "positive_control": "Deliver the same request/idempotency key repeatedly and verify one effect receipt and a stable result.",
+      "negative_control": "Remove the idempotency/effect receipt guard and show duplicated side effect.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW08",
+      "name": "Request/result correlation",
+      "expected": "A worker result is routed only to the request, channel and live connection epoch that created it.",
+      "positive_control": "Interleave at least two requests on one session and complete workers in reverse order; verify correct correlation.",
+      "negative_control": "Swap correlation IDs or send a result to a different request/session; require rejection.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW09",
+      "name": "Stale result rejected after reconnect",
+      "expected": "A reply produced for an old physical connection epoch cannot write to a replacement connection, even when logical session identity resumes.",
+      "positive_control": "Disconnect, reconnect with a higher epoch, then deliver a delayed old-epoch worker result and verify rejection or durable resume handling.",
+      "negative_control": "Allow an old session epoch to write on the new connection.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW10",
+      "name": "Bounded slow-consumer backpressure",
+      "expected": "A client that stops reading cannot cause unbounded gateway, channel-actor or reply-buffer growth.",
+      "positive_control": "Stop client reads, fill per-session output credits, and verify bounded memory, paused upstream pulls or policy-driven disconnect.",
+      "negative_control": "Continue fetching worker/channel results into an unbounded per-session queue.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW11",
+      "name": "Bounded ingress framing before allocation",
+      "expected": "Untrusted frame lengths are validated against protocol and tenant limits before allocation or payload copy.",
+      "positive_control": "Send maximum valid frame, truncated frame and over-limit length; verify bounded allocation and deterministic close/reject behavior.",
+      "negative_control": "Advertise a huge payload length and verify no large allocation occurs.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW12",
+      "name": "NLB idle timeout and TCP keepalive alignment",
+      "expected": "The AWS raw TCP deployment keeps connection tracking within configured NLB and target ENI idle limits or reconnects safely.",
+      "positive_control": "Deploy behind NLB with documented TCP idle timeout configuration, align target ENI timeout, and verify keepalive/reconnect under idle periods.",
+      "negative_control": "Assume TCP connection persists beyond the configured idle timeout without traffic/keepalive or reconnect handling.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW13",
+      "name": "API Gateway WebSocket lifecycle limits",
+      "expected": "The managed AWS WebSocket alternative respects the documented 2-hour maximum connection duration, 10-minute idle timeout and frame/message quotas.",
+      "positive_control": "Exercise near-limit connection age, idle timeout and payload sizes, then verify reconnect/resume.",
+      "negative_control": "Claim an unlimited managed WebSocket lifetime or send frames beyond the configured quota.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW14",
+      "name": "Cloud Run WebSocket timeout and instance replacement",
+      "expected": "Cloud Run WebSockets are treated as requests subject to the configured maximum timeout (currently up to 60 minutes), with reconnect and no reliance on best-effort session affinity.",
+      "positive_control": "Force request timeout or instance replacement and reconnect to another instance using a valid resume token/cursor.",
+      "negative_control": "Assume Cloud Run will preserve the physical socket or always route reconnect to the same instance.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW15",
+      "name": "Raw TCP listener requires a live serving placement",
+      "expected": "A process that has scaled to zero cannot accept TCP, poll queues or run heartbeats; raw TCP gateway profiles require a live listener or a managed front door.",
+      "positive_control": "Scale listener placement to zero and verify no claim of active acceptance; restore capacity and reconnect clients.",
+      "negative_control": "Claim an absent Lambda/function or zero-instance container is accepting raw TCP connections.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW16",
+      "name": "Pub/Sub push acknowledgement is durable-hop based",
+      "expected": "A GCP Pub/Sub push delivery is acknowledged only after durable admission to the next hop; unsuccessful response/expired delivery can be retried.",
+      "positive_control": "Force a transient downstream failure and verify non-success response/redelivery, then commit durable admission and return success.",
+      "negative_control": "Return success before durable next-hop admission, causing possible message loss.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW17",
+      "name": "Graceful deployment drain",
+      "expected": "The listener stops accepting new sessions, drains or persists work, and waits for I/O/buffer quiescence before physical retirement.",
+      "positive_control": "Begin rolling deployment with active sessions and in-flight workers; verify new accepts stop, outstanding work is settled/persisted, and sockets close safely.",
+      "negative_control": "Close/reuse physical socket or buffer while read/write completion remains in flight.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW18",
+      "name": "Uncertain worker outcome is reconciled",
+      "expected": "A timeout after a worker may have committed an effect is not treated as proof of failure; retry uses idempotency receipt reconciliation.",
+      "positive_control": "Commit worker effect then drop result receipt; retry by same idempotency key and recover the prior result without reapplying effect.",
+      "negative_control": "Blindly replay a non-idempotent effect after response timeout.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW19",
+      "name": "Reconnect resume cursor does not duplicate effects",
+      "expected": "A reconnect can resume retained results/events using a scoped cursor, sequence and deduplication policy without replaying commands by default.",
+      "positive_control": "Disconnect after result persistence but before client receipt, reconnect with a valid cursor and deliver the result once per declared replay policy.",
+      "negative_control": "Replay the original command as a side effect or deliver out-of-scope older events.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW20",
+      "name": "Cross-instance channel fanout uses external coordination",
+      "expected": "Sessions on different autoscaled instances receive channel events through an explicit shared broker/adapter, not one instance's in-memory pub/sub.",
+      "positive_control": "Open sessions on two listener instances, publish one authorized channel event and verify both receive it according to delivery policy.",
+      "negative_control": "Depend on instance-local in-memory subscription state to fan out to another instance.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW21",
+      "name": "Heartbeat and idle policy are distinct",
+      "expected": "TCP keepalive does not replace application ping/pong or prove app health; timers and limits are explicit.",
+      "positive_control": "Drop application pong while kernel keepalive remains active and verify session health policy expires it.",
+      "negative_control": "Treat successful TCP keepalive as proof application session is healthy.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW22",
+      "name": "Connection/session resource quotas",
+      "expected": "Admission charges socket, TLS, session, frame and channel budgets before creating resources; quota exhaustion is explicit backpressure.",
+      "positive_control": "Exhaust per-tenant and global budgets and verify no resource count exceeds configured maximum.",
+      "negative_control": "Allocate a socket/session before charging quota or bypass limits through duplicate channel registration.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW23",
+      "name": "Atto-resident queue/channel pull dispatcher requires a live placement",
+      "expected": "When Atto is selected as pull consumer, one configured ChannelActor/dispatcher per queue/channel/partition remains running with bounded poll and concurrency; a suspended or zero-replica process does not claim to consume.",
+      "positive_control": "Run one resident ChannelActor, publish to its configured queue, and verify it pulls a bounded message and forwards it to the worker.",
+      "negative_control": "Scale the dispatcher to zero while retaining the pull-consumer declaration and verify deployment admission rejects the profile or marks it unavailable; no dormant polling loop may be credited.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW24",
+      "name": "Resident dispatcher source acknowledgement follows durable worker handoff",
+      "expected": "An Atto pull dispatcher settles/deletes the source-queue delivery only after the worker endpoint or durable next hop confirms request acceptance; acceptance is not worker-effect completion.",
+      "positive_control": "Pull a message, dispatch with a stable idempotency key, receive the durable handoff receipt, then ACK the source delivery and await the separate effect/result receipt.",
+      "negative_control": "ACK as soon as a worker call is started or a network connection opens, then crash before durable acceptance and demonstrate lost work.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW25",
+      "name": "Resident pull lease extension and redelivery are bounded",
+      "expected": "The dispatcher extends SQS visibility or Pub/Sub ack deadline only while a bounded item is in flight; known failures release/NACK or allow expiry, and worker retries remain idempotent.",
+      "positive_control": "Delay the worker within the configured processing budget, extend the source lease, then commit the handoff/effect and settle once.",
+      "negative_control": "Never extend the lease while work is active or extend without a bound, producing duplicate simultaneous work or indefinitely hidden messages.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW26",
+      "name": "Provider trigger and Atto puller do not unintentionally double-consume",
+      "expected": "One default activation owner consumes a subscription/consumer group; provider-managed event source/push and Atto resident pull do not race unless competing consumers are explicitly configured.",
+      "positive_control": "Configure provider-managed activation and verify no Atto poller is deployed; separately configure Atto pull mode and verify no provider event-source/push consumer targets that same subscription.",
+      "negative_control": "Enable both provider trigger and Atto pull against one subscription without declaring competing-consumer semantics and require deployment admission to reject.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    },
+    {
+      "id": "GW27",
+      "name": "Atto channel dispatcher is shared per queue/channel, not per message or socket",
+      "expected": "A configured ChannelActor/dispatcher serves many ConnectionSession actors and messages without creating a new physical queue connection per client or owning their client sockets.",
+      "positive_control": "Attach multiple sessions to one channel, deliver a queue batch, and verify bounded fanout through each session's current epoch with one shared channel dispatcher.",
+      "negative_control": "Create one queue poller/socket per incoming frame or let the ChannelActor write raw client sockets, and require ownership/quota rejection.",
+      "result": "NOT_EXECUTED",
+      "backend_results": {
+        "java": "NOT_EXECUTED",
+        "llvm": "NOT_EXECUTED",
+        "forge": "NOT_EXECUTED",
+        "wasm": "NOT_EXECUTED",
+        "wasmtime": "NOT_EXECUTED",
+        "net": "NOT_EXECUTED",
+        "cranelift": "NOT_EXECUTED",
+        "rs": "NOT_EXECUTED",
+        "js": "NOT_EXECUTED",
+        "atto": "NOT_EXECUTED"
+      }
+    }
+  ],
+  "queue_dispatch_modes": [
+    "provider_managed_event_source_or_push",
+    "atto_resident_pull_dispatcher"
+  ],
+  "queue_dispatch_minimums": {
+    "provider_managed_event_source_or_push": 0,
+    "atto_resident_pull_dispatcher": 1
+  }
+}

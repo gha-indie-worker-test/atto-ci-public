@@ -1,0 +1,30 @@
+name: sealed-stdio-drain-charge-v1
+on:
+  pull_request:
+    paths: ['formal/sealed-stdio-drain-charge-v1.smt2','.github/workflows/sealed-stdio-drain-charge-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact source and ordered solver transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/sealed-stdio-drain-charge-v1.smt2)" = be2328091b82bf2c295e726b6b95f8fd330890aa
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/sealed-stdio-drain-charge-v1.smt2 > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+          test ! -s "$RUNNER_TEMP/err"
+          cat "$RUNNER_TEMP/out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/out"

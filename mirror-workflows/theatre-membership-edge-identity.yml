@@ -1,0 +1,29 @@
+name: Theatre membership edge identity reference
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-membership-edge-identity-v1.mjs'
+      - '.github/workflows/theatre-membership-edge-identity.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify same repository
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/theatre-membership-edge-identity-v1.mjs)" = d2f163ca30abd728a25a14e42c9073de1709fcfc
+          node models/theatre-membership-edge-identity-v1.mjs

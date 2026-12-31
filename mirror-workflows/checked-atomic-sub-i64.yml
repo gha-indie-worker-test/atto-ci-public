@@ -1,0 +1,30 @@
+name: Checked atomic i64 subtraction reference
+on:
+  pull_request:
+    paths:
+      - 'formal/CheckedAtomicSubI64.smt2'
+      - '.github/workflows/checked-atomic-sub-i64.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact symbolic obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/CheckedAtomicSubI64.smt2)" = 05e6b21af3d409d6d181f99e840b378bad7456da
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/CheckedAtomicSubI64.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/error"
+          test ! -s "$RUNNER_TEMP/error"
+          printf '%s\n' sub_overflow_equivalence unsat sub_success_exact unsat sub_overflow_no_publication unsat sub_retry_no_publication unsat sub_min_self_exact unsat sub_zero_minus_min_rejected unsat sub_min_delta_valid_cover sat sub_unchecked_wrap_mutant sat sub_addition_guard_mutant sat sub_negate_first_mutant sat | diff -u - "$RUNNER_TEMP/actual"

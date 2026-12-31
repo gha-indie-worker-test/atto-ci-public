@@ -1,0 +1,33 @@
+name: Physical receipt slot sum proof
+on:
+  pull_request:
+    paths: ['formal/physical-receipt-slot-sum-v1.smt2', '.github/workflows/physical-receipt-slot-sum-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/physical-receipt-slot-sum-v1.smt2', '.github/workflows/physical-receipt-slot-sum-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Verify exact source and execute slot sum obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters formal/physical-receipt-slot-sum-v1.smt2)" = d0cfb6202dac89d77c491e9035c9ef9659cf6a98
+          timeout 30 z3 -smt2 formal/physical-receipt-slot-sum-v1.smt2 > "$RUNNER_TEMP/slots.out" 2> "$RUNNER_TEMP/slots.err"
+          test ! -s "$RUNNER_TEMP/slots.err"
+          cat "$RUNNER_TEMP/slots.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff - "$RUNNER_TEMP/slots.out"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

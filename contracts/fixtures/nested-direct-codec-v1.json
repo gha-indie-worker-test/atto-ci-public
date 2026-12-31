@@ -1,0 +1,170 @@
+{
+  "contract": "nested-direct-codec-v1",
+  "status": "CANDIDATE_GUEST_NOT_EXECUTED",
+  "scope": "Static required-field Root/Foo/Bar/Leaf fixture only. JSON compact declaration-order output; MessagePack fixmap/fixstr keys and shortest signed-domain integer encodings; not a general canonical codec or ratified syntax. MessagePack wider container/key tags are outside this narrow profile.",
+  "schema": {
+    "Root": {
+      "foo": "Foo"
+    },
+    "Foo": {
+      "hi": "i64",
+      "bar": "Bar"
+    },
+    "Bar": {
+      "m": "i64",
+      "a": "Leaf"
+    },
+    "Leaf": {
+      "b": "i64"
+    }
+  },
+  "targets": [
+    "java-graal-native-image",
+    "llvm-aot",
+    "dotnet-nativeaot",
+    "rust-native",
+    "wasm-browser",
+    "wasm-standalone",
+    "forge",
+    "cranelift",
+    "js",
+    "hdl",
+    "realtime",
+    "atto"
+  ],
+  "requirements": [
+    "No dynamic Map or Value materialization in typed decode; prove actual lowering and allocation behavior.",
+    "Reject malformed input before publishing root; consume entire frame.",
+    "Pin exact compiler head/tree, corpus blob and native executed evidence. Host tests do not promote parity."
+  ],
+  "cases": [
+    {
+      "id": "json_nested",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a377d7d7d7d",
+      "expected": "accept",
+      "canonical_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a377d7d7d7d"
+    },
+    {
+      "id": "json_permuted",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b22626172223a7b2261223a7b2262223a377d2c226d223a337d2c226869223a357d7d",
+      "expected": "accept",
+      "canonical_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a377d7d7d7d"
+    },
+    {
+      "id": "json_escaped",
+      "codec": "json",
+      "input_hex": "7b225c75303036366f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b225c7530303632223a377d7d7d7d",
+      "expected": "accept",
+      "canonical_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a377d7d7d7d"
+    },
+    {
+      "id": "json_duplicate",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a372c225c7530303632223a387d7d7d7d",
+      "expected": "reject"
+    },
+    {
+      "id": "json_missing",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b7d7d7d7d",
+      "expected": "reject"
+    },
+    {
+      "id": "json_unknown",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a372c2278223a387d7d7d7d",
+      "expected": "reject"
+    },
+    {
+      "id": "json_array",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a5b375d7d7d7d",
+      "expected": "reject"
+    },
+    {
+      "id": "json_trailing",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a377d7d7d7d7b7d",
+      "expected": "reject"
+    },
+    {
+      "id": "json_overflow",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a393232333337323033363835343737353830387d7d7d7d",
+      "expected": "reject"
+    },
+    {
+      "id": "json_max",
+      "codec": "json",
+      "input_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a393232333337323033363835343737353830377d7d7d7d",
+      "expected": "accept",
+      "canonical_hex": "7b22666f6f223a7b226869223a352c22626172223a7b226d223a332c2261223a7b2262223a393232333337323033363835343737353830377d7d7d7d"
+    },
+    {
+      "id": "mp_nested",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16181a16207",
+      "expected": "accept",
+      "canonical_hex": "81a3666f6f82a2686905a362617282a16d03a16181a16207"
+    },
+    {
+      "id": "mp_permuted",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a362617282a16181a16207a16d03a2686905",
+      "expected": "accept",
+      "canonical_hex": "81a3666f6f82a2686905a362617282a16d03a16181a16207"
+    },
+    {
+      "id": "mp_duplicate",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16182a16207a16208",
+      "expected": "reject"
+    },
+    {
+      "id": "mp_missing",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16180",
+      "expected": "reject"
+    },
+    {
+      "id": "mp_unknown",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16182a16207a17808",
+      "expected": "reject"
+    },
+    {
+      "id": "mp_array",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a1619107",
+      "expected": "reject"
+    },
+    {
+      "id": "mp_trailing",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16181a1620700",
+      "expected": "reject"
+    },
+    {
+      "id": "mp_overflow",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16181a162cf8000000000000000",
+      "expected": "reject"
+    },
+    {
+      "id": "mp_max",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16181a162cf7fffffffffffffff",
+      "expected": "accept",
+      "canonical_hex": "81a3666f6f82a2686905a362617282a16d03a16181a162cf7fffffffffffffff"
+    },
+    {
+      "id": "mp_min",
+      "codec": "messagepack",
+      "input_hex": "81a3666f6f82a2686905a362617282a16d03a16181a162d38000000000000000",
+      "expected": "accept",
+      "canonical_hex": "81a3666f6f82a2686905a362617282a16d03a16181a162d38000000000000000"
+    }
+  ]
+}

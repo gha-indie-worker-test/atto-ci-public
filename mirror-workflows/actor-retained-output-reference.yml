@@ -1,0 +1,32 @@
+name: Actor retained output reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorRetainedOutputReference.mjs'
+      - '.github/workflows/actor-retained-output-reference.yml'
+      - 'contracts/actor-retained-output-v1.md'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head retained output reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          actual="$(timeout 90s node formal/ActorRetainedOutputReference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"scenarios":16,"states":3496,"edges":34960,"retiredWithOutput":1144,"postRetireDrain":736,"quotaDenied":160,"mutants":{"earlyRefund":1144,"leakDrain":1880,"peerRetire":2720,"ignoreRetained":260,"emitAfterRetire":736}}'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

@@ -1,0 +1,29 @@
+name: Absolute periodic publication arithmetic (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['verification/formal/absolute-periodic-publication-v1.smt2', '.github/workflows/absolute-periodic-publication-v1.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/absolute-periodic-publication-v1.smt2', '.github/workflows/absolute-periodic-publication-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact proof transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          out="$(z3 -T:30 verification/formal/absolute-periodic-publication-v1.smt2)"
+          printf '%s\n' "$out"
+          test "$out" = "$(printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"

@@ -1,0 +1,7 @@
+# SPSC observations and slot handoff
+
+These two complementary reference lemmas are intentionally separate from the existing symbolic modular-counter arithmetic. The observation induction is over unbounded logical integers and arbitrary positive capacity. A producer's observed head never exceeds the real consumed counter; a consumer's observed tail never exceeds the real produced counter. Observations are monotone. Enqueue/dequeue and refresh actions are serialized abstract steps; a stale observation may conservatively deny admission or consumption. Induction preserves both observed-distance bounds, prevents an overfull enqueue and an empty dequeue, and admits explicit conservative-denial witnesses. An impossible future observation is a fault control.
+
+The slot-handoff lemma orders two consecutive payload uses of a single slot under matching release/acquire edges. It checks all linear extensions of the stated partial order, not actual weak-memory executions. Missing publication and missing reclamation edges have distinct satisfiable counterorders. Mapping machine-width observations to logical generations, proving reads-from/coherence and identifying actual synchronization sites in a production backend are separate obligations. Neither lemma proves liveness, lock-free progress, C++/Java memory-model refinement, ISR safety, or compiled guest support.
+
+Run the exact SMT files with Z3; expected ordered transcripts are seven UNSAT then four SAT for observation induction, and three UNSAT then four SAT for slot handoff.

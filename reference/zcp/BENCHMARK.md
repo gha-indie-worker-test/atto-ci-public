@@ -1,0 +1,3 @@
+# Positional I/O baseline
+
+NOT_EXECUTED. Compile `rustc --edition=2021 -O reference/zcp/parallel_io.rs -o /tmp/zcp-io`; run with a stable regular file of at most 256 MiB. This host baseline compares sequential and two disjoint positional reads and checks payload equality. It is not a controlled speedup measurement: sequential-first order biases cache state, thread startup is included, allocation is outside timing, and no copy counters exist. Next add randomized order, repeated trials, cache-state reporting, allocation/copy counters, and actual Atto AOT guests. No proprietary Jane Street environment is reproduced.

@@ -1,0 +1,34 @@
+name: Symbolic continuation drain rank
+on:
+  pull_request:
+    paths: ['formal/continuation-drain-rank.smt2', '.github/workflows/continuation-drain-rank.yml']
+  push:
+    paths: ['formal/continuation-drain-rank.smt2', '.github/workflows/continuation-drain-rank.yml']
+permissions:
+  contents: read
+jobs:
+  symbolic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact symbolic proof and witnesses
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/continuation-drain-rank.smt2)" = acfc0ce1d2ef298fd9bdf837e1567ec103a29d62
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/continuation-drain-rank.smt2 > "$RUNNER_TEMP/drain.out" 2> "$RUNNER_TEMP/drain.err"
+          test ! -s "$RUNNER_TEMP/drain.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff - "$RUNNER_TEMP/drain.out"
+          cat "$RUNNER_TEMP/drain.out"
+          git diff --exit-code HEAD --

@@ -1,0 +1,32 @@
+; Arbitrary integer capacity, selected scope A and aggregate other scopes B.
+; Atomic accounting abstraction; does not prove C++ memory ordering or liveness.
+(set-logic QF_LIA)
+(declare-const k Int)(declare-const a Int)(declare-const b Int)(declare-const lost Int)(declare-const used Int)
+(declare-const op Int)(declare-const exact Bool)(declare-const observed Int)
+(define-fun inv ((a Int)(b Int)(l Int)(u Int)) Bool (and (> k 0) (>= a 0)(>= b 0)(>= l 0)(= u (+ a b l))(<= u k)))
+(assert (inv a b lost used))
+(assert (and (<= 0 op)(<= op 6)))
+; 0 acquire A, 1 acquire B, 2 exact release A, 3 exact release B,
+; 4 park/cancel, 5 abandon A, 6 stale/foreign operation.
+(define-fun acq () Bool (and (or (= op 0)(= op 1)) (= observed used)(< used k)))
+(define-fun rel () Bool (and exact (or (and (= op 2)(> a 0))(and (= op 3)(> b 0)))))
+(define-fun a2 () Int (ite (= op 5) 0 (+ a (ite (and acq (= op 0)) 1 0) (ite (and rel (= op 2)) (- 1) 0))))
+(define-fun b2 () Int (+ b (ite (and acq (= op 1)) 1 0) (ite (and rel (= op 3)) (- 1) 0)))
+(define-fun l2 () Int (+ lost (ite (= op 5) a 0)))
+(define-fun u2 () Int (+ used (ite acq 1 0) (ite rel (- 1) 0)))
+(push)(assert (> k 0))(assert (not (inv 0 0 0 0)))(check-sat)(pop)
+(push)(assert (not (inv a2 b2 l2 u2)))(check-sat)(pop)
+(push)(assert (= used k))(assert acq)(check-sat)(pop)
+(push)(assert (distinct observed used))(assert acq)(check-sat)(pop)
+(push)(assert (not exact))(assert rel)(check-sat)(pop)
+(push)(assert (= op 2))(assert (distinct b b2))(check-sat)(pop)
+(push)(assert (= op 3))(assert (distinct a a2))(check-sat)(pop)
+(push)(assert (or (= op 4)(= op 6)))(assert (or (distinct a2 a)(distinct b2 b)(distinct l2 lost)(distinct u2 used)))(check-sat)(pop)
+(push)(assert (= op 5))(assert (or (distinct used u2)(distinct l2 (+ lost a))))(check-sat)(pop)
+(push)(assert (< l2 lost))(check-sat)(pop)
+; scenario witnesses, not executed mutants
+(push)(assert (= op 0))(assert (= used k))(check-sat)(pop)
+(push)(assert (= op 1))(assert (< used k))(assert (distinct observed used))(check-sat)(pop)
+(push)(assert (= op 2))(assert (> a 0))(assert (not exact))(check-sat)(pop)
+(push)(assert (= op 5))(assert (> a 0))(check-sat)(pop)
+(push)(assert acq)(assert (> b 0))(check-sat)(pop)

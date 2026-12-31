@@ -1,0 +1,49 @@
+name: Design pattern LLVM wasm32 bridge guest probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/design-pattern-guests-v1/**'
+      - 'tests/design-pattern-llvm-wasm.mjs'
+      - '.github/workflows/design-pattern-llvm-wasm.yml'
+permissions:
+  contents: read
+jobs:
+  llvm-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Admit same repository PR only
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test -n "$HEAD_ID"; test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch exact public LLVM and Wasm host trees
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/atto-lang/atto-source.llvm.git "$RUNNER_TEMP/compiler"
+          git -C "$RUNNER_TEMP/compiler" checkout --detach 5e4e24054ad99c06f717b66e040e1b9867f5a819
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD^{tree})" = f7de31b8f5a879155117d30d91a527f20b38da23
+          git clone --no-checkout https://github.com/atto-lang/atto-runtime.wasm.git "$RUNNER_TEMP/wasm-host"
+          git -C "$RUNNER_TEMP/wasm-host" checkout --detach b9ff9ae774f2ccc1623dce1b23ffecb5a36b55a3
+          test "$(git -C "$RUNNER_TEMP/wasm-host" rev-parse HEAD^{tree})" = ed77307124f1ee47bb2f788f522491ccab8c7236
+      - name: Install LLVM toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld llvm-dev cmake binutils build-essential
+      - name: Execute actual bridge and isolated host
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node --test tests/design-pattern-guests-v1-source.test.mjs tests/design-pattern-historical-receipts.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/compiler" ATTO_WASM_REPO="$RUNNER_TEMP/wasm-host" node tests/design-pattern-llvm-wasm.mjs

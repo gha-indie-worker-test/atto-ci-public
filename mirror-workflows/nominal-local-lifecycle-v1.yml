@@ -1,0 +1,26 @@
+name: Nominal local lifecycle induction
+on:
+  pull_request:
+    paths:
+      - 'formal/nominal-local-lifecycle-v1.*'
+      - '.github/workflows/nominal-local-lifecycle-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 formal/nominal-local-lifecycle-v1.smt2 | tee /tmp/proof
+          grep -Ex 'sat|unsat|unknown' /tmp/proof > /tmp/actual
+          for i in {1..8}; do echo unsat; done > /tmp/expected
+          for i in {1..7}; do echo sat; done >> /tmp/expected
+          diff -u /tmp/expected /tmp/actual

@@ -1,0 +1,45 @@
+name: Theater keyed placement target integrity (host only)
+on:
+  pull_request:
+    paths:
+      - 'contracts/atto-theater-keyed-placement-v1.json'
+      - 'tests/atto-theater-keyed-placement-v1.test.mjs'
+      - 'contracts/atto-theatre-module-targets-v1.json'
+      - 'tests/atto-theatre-module-targets-v1.test.mjs'
+      - 'tests/atto-theatre-actor-id-goldens.test.mjs'
+      - 'contracts/atto-theatre-oaid-v1-goldens.json'
+      - 'contracts/atto-theatre-shard-index-v1-goldens.json'
+      - 'tests/atto-theatre-shard-index-v1.test.mjs'
+      - 'reference/persistence-sidecar/identity.mjs'
+      - 'docs/ACTOR_IDENTITY_V1.md'
+      - 'tests/theatre-u64-reference.c'
+      - 'tests/TheatreU64.java'
+      - '.github/workflows/atto-theater-keyed-placement-v1.yml'
+permissions:
+  contents: read
+jobs:
+  target-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reject foreign head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and target registry
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --test tests/atto-theater-keyed-placement-v1.test.mjs tests/atto-theatre-module-targets-v1.test.mjs tests/atto-theatre-actor-id-goldens.test.mjs tests/atto-theatre-shard-index-v1.test.mjs
+          gcc -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined tests/theatre-u64-reference.c -o /tmp/theatre-u64-gcc
+          /tmp/theatre-u64-gcc
+          clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined,unsigned-integer-overflow tests/theatre-u64-reference.c -o /tmp/theatre-u64-clang
+          /tmp/theatre-u64-clang
+          javac -d /tmp tests/TheatreU64.java
+          java -cp /tmp TheatreU64
+          echo 'HOST_REFERENCE_ONLY; compiled Atto guest cells NOT_EXECUTED'

@@ -1,0 +1,26 @@
+name: Weighted shard capacity oracle
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-weighted-shard-capacity.mjs'
+      - '.github/workflows/weighted-shard-capacity.yml'
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute bounded oracle
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          timeout 60 node formal/verify-weighted-shard-capacity.mjs | tee "$RUNNER_TEMP/result"
+          grep -Fx 'WEIGHTED_CAPACITY_PASS cases=4420 digest=c4dcad25' "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD --

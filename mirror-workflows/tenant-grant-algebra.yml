@@ -1,0 +1,33 @@
+name: Tenant grant algebra (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'tests/tenant-grant-algebra.smt2'
+      - 'tests/tenant-grant-lifecycle.mjs'
+      - 'tests/tenant-operation-conservation.mjs'
+      - '.github/workflows/tenant-grant-algebra.yml'
+      - 'docs/TENANT_GRANT_ALGEBRA_EVIDENCE.md'
+permissions:
+  contents: read
+jobs:
+  grant-algebra:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check permission-set algebra only
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 tests/tenant-grant-algebra.smt2 | tee /tmp/tenant-grant-algebra.txt
+          test "$(grep -xE 'sat|unsat|unknown' /tmp/tenant-grant-algebra.txt | paste -sd, -)" = "unsat,unsat,unsat,unsat,unsat,sat"
+
+      - name: Execute bounded grant lifecycle model (host only)
+        run: |
+          node --version
+          node tests/tenant-grant-lifecycle.mjs
+          node tests/tenant-operation-conservation.mjs

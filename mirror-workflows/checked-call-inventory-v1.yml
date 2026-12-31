@@ -1,0 +1,20 @@
+name: Independent checked call inventory v1
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test formal/checked-call-inventory-v1.test.mjs
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends z3
+      - run: |
+          set -eu
+          actual="$(z3 formal/CheckedCallInventoryConservationV1.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat sat sat sat sat)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"

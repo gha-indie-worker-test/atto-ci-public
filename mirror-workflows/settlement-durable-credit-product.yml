@@ -1,0 +1,27 @@
+name: Bounded durable settlement credit product
+on:
+  pull_request:
+    paths:
+      - 'tests/settlement-durable-credit-product.bounded.mjs'
+      - '.github/workflows/settlement-durable-credit-product.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute model and negative controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/settlement-durable-credit-product.bounded.mjs)" = e98a1985121d193260af1cbc43fc5bd38fa9276d
+          node tests/settlement-durable-credit-product.bounded.mjs
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

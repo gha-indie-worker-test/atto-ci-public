@@ -1,0 +1,33 @@
+name: Multi-pool physical phase reference
+on:
+  pull_request:
+    paths: ['formal/multi-pool-physical-phase-v1.mjs', '.github/workflows/multi-pool-physical-phase-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/multi-pool-physical-phase-v1.mjs', '.github/workflows/multi-pool-physical-phase-v1.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exhaust reachable states and require complete mutation witnesses
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/multi-pool-physical-phase-v1.mjs)" = 4b021d20b0ebbbc876ad2fc63eff8d4936057f87
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          timeout 90 node formal/multi-pool-physical-phase-v1.mjs > "$RUNNER_TEMP/phase.json"
+          node --input-type=module - "$RUNNER_TEMP/phase.json" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual(r.baseline.map(x=>[x.cap,x.states,x.attempts,x.accepted,x.denied]),[[1,1258,63462,4742,58720],[2,11258,591262,64658,526604]]);
+          assert.deepEqual(r.mutants.map(x=>x.name),['partial-debit','early-refund','live-confirm','stale','reopen','wrap','quarantine-refund','peer-write']);
+          assert(r.mutants.every(x=>typeof x.bad==='string'&&x.bad.length>0&&Array.isArray(x.trace)&&x.trace.length>0));
+          console.log('MULTI_POOL_PHYSICAL_PHASE_PASS states=12516 attempts=654724 accepted=69400 denied=585324 mutants=8');
+          JS

@@ -1,0 +1,31 @@
+name: Theatre transaction candidate inventory (STRUCTURAL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'contracts/theatre-transaction-recovery-candidate-v1.json'
+      - 'contracts/atto-theatre-module-targets-v1.json'
+      - 'ci/check-theatre-transaction-recovery-candidate.mjs'
+      - 'formal/theatre-transaction-certificate-binding.mjs'
+      - '.github/workflows/theatre-transaction-recovery-candidate.yml'
+  push:
+    branches: ['test/theatre-transaction-recovery-acceptance-20261214']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Exact checkout and candidate negative controls
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node ci/check-theatre-transaction-recovery-candidate.mjs
+
+      - name: Check certificate and full participant preparation binding
+        run: node formal/theatre-transaction-certificate-binding.mjs

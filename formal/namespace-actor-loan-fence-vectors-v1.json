@@ -1,0 +1,135 @@
+{
+  "schema": "atto.abstract-namespace-actor-loan-fence.v1",
+  "status": "PROPOSED_ABSTRACT_VECTORS_ONLY",
+  "source": {
+    "repository": "atto-lang/atto-source.java",
+    "pr": 2421,
+    "head": "97865da901bee15780d9db1da5858a41af24aa7a",
+    "path": "formal/namespace-actor-loan-fence-model.mjs"
+  },
+  "semantics": "Two participants, no fairness claim. rN/wN acquire read/write loan, dropN releases current loan, readN/writeN attempt access, stop represents completed terminal quiescence (not STOP initiation), restart advances incarnation, staleN attempts use of a previous-generation capability. Accepted/rejected denotes transition admission, allowed/denied denotes access decision. No real guest or runtime evidence.",
+  "cases": [
+    {
+      "name": "two concurrent readers",
+      "events": [
+        "r0",
+        "r1",
+        "read0",
+        "read1"
+      ],
+      "expected": [
+        "accepted",
+        "accepted",
+        "allowed",
+        "allowed"
+      ]
+    },
+    {
+      "name": "writer excluded by reader",
+      "events": [
+        "r0",
+        "w1",
+        "write1",
+        "drop0",
+        "w1",
+        "write1"
+      ],
+      "expected": [
+        "accepted",
+        "rejected",
+        "denied",
+        "accepted",
+        "accepted",
+        "allowed"
+      ]
+    },
+    {
+      "name": "reader excluded by writer",
+      "events": [
+        "w0",
+        "r1",
+        "read1",
+        "read0",
+        "drop0",
+        "r1"
+      ],
+      "expected": [
+        "accepted",
+        "rejected",
+        "denied",
+        "allowed",
+        "accepted",
+        "accepted"
+      ]
+    },
+    {
+      "name": "read only never authorizes writes",
+      "events": [
+        "r0",
+        "write0",
+        "read0"
+      ],
+      "expected": [
+        "accepted",
+        "denied",
+        "allowed"
+      ]
+    },
+    {
+      "name": "terminal stop releases old authority",
+      "events": [
+        "w0",
+        "stop",
+        "write0",
+        "restart",
+        "stale0",
+        "w1",
+        "write1"
+      ],
+      "expected": [
+        "accepted",
+        "accepted",
+        "rejected",
+        "accepted",
+        "denied",
+        "accepted",
+        "allowed"
+      ]
+    },
+    {
+      "name": "second restart rejects old lease",
+      "events": [
+        "r0",
+        "stop",
+        "restart",
+        "r1",
+        "stop",
+        "restart",
+        "stale1",
+        "read1"
+      ],
+      "expected": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted",
+        "denied",
+        "denied"
+      ]
+    }
+  ],
+  "backend_evidence": {
+    "java": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "rs": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "hdl": "NOT_EXECUTED"
+  },
+  "gate": "Require actual backend runtime/compiled guest adapter to report every event outcome and generation with exact source SHA. Unsupported, skipped or missing is not pass."
+}

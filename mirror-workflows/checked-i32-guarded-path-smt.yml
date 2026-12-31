@@ -1,0 +1,33 @@
+name: Checked i32 guarded path SMT
+on:
+  pull_request:
+    paths:
+      - formal/CheckedI32GuardedV1.smt2
+      - .github/workflows/checked-i32-guarded-path-smt.yml
+  push:
+    branches:
+      - formal/checked-i32-guard-path-safety-20261203
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify ordered proof and counterexample outcomes
+        shell: bash
+        run: |
+          set -euo pipefail
+          z3 --version
+          git rev-parse HEAD
+          git hash-object formal/CheckedI32GuardedV1.smt2
+          z3 -T:30 formal/CheckedI32GuardedV1.smt2 > actual.txt
+          { for i in {1..10}; do echo unsat; done; for i in {1..11}; do echo sat; done; } > expected.txt
+          diff -u expected.txt actual.txt
+          cat actual.txt

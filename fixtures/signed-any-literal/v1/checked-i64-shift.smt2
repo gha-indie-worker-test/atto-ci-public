@@ -1,0 +1,63 @@
+; Reference only: checked shift counts for signed i64 operands.
+; Expect 6 unsat followed by 3 sat.
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const n (_ BitVec 64))
+(define-fun allowed () Bool (bvule n (_ bv63 64)))
+(define-fun signed-allowed () Bool (and (bvsge n (_ bv0 64)) (bvsle n (_ bv63 64))))
+(define-fun masked () (_ BitVec 64) (bvand n (_ bv63 64)))
+; The unsigned bound is exactly the signed interval [0,63].
+(push)
+(assert (distinct allowed signed-allowed))
+(check-sat)
+(pop)
+; Admitted counts preserve the full count when narrowed to six bits.
+(push)
+(assert allowed)
+(assert (distinct n masked))
+(check-sat)
+(pop)
+; Invalid counts must not become valid merely because the target masks them.
+(push)
+(assert (not allowed))
+(assert (= n masked))
+(check-sat)
+(pop)
+; For an admitted count, masking does not change left-shift results.
+(push)
+(assert allowed)
+(assert (distinct (bvshl x n) (bvshl x masked)))
+(check-sat)
+(pop)
+; For an admitted count, masking does not change logical right shift results.
+(push)
+(assert allowed)
+(assert (distinct (bvlshr x n) (bvlshr x masked)))
+(check-sat)
+(pop)
+; An arithmetic right shift of a negative operand remains negative.
+(push)
+(assert allowed)
+(assert (bvslt x (_ bv0 64)))
+(assert (bvsge (bvashr x n) (_ bv0 64)))
+(check-sat)
+(pop)
+; Mutation: admit a negative count using only a signed upper bound.
+(push)
+(assert (bvsle n (_ bv63 64)))
+(assert (not allowed))
+(check-sat)
+(pop)
+; Mutation: validate the masked count instead of the original count.
+(push)
+(assert (bvule masked (_ bv63 64)))
+(assert (not allowed))
+(check-sat)
+(pop)
+; Mutation: use logical right shift for arithmetic right shift.
+(push)
+(assert allowed)
+(assert (bvslt x (_ bv0 64)))
+(assert (distinct (bvlshr x n) (bvashr x n)))
+(check-sat)
+(pop)

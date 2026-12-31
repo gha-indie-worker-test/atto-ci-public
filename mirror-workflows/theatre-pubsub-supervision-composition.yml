@@ -1,0 +1,72 @@
+name: Theatre pubsub and supervision bounded model
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-pubsub-supervision-composition-v1.mjs'
+      - 'models/theatre-subscription-credit-epoch-v1.mjs'
+      - 'models/theatre-publication-ticket-v1.mjs'
+      - 'formal/theatre-credit-conservation/model.smt2'
+      - 'models/theatre-reliable-fanout-interleavings-v1.mjs'
+      - 'models/theatre-director-restart-intensity-v1.mjs'
+      - 'models/theatre-reliable-history-checker-v1.mjs'
+      - 'scripts/check-theatre-reliable-history-v1.mjs'
+      - 'models/theatre-native-reliable-history-v1.mjs'
+      - 'scripts/check-theatre-native-reliable-history-v1.mjs'
+      - 'models/theatre-java-reliable-history-v1.mjs'
+      - 'scripts/check-theatre-java-reliable-history-v1.mjs'
+      - 'docs/THEATRE_PUBSUB_SUPERVISION_COMPOSITION_V1.md'
+      - '.github/workflows/theatre-pubsub-supervision-composition.yml'
+permissions:
+  contents: read
+jobs:
+  bounded-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify repository identity
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object models/theatre-pubsub-supervision-composition-v1.mjs)" = a24db6b72f9f5a7ff8dc997a65a4e88abcd36370
+          test "$(git hash-object models/theatre-subscription-credit-epoch-v1.mjs)" = 247b24f7fdf2171918dae6ab607a2f9c9d4a5d7a
+          test "$(git hash-object models/theatre-publication-ticket-v1.mjs)" = 6bf398d89833e55cde5d20967a95264d6220345b
+          test "$(git hash-object models/theatre-reliable-fanout-interleavings-v1.mjs)" = 85201712022654f7cebf6004f064178a5a57fc0b
+          test "$(git hash-object models/theatre-director-restart-intensity-v1.mjs)" = f2123c3bd906e0cc6a79470231fcb52a7c68ab84
+          test "$(git hash-object models/theatre-reliable-history-checker-v1.mjs)" = 74597122a7f91f3f89a7c6c9b32d2f4c444b4073
+          test "$(git hash-object scripts/check-theatre-reliable-history-v1.mjs)" = ec0960b7e3515be7919af65bbb682a63eb567ac1
+          test "$(git hash-object models/theatre-native-reliable-history-v1.mjs)" = c5c0fd049ff8aa090be0482739ad478a938c78aa
+          test "$(git hash-object scripts/check-theatre-native-reliable-history-v1.mjs)" = 68f563565c87e56f33dcc18d4a860fd8d6e4b784
+          test "$(git hash-object models/theatre-java-reliable-history-v1.mjs)" = 5c9e408f254f1f59be66d685c53f75bad51ad462
+          test "$(git hash-object scripts/check-theatre-java-reliable-history-v1.mjs)" = d026a3e91c3a2ce96e497d9fc36cd8c5a9dd9c2f
+          node --version
+          node models/theatre-pubsub-supervision-composition-v1.mjs
+          node models/theatre-subscription-credit-epoch-v1.mjs
+          node models/theatre-publication-ticket-v1.mjs
+          node models/theatre-reliable-fanout-interleavings-v1.mjs
+          node models/theatre-director-restart-intensity-v1.mjs
+          node scripts/check-theatre-reliable-history-v1.mjs --self-test
+          node scripts/check-theatre-native-reliable-history-v1.mjs --self-test
+          node scripts/check-theatre-java-reliable-history-v1.mjs --self-test
+          echo 'BOUNDED_HOST_MODEL_ONLY; compiled guests NOT_EXECUTED'
+      - name: Verify arbitrary-capacity credit invariant with SMT
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/theatre-credit-conservation/model.smt2)" = efad61d8e5c290c2bc1e3f12253406c6aab77e0d
+          python3 -m venv "$RUNNER_TEMP/theatre-z3"
+          "$RUNNER_TEMP/theatre-z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/theatre-z3/bin:$PATH"
+          test "$(z3 -version | awk '{print $3}')" = 4.13.3
+          timeout 60s z3 -smt2 formal/theatre-credit-conservation/model.smt2 > "$RUNNER_TEMP/credit.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/credit.expected"
+          diff -u "$RUNNER_TEMP/credit.expected" "$RUNNER_TEMP/credit.actual"
+          echo 'ABSTRACT_CREDIT_INVARIANT_PASS unsat=5 sat=3'

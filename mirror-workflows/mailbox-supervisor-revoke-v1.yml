@@ -1,0 +1,315 @@
+name: Supervisor mailbox revocation reference
+on:
+  pull_request:
+    paths:
+      - 'tests/mailbox-supervisor-revoke-v1.c'
+      - 'tests/mailbox-arena-epoch-pins-v1.mjs'
+      - 'tests/arena-lexical-child-debt-v1.mjs'
+      - 'tests/lexical-exit-receipt-v1.mjs'
+      - 'tests/frame-arena-cell-lifecycle-v1.mjs'
+      - 'tests/source-task-frame-scheduler-v1.mjs'
+      - 'tests/source-task-parent-authority-v1.mjs'
+      - 'tests/frame-initialization-rollback-v1.mjs'
+      - 'tests/mailbox-arena-pin-v1.c'
+      - 'tests/arena-multi-pin-v1.c'
+      - 'formal/MailboxReclamationV1.smt2'
+      - 'formal/MailboxSlotIdentityV1.smt2'
+      - 'formal/PhysicalMailboxBoundaryV1.smt2'
+      - 'formal/ArenaPinIdentityV1.smt2'
+      - 'formal/ArenaPinCardinalityV1.smt2'
+      - 'formal/LexicalChildDebtV1.smt2'
+      - 'formal/LexicalCancellationScanV1.smt2'
+      - 'formal/ScopeSignalSettlementV1.smt2'
+      - 'formal/ScopeSignalFrameV1.smt2'
+      - 'formal/MailboxValueEnvelopeV1.smt2'
+      - 'formal/FlatCopyFieldIsolationV1.smt2'
+      - 'formal/ArraySlotProjectionFrameV1.smt2'
+      - 'formal/StructuralProjectionAtomicV1.smt2'
+      - 'formal/MailboxCallerReceiveV1.smt2'
+      - 'formal/MailboxValueReceiptV1.smt2'
+      - 'formal/MailboxPackedBatchV1.smt2'
+      - 'formal/MailboxBatchSlotFrameV1.smt2'
+      - 'formal/OwnerCloseSnapshotV1.smt2'
+      - 'formal/FramePreparePublishV1.smt2'
+      - 'formal/FrameSharedBudgetV1.smt2'
+      - 'tests/frame-concurrent-budget-v1.c'
+      - 'tests/frame-budget-inflight-v1.mjs'
+      - 'tests/frame-pending-budget-v1.c'
+      - 'tests/frame-pending-budget-v1.mjs'
+      - 'formal/NativeFrameBudgetV1.smt2'
+      - 'tests/native-frame-incarnation-budget-v1.mjs'
+      - 'tests/native-execution-lifo-v1.mjs'
+      - 'tests/mailbox-mpsc-supervisor-v1.c'
+      - 'tests/mailbox-mpsc-supervisor-model-v1.mjs'
+      - 'tests/mailbox-supervisor-revoke-v1.mjs'
+      - '.github/workflows/mailbox-supervisor-revoke-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact-head native and abstract reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/mailbox-supervisor-revoke-v1.c)" = 21b60c96e9183dc4e3f1de31a306cb313ee9893a
+          test "$(git hash-object tests/mailbox-supervisor-revoke-v1.mjs)" = ecc017c8b6fb112db3e4b084e50dcd7ea57b59e4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node tests/mailbox-supervisor-revoke-v1.mjs
+          for opt in 0 3; do
+            gcc -std=c11 -O"$opt" -Wall -Wextra -Werror -pthread tests/mailbox-supervisor-revoke-v1.c -o "$RUNNER_TEMP/revoke-$opt"
+            timeout 30 "$RUNNER_TEMP/revoke-$opt"
+          done
+          clang -std=c11 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined tests/mailbox-supervisor-revoke-v1.c -o "$RUNNER_TEMP/revoke-san"
+          timeout 30 "$RUNNER_TEMP/revoke-san"
+          test "$(git hash-object tests/mailbox-mpsc-supervisor-v1.c)" = 44da889f120ef2f1f967549304371717926abb35
+          test "$(git hash-object tests/mailbox-mpsc-supervisor-model-v1.mjs)" = 1a03e527b1dcf410d233291c7b64f4154011ec1b
+          node tests/mailbox-mpsc-supervisor-model-v1.mjs
+          for opt in 0 3; do
+            gcc -std=c11 -O"$opt" -Wall -Wextra -Werror -pthread tests/mailbox-mpsc-supervisor-v1.c -o "$RUNNER_TEMP/multi-$opt"
+            timeout 30 "$RUNNER_TEMP/multi-$opt"
+          done
+          clang -std=c11 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined tests/mailbox-mpsc-supervisor-v1.c -o "$RUNNER_TEMP/multi-san"
+          timeout 30 "$RUNNER_TEMP/multi-san"
+      - name: Replay parametric integer count proof
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          test "$(git hash-object formal/MailboxReclamationV1.smt2)" = e030620590acad7530145978d981528ae1c2ea38
+          z3 -version
+          z3 formal/MailboxReclamationV1.smt2 | tee "$RUNNER_TEMP/mailbox-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/mailbox-proof-expected.txt"
+          diff -u "$RUNNER_TEMP/mailbox-proof-expected.txt" "$RUNNER_TEMP/mailbox-proof.txt"
+          test "$(git hash-object formal/MailboxSlotIdentityV1.smt2)" = 77f089c2856b2be6fcc59df25a2796623ed6a1fb
+          z3 formal/MailboxSlotIdentityV1.smt2 | tee "$RUNNER_TEMP/slot-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/slot-proof-expected.txt"
+          diff -u "$RUNNER_TEMP/slot-proof-expected.txt" "$RUNNER_TEMP/slot-proof.txt"
+      - name: Replay arena lifetime authority reference
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/mailbox-arena-epoch-pins-v1.mjs)" = d73e67f6a93fca4971748c0a5b6f2c2f3ca36bb2
+          node tests/mailbox-arena-epoch-pins-v1.mjs
+          test "$(git hash-object tests/mailbox-arena-pin-v1.c)" = 6db38cd21c735a331803445ce477d3677c7402cb
+          for opt in 0 3; do
+            gcc -std=c11 -Wall -Wextra -Werror -O"$opt" -pthread tests/mailbox-arena-pin-v1.c -o "$RUNNER_TEMP/arena-pin-$opt"
+            timeout 30 "$RUNNER_TEMP/arena-pin-$opt"
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -g -pthread -fsanitize=address,undefined tests/mailbox-arena-pin-v1.c -o "$RUNNER_TEMP/arena-pin-san"
+          timeout 30 "$RUNNER_TEMP/arena-pin-san"
+      - name: Replay concurrent multi-pin reclamation
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/arena-multi-pin-v1.c)" = 6bd114577c4002092c9fc4b815f1340a788bac9a
+          for opt in 0 3; do
+            gcc -std=c11 -Wall -Wextra -Werror -O"$opt" -pthread tests/arena-multi-pin-v1.c -o "$RUNNER_TEMP/multi-pin-$opt"
+            timeout 30 "$RUNNER_TEMP/multi-pin-$opt"
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -g -pthread -fsanitize=address,undefined tests/arena-multi-pin-v1.c -o "$RUNNER_TEMP/multi-pin-san"
+          timeout 30 "$RUNNER_TEMP/multi-pin-san"
+      - name: Replay parametric pin identity obligations
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ArenaPinIdentityV1.smt2)" = a49ae53273a8c35a609ee9df0d19f7aaf5ab2064
+          z3 formal/ArenaPinIdentityV1.smt2 | tee "$RUNNER_TEMP/pin-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/pin-proof-expected.txt"
+          diff -u "$RUNNER_TEMP/pin-proof-expected.txt" "$RUNNER_TEMP/pin-proof.txt"
+          test "$(git hash-object formal/ArenaPinCardinalityV1.smt2)" = 5fab66c2882ed981f3f9cca94fdd7dcd93a310d4
+          z3 formal/ArenaPinCardinalityV1.smt2 | tee "$RUNNER_TEMP/cardinality-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/cardinality-proof-expected.txt"
+          diff -u "$RUNNER_TEMP/cardinality-proof-expected.txt" "$RUNNER_TEMP/cardinality-proof.txt"
+      - name: Replay lexical child debt reference
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/arena-lexical-child-debt-v1.mjs)" = 6f852b1077156dda660a3075e3e729c5b8fc4d27
+          node tests/arena-lexical-child-debt-v1.mjs
+      - name: Replay lexical child debt SMT obligations
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/LexicalChildDebtV1.smt2)" = d9349a554843703045dfe3ce5529e6e89f4f9ee5
+          z3 formal/LexicalChildDebtV1.smt2 | tee "$RUNNER_TEMP/lexical-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/lexical-proof-expected.txt"
+          diff -u "$RUNNER_TEMP/lexical-proof-expected.txt" "$RUNNER_TEMP/lexical-proof.txt"
+          test "$(git hash-object formal/LexicalCancellationScanV1.smt2)" = b5ac6240e590d3efec6686dd315f8e2527099614
+          z3 formal/LexicalCancellationScanV1.smt2 | tee "$RUNNER_TEMP/cancel-scan-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/cancel-scan-expected.txt"
+          diff -u "$RUNNER_TEMP/cancel-scan-expected.txt" "$RUNNER_TEMP/cancel-scan-proof.txt"
+      - name: Replay lexical exit receipt ordering
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/lexical-exit-receipt-v1.mjs)" = e320fc60659e409f3604a30b894733491c22cfd5
+          node tests/lexical-exit-receipt-v1.mjs
+      - name: Replay frame arena cell lifecycle
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/frame-arena-cell-lifecycle-v1.mjs)" = b71804d8b014ffad6c1491a2fd55a9f1e194b798
+          node tests/frame-arena-cell-lifecycle-v1.mjs
+      - name: Replay SourceTask frame scheduler lifecycle
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/source-task-frame-scheduler-v1.mjs)" = 2d48d9a73e649f4e79f2b949eb9644e6ee328d33
+          node tests/source-task-frame-scheduler-v1.mjs
+      - name: Replay exact parent authority model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/source-task-parent-authority-v1.mjs)" = d26f8f1b40ad21afb531627a27b156a41dd81c5d
+          node tests/source-task-parent-authority-v1.mjs
+      - name: Replay initialized frame rollback model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/frame-initialization-rollback-v1.mjs)" = d42be6eee225d7ae91f9b00564b9d509f66be861
+          node tests/frame-initialization-rollback-v1.mjs
+      - name: Replay frame initialization accounting proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/FramePreparePublishV1.smt2)" = a914ee4c3f89b016c8f12227e36e040090046a9f
+          z3 formal/FramePreparePublishV1.smt2 | tee "$RUNNER_TEMP/frame-prepare-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/frame-prepare-expected.txt"
+          diff -u "$RUNNER_TEMP/frame-prepare-expected.txt" "$RUNNER_TEMP/frame-prepare-proof.txt"
+      - name: Replay shared continuation budget proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/FrameSharedBudgetV1.smt2)" = a1c5413daf45abed37f5308809d8776c5cbccd7c
+          z3 formal/FrameSharedBudgetV1.smt2 | tee "$RUNNER_TEMP/frame-shared-budget.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/frame-shared-budget-expected.txt"
+          diff -u "$RUNNER_TEMP/frame-shared-budget-expected.txt" "$RUNNER_TEMP/frame-shared-budget.txt"
+      - name: Replay concurrent native frame budget
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/frame-concurrent-budget-v1.c)" = 178796f5546a295be2aa9fdcbc651b6bd5f7efa8
+          for opt in 0 3; do
+            gcc -std=c11 -Wall -Wextra -Werror -pthread -O"$opt" tests/frame-concurrent-budget-v1.c -o "$RUNNER_TEMP/frame-budget-$opt"
+            timeout 40 "$RUNNER_TEMP/frame-budget-$opt"
+          done
+          clang -std=c11 -Wall -Wextra -Werror -pthread -O1 -g -fsanitize=address,undefined tests/frame-concurrent-budget-v1.c -o "$RUNNER_TEMP/frame-budget-san"
+          timeout 40 "$RUNNER_TEMP/frame-budget-san"
+      - name: Replay in-flight frame budget model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/frame-budget-inflight-v1.mjs)" = 36d20838384777ff17ff5647852bc2f0527e09a2
+          node tests/frame-budget-inflight-v1.mjs
+      - name: Replay pending native frame budget
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/frame-pending-budget-v1.c)" = c0357ebd6c3375197fd051df19d6b321f2637326
+          for opt in 0 3; do
+            gcc -std=c11 -Wall -Wextra -Werror -O"$opt" tests/frame-pending-budget-v1.c -o "$RUNNER_TEMP/frame-pending-$opt"
+            timeout 40 "$RUNNER_TEMP/frame-pending-$opt"
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined tests/frame-pending-budget-v1.c -o "$RUNNER_TEMP/frame-pending-san"
+          timeout 40 "$RUNNER_TEMP/frame-pending-san"
+      - name: Replay pending frame allocation model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/frame-pending-budget-v1.mjs)" = b9846fea13600af9cfd8e64f5425d181f5d01b19
+          node tests/frame-pending-budget-v1.mjs
+      - name: Replay native frame budget SMT
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/NativeFrameBudgetV1.smt2)" = b3e7867229631980b4a3875990b74657b2cadb7c
+          z3 formal/NativeFrameBudgetV1.smt2 | tee "$RUNNER_TEMP/native-frame-budget-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/native-frame-budget-expected.txt"
+          diff -u "$RUNNER_TEMP/native-frame-budget-expected.txt" "$RUNNER_TEMP/native-frame-budget-proof.txt"
+      - name: Replay native incarnation budget model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/native-frame-incarnation-budget-v1.mjs)" = f4c9e7d37ed74a50725349995b0762f0ab2faf6f
+          node tests/native-frame-incarnation-budget-v1.mjs
+      - name: Replay native execution LIFO model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/native-execution-lifo-v1.mjs)" = a0c61033249e3fc5455a990400b65c9ecfc88c62
+          node tests/native-execution-lifo-v1.mjs
+      - name: Replay physical mailbox reconciliation proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/PhysicalMailboxBoundaryV1.smt2)" = dc9c7389517ba74c32d69464435de1b46e9f0f91
+          z3 formal/PhysicalMailboxBoundaryV1.smt2 | tee "$RUNNER_TEMP/physical-mailbox-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/physical-mailbox-expected.txt"
+          diff -u "$RUNNER_TEMP/physical-mailbox-expected.txt" "$RUNNER_TEMP/physical-mailbox-proof.txt"
+      - name: Replay scope signal settlement model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ScopeSignalSettlementV1.smt2)" = 1a088685f533b19b54e812aa51d47d039dcf588a
+          z3 formal/ScopeSignalSettlementV1.smt2 | tee "$RUNNER_TEMP/scope-signal-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/scope-signal-expected.txt"
+          diff -u "$RUNNER_TEMP/scope-signal-expected.txt" "$RUNNER_TEMP/scope-signal-proof.txt"
+      - name: Replay native owner close snapshot model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/OwnerCloseSnapshotV1.smt2)" = 8bc891d4f15b4be13673b9c3751e14874a092308
+          z3 formal/OwnerCloseSnapshotV1.smt2 | tee "$RUNNER_TEMP/owner-close-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/owner-close-expected.txt"
+          diff -u "$RUNNER_TEMP/owner-close-expected.txt" "$RUNNER_TEMP/owner-close-proof.txt"
+      - name: Replay scope signal frame model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ScopeSignalFrameV1.smt2)" = eb28c6a68fc2e03ad0c97ae0c53d8923d2495489
+          z3 formal/ScopeSignalFrameV1.smt2 | tee "$RUNNER_TEMP/scope-frame-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/scope-frame-expected.txt"
+          diff -u "$RUNNER_TEMP/scope-frame-expected.txt" "$RUNNER_TEMP/scope-frame-proof.txt"
+      - name: Replay value envelope ownership model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/MailboxValueEnvelopeV1.smt2)" = 5f8269a61e59c95b4e4be6f0378150c8e658ab65
+          z3 formal/MailboxValueEnvelopeV1.smt2 | tee "$RUNNER_TEMP/value-envelope-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/value-envelope-expected.txt"
+          diff -u "$RUNNER_TEMP/value-envelope-expected.txt" "$RUNNER_TEMP/value-envelope-proof.txt"
+      - name: Replay flat copy field isolation model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/FlatCopyFieldIsolationV1.smt2)" = 4a802efa208891bcfe5ed5c2539898fe83c54d4a
+          z3 formal/FlatCopyFieldIsolationV1.smt2 | tee "$RUNNER_TEMP/flat-copy-field-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/flat-copy-field-expected.txt"
+          diff -u "$RUNNER_TEMP/flat-copy-field-expected.txt" "$RUNNER_TEMP/flat-copy-field-proof.txt"
+      - name: Replay array projection frame model
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ArraySlotProjectionFrameV1.smt2)" = f2b7571a364ed0661792bda61d9f5802faf77b01
+          z3 formal/ArraySlotProjectionFrameV1.smt2 | tee "$RUNNER_TEMP/array-frame-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/array-frame-expected.txt"
+          diff -u "$RUNNER_TEMP/array-frame-expected.txt" "$RUNNER_TEMP/array-frame-proof.txt"
+      - name: Replay atomic structural projection proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/StructuralProjectionAtomicV1.smt2)" = 104c47faf089e082425a45f2dbecfaf990699e2d
+          z3 formal/StructuralProjectionAtomicV1.smt2 | tee "$RUNNER_TEMP/structural-atomic-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/structural-atomic-expected.txt"
+          diff -u "$RUNNER_TEMP/structural-atomic-expected.txt" "$RUNNER_TEMP/structural-atomic-proof.txt"
+      - name: Replay caller-owned mailbox receive proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/MailboxCallerReceiveV1.smt2)" = 888eb0b9de83ef8d5e08b7b770d4d93e3e8cd535
+          z3 formal/MailboxCallerReceiveV1.smt2 | tee "$RUNNER_TEMP/caller-receive-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/caller-receive-expected.txt"
+          diff -u "$RUNNER_TEMP/caller-receive-expected.txt" "$RUNNER_TEMP/caller-receive-proof.txt"
+      - name: Replay native mailbox value receipt proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/MailboxValueReceiptV1.smt2)" = c814d08c82eaf8d8de3f705d549299b55a3529ed
+          z3 formal/MailboxValueReceiptV1.smt2 | tee "$RUNNER_TEMP/value-receipt-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/value-receipt-expected.txt"
+          diff -u "$RUNNER_TEMP/value-receipt-expected.txt" "$RUNNER_TEMP/value-receipt-proof.txt"
+      - name: Replay packed batch resource accounting proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/MailboxPackedBatchV1.smt2)" = ce915de667a7380816d75b72d8ac2b270517c0de
+          z3 formal/MailboxPackedBatchV1.smt2 | tee "$RUNNER_TEMP/packed-batch-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/packed-batch-expected.txt"
+          diff -u "$RUNNER_TEMP/packed-batch-expected.txt" "$RUNNER_TEMP/packed-batch-proof.txt"
+      - name: Replay per-slot batch frame proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/MailboxBatchSlotFrameV1.smt2)" = 91f7042dfb5076df22d42776320df3de56c2bcd2
+          z3 formal/MailboxBatchSlotFrameV1.smt2 | tee "$RUNNER_TEMP/batch-slot-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/batch-slot-expected.txt"
+          diff -u "$RUNNER_TEMP/batch-slot-expected.txt" "$RUNNER_TEMP/batch-slot-proof.txt"

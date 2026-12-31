@@ -1,0 +1,28 @@
+name: Protocol mailbox retirement (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/protocol-mailbox-retirement.mjs, .github/workflows/protocol-mailbox-retirement.yml]
+  push:
+    branches: [main]
+    paths: [verification/protocol-mailbox-retirement.mjs, .github/workflows/protocol-mailbox-retirement.yml]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact model and counterexamples
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/protocol-mailbox-retirement.mjs)" = e7095e9527d4296d0a2b765a88ce09e771bdc7ce
+          node verification/protocol-mailbox-retirement.mjs > "$RUNNER_TEMP/model-output"
+          cat "$RUNNER_TEMP/model-output"
+          test "$(cat "$RUNNER_TEMP/model-output")" = '{"baseline":{"states":209,"edges":529,"denied":2397,"drain":209},"mutants":{"early_stop":{"reason":"premature STOP","trace":["admit0","close","cancel0","cancel1","stop"]},"acquire_cancelled":{"reason":"acquisition after cancellation or close","trace":["admit0","cancel0","acquire0"]},"cancel_refund":{"reason":"physical debt mismatch","trace":["admit0","cancel0"]},"callback_refund":{"reason":"physical debt mismatch","trace":["admit0","acquire0","complete0"]},"peer_release":{"reason":"physical debt mismatch","trace":["admit0","acquire0","complete0","cleanup0"]},"no_abandon":{"reason":"no path to STOP","trace":["admit0","close"]}}}'

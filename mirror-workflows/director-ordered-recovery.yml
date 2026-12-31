@@ -1,0 +1,29 @@
+name: Director ordered recovery bounded reference
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-director-ordered-recovery-v1.mjs'
+      - '.github/workflows/director-ordered-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify same repository
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/theatre-director-ordered-recovery-v1.mjs)" = 5c760e900383f1a477bd44677113f722853df40c
+          node models/theatre-director-ordered-recovery-v1.mjs

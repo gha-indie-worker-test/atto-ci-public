@@ -1,0 +1,171 @@
+name: Receiver checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/implicit-receiver-v1.yml'
+      - 'fixtures/implicit-receiver-v1/**'
+      - 'fixtures/mutable-receiver-v1/**'
+      - 'tools/mutable-receiver-v1.sh'
+      - 'tools/mutable-receiver-v1.mjs'
+      - 'adapters/java/ImplicitSelfDifferentialTest.java'
+      - 'adapters/cil/**'
+      - 'adapters/js/implicit-receiver-v1.mjs'
+      - 'tools/implicit-receiver-v1.rs'
+permissions: {}
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+      - run: |
+          set -eu
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 https://github.com/atto-lang/atto-"$1".git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            echo "$1 commit=$2 tree=$(git -C "$1" rev-parse HEAD^{tree})"
+          }
+          fetch platform-conformance "${{ github.event.pull_request.head.sha || github.sha }}"
+          fetch source.java a8013e407b55f9ab56dc30ffa07c5ac4f11ec31a
+          cp platform-conformance/adapters/java/ImplicitSelfDifferentialTest.java source.java/src/test/java/dev/oreslang/
+          cd source.java
+          mvn -B -ntp -Dores.runtime.carriers=native -Ddispatch.corpus="$PWD/../platform-conformance/fixtures/implicit-receiver-v1" -Dtest=ImplicitSelfDifferentialTest -DfailIfNoTests=true test
+          grep 'tests="16"' target/surefire-reports/TEST-dev.oreslang.ImplicitSelfDifferentialTest.xml | grep 'skipped="0"'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -eu
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 https://github.com/atto-lang/atto-"$1".git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            echo "$1 commit=$2 tree=$(git -C "$1" rev-parse HEAD^{tree})"
+          }
+          fetch platform-conformance "${{ github.event.pull_request.head.sha || github.sha }}"
+          fetch source.net 6153a6f8ecbc344717dbfe4f171908a6a8f125c9
+          cd source.net
+          dotnet build compiler/Atto.Cil.Compiler -c Release -o ../build
+          cd ../platform-conformance
+          dotnet build adapters/cil/ReceiverProbe -c Release
+          bash adapters/cil/receiver.sh ../build/Atto.Cil.Compiler.dll fixtures/implicit-receiver-v1 adapters/cil/ReceiverProbe/bin/Release/net8.0/ReceiverProbe.dll
+          bash tools/mutable-receiver-v1.sh net ../build/Atto.Cil.Compiler.dll adapters/cil/ReceiverProbe/bin/Release/net8.0/ReceiverProbe.dll
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -eu
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 https://github.com/atto-lang/atto-"$1".git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            echo "$1 commit=$2 tree=$(git -C "$1" rev-parse HEAD^{tree})"
+          }
+          fetch platform-conformance "${{ github.event.pull_request.head.sha || github.sha }}"
+          fetch source.forge c7e6cd191c31a0ccc9ac9333fa1f5a3cd8a4645a
+          cd source.forge
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target oresforge_static_dispatch_aot_verifier --parallel 2
+          c++ -std=c++20 -Wall -Wextra -Werror -I. verification/implicit_receiver.cpp build/liboresforge_core.a -o build/probe
+          bash verification/implicit_receiver.sh build/probe ../platform-conformance/fixtures/implicit-receiver-v1
+          ctest --test-dir build -R '^oresforge_static_dispatch_aot_' --output-on-failure --no-tests=error
+          cd ../platform-conformance
+          bash tools/mutable-receiver-v1.sh forge ../source.forge/build/probe
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -eu
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 https://github.com/atto-lang/atto-"$1".git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            echo "$1 commit=$2 tree=$(git -C "$1" rev-parse HEAD^{tree})"
+          }
+          fetch platform-conformance "${{ github.event.pull_request.head.sha || github.sha }}"
+          fetch source.llvm 76d283515f31ce22137ecb58738cb27435640f4c
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-dev clang
+          cmake -S source.llvm -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target oreslang-llvmc --parallel 2
+          cd platform-conformance
+          rustc --edition 2021 tools/implicit-receiver-v1.rs -o receiver
+          ./receiver llvm ../build/oreslang-llvmc llvm-results
+          bash tools/mutable-receiver-v1.sh llvm ../build/oreslang-llvmc
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -eu
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 https://github.com/atto-lang/atto-"$1".git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            echo "$1 commit=$2 tree=$(git -C "$1" rev-parse HEAD^{tree})"
+          }
+          fetch platform-conformance "${{ github.event.pull_request.head.sha || github.sha }}"
+          fetch source.rs 73390b672f2d334d56d798ad0cd8b25a391b6aab
+          cd source.rs
+          CARGO_PROFILE_DEV_DEBUG=0 cargo build --offline --locked --bin attoc
+          cd ../platform-conformance
+          rustc --edition 2021 tools/implicit-receiver-v1.rs -o receiver
+          ./receiver wasm ../source.rs/target/debug/attoc wasm-results
+          node tools/mutable-receiver-v1.mjs wasm ../source.rs/target/debug/attoc
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -eu
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 https://github.com/atto-lang/atto-"$1".git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            echo "$1 commit=$2 tree=$(git -C "$1" rev-parse HEAD^{tree})"
+          }
+          fetch platform-conformance "${{ github.event.pull_request.head.sha || github.sha }}"
+          fetch source.js 94cd4d6d9e473fdcca1a2cc7085f532c48d172f0
+          (cd platform-conformance && node --test tests/core-alloc-std-v2.test.mjs)
+          node platform-conformance/tools/mutable-receiver-v1.mjs js
+          cd source.js
+          node --input-type=module < ../platform-conformance/adapters/js/implicit-receiver-v1.mjs
+          node --test tests/core-callable-boundary.test.mjs tests/literal-receiver.test.mjs tests/class-receiver-calls.test.mjs tests/program-*v2.test.mjs tests/class-methods-compat-v1.test.mjs tests/final-receiver.test.mjs tests/scalar-receiver.test.mjs
+
+  layers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -eu
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 https://github.com/atto-lang/atto-"$1".git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            echo "$1 commit=$2 tree=$(git -C "$1" rev-parse HEAD^{tree})"
+          }
+          fetch common-source 62e56dff9f4d93e5fc30b145763f19939f8624b7
+          (cd common-source && node --test tests/library-layers.test.mjs && node src/library-layers.mjs .)
+          git -C common-source fetch --depth=1 https://github.com/atto-lang/atto-common-source.git f3a44e2ab4daa7e8f6672fc6da6d069c56bbf5cb
+          git -C common-source worktree add --detach ../pinned-common FETCH_HEAD
+          test "$(git -C pinned-common rev-parse HEAD^{tree})" = 3cbd6c08cbda5941b99cfe6c63fec9f775b68378
+          fetch source.js 94cd4d6d9e473fdcca1a2cc7085f532c48d172f0
+          fetch source.rs 73390b672f2d334d56d798ad0cd8b25a391b6aab
+          for compiler in source.js source.rs; do
+            cargo run --locked --manifest-path common-source/tools/atto-stdlib/Cargo.toml -- --compiler "$compiler" check --upstream pinned-common
+          done

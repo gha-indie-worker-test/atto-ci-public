@@ -1,0 +1,48 @@
+name: Deployment u64 refinement (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/deployment-u64-refinement-v1.smt2'
+      - 'tests/deployment-u64-refinement-v1.mjs'
+      - '.github/workflows/deployment-u64-refinement-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/deployment-u64-refinement-v1.smt2'
+      - 'tests/deployment-u64-refinement-v1.mjs'
+      - '.github/workflows/deployment-u64-refinement-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install host toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3 gcc clang lld openjdk-21-jdk
+      - name: Exact head and host differential
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          gcc --version
+          clang --version
+          java -version
+          z3 --version
+          node tests/deployment-u64-refinement-v1.mjs
+          expected="$(printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nunsat\nsat')"
+          actual="$(timeout 60 z3 -smt2 formal/deployment-u64-refinement-v1.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"

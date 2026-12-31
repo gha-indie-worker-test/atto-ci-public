@@ -1,0 +1,24 @@
+name: Full-width dynamic shared-return join proof
+on:
+  pull_request:
+    paths:
+      - 'formal/DynamicSharedReturnFullWidth.smt2'
+      - '.github/workflows/dynamic-shared-return-fullwidth.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object formal/DynamicSharedReturnFullWidth.smt2)" = 'c5b2d30bf6d7f68a36d798f6abb510a922666ff6'
+          actual="$(timeout 30s z3 -smt2 formal/DynamicSharedReturnFullWidth.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat sat sat sat sat)"

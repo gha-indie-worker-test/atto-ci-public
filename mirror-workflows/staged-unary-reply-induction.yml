@@ -1,0 +1,26 @@
+name: Staged unary reply induction (logical model only)
+on:
+  pull_request:
+    paths: ['formal/StagedUnaryReplyInductionV1.smt2', 'formal/StagedUnaryReplyInductionV1.md', '.github/workflows/staged-unary-reply-induction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact-head solver obligations
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/StagedUnaryReplyInductionV1.smt2 | tee "$RUNNER_TEMP/staged-reply"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff - "$RUNNER_TEMP/staged-reply"

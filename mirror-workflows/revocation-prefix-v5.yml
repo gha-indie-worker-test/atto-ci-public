@@ -1,0 +1,30 @@
+name: Revocation ticket prefix coupling v5 pilot
+on:
+  pull_request:
+    paths: ['formal/RevocationTicketPrefixV5.smt2', '.github/workflows/revocation-prefix-v5.yml']
+  push:
+    branches: [main]
+    paths: ['formal/RevocationTicketPrefixV5.smt2', '.github/workflows/revocation-prefix-v5.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          timeout 120s z3 -smt2 formal/RevocationTicketPrefixV5.smt2 > "$RUNNER_TEMP/actual"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat\nsat\nsat\n' > "$RUNNER_TEMP/expected"
+          cat "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          test -z "$(git status --porcelain --untracked-files=all)"

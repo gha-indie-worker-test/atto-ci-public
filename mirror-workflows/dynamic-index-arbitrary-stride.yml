@@ -1,0 +1,24 @@
+name: Dynamic index arbitrary stride proof
+on:
+  pull_request:
+    paths:
+      - 'formal/DynamicIndexArbitraryStride.smt2'
+      - '.github/workflows/dynamic-index-arbitrary-stride.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object formal/DynamicIndexArbitraryStride.smt2)" = 632446aedab55fc80ff7363ab2918c657cbbfb3a
+          actual="$(z3 -smt2 formal/DynamicIndexArbitraryStride.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nsat\nsat\nsat\n')"

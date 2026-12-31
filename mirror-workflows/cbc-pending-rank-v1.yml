@@ -1,0 +1,48 @@
+name: CBC pending rank proof (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'tests/cbc-pending-rank-v1.cpp'
+      - 'formal/CbcPendingRankV1.smt2'
+      - 'formal/CbcRankEditV1.smt2'
+      - '.github/workflows/cbc-pending-rank-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact-head graph and rank reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for opt in 0 3; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror tests/cbc-pending-rank-v1.cpp -o "$RUNNER_TEMP/rank-$opt"
+            "$RUNNER_TEMP/rank-$opt" | grep -Fx 'CBC_PENDING_RANK_PASS graphs=65536 dag=543 cyclic=64993 rank_edges=2016'
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/cbc-pending-rank-v1.cpp -o "$RUNNER_TEMP/rank-san"
+          ASAN_OPTIONS=detect_leaks=1 "$RUNNER_TEMP/rank-san" | grep -Fx 'CBC_PENDING_RANK_PASS graphs=65536 dag=543 cyclic=64993 rank_edges=2016'
+          git diff --exit-code HEAD --
+      - name: Replay abstract rank induction
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          printf 'unsat\nunsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/expected"
+          z3 formal/CbcPendingRankV1.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+      - name: Replay fixed-node rank reuse obligations
+        run: |
+          set -euo pipefail
+          printf 'unsat\nunsat\nsat\nsat\nunsat\n' > "$RUNNER_TEMP/edit-expected"
+          z3 formal/CbcRankEditV1.smt2 > "$RUNNER_TEMP/edit-actual"
+          cat "$RUNNER_TEMP/edit-actual"
+          diff -u "$RUNNER_TEMP/edit-expected" "$RUNNER_TEMP/edit-actual"

@@ -1,0 +1,46 @@
+name: Cooperative budget and steal reference only
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/cooperative-budget-steal-v1.mjs'
+      - 'verification/formal/cooperative-checkpoint-cfg-v1.mjs'
+      - 'verification/formal/cooperative-guard-debt-v1.mjs'
+      - 'verification/formal/bounded-requeue-credit-v1.mjs'
+      - '.github/workflows/cooperative-budget-steal-v1.yml'
+  push:
+    branches: [main, 'verify/cooperative-budget-steal-v1-20261201']
+    paths:
+      - 'verification/formal/cooperative-budget-steal-v1.mjs'
+      - 'verification/formal/cooperative-checkpoint-cfg-v1.mjs'
+      - 'verification/formal/cooperative-guard-debt-v1.mjs'
+      - 'verification/formal/bounded-requeue-credit-v1.mjs'
+      - '.github/workflows/cooperative-budget-steal-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact checkout and execute bounded model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD^{tree}
+          git hash-object verification/formal/cooperative-budget-steal-v1.mjs
+          node --version
+          node verification/formal/cooperative-budget-steal-v1.mjs
+          git hash-object verification/formal/cooperative-checkpoint-cfg-v1.mjs
+          node verification/formal/cooperative-checkpoint-cfg-v1.mjs
+          git hash-object verification/formal/cooperative-guard-debt-v1.mjs
+          node verification/formal/cooperative-guard-debt-v1.mjs
+          git hash-object verification/formal/bounded-requeue-credit-v1.mjs
+          node verification/formal/bounded-requeue-credit-v1.mjs
+          test -z "$(git status --porcelain)"

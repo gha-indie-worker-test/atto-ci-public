@@ -1,0 +1,30 @@
+name: Ordered arithmetic Result formal contract
+on:
+  pull_request:
+    paths:
+      - formal/ordered-arithmetic-result.smt2
+      - .github/workflows/ordered-arithmetic-result.yml
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact model and replay solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ordered-arithmetic-result.smt2)" = 4d2c50f2c58f188cbd9892513503d9de9549a992
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          z3 -smt2 formal/ordered-arithmetic-result.smt2 > "$RUNNER_TEMP/actual.txt"
+          { for i in {1..8}; do echo unsat; done; for i in {1..8}; do echo sat; done; } > "$RUNNER_TEMP/expected.txt"
+          cat "$RUNNER_TEMP/actual.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+          echo 'ORDERED_ARITHMETIC_RESULT_MODEL_PASS unsat=8 reachability=4 mutation=4 compiler_ir_proof=false'

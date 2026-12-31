@@ -1,0 +1,29 @@
+name: Atomic mandatory wait retarget reference
+on:
+  pull_request:
+    paths:
+      - 'formal/atomic-wait-retarget-v1.mjs'
+      - '.github/workflows/atomic-wait-retarget-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/atomic-wait-retarget-v1.mjs'
+      - '.github/workflows/atomic-wait-retarget-v1.yml'
+permissions:
+  contents: read
+jobs:
+  model-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact revision and run bounded reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node formal/atomic-wait-retarget-v1.mjs

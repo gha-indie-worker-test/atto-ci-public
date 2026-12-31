@@ -1,0 +1,23 @@
+name: Actor I/O allocation refinement (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'bin/actor-io-allocation-refinement-v1.mjs'
+      - '.github/workflows/actor-io-allocation-refinement-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          echo '66ad4c9aac2406171e574f645f5fe18f8e74d6b908612ffce931434d52d67dee  bin/actor-io-allocation-refinement-v1.mjs' | sha256sum -c -
+          node bin/actor-io-allocation-refinement-v1.mjs > "$RUNNER_TEMP/result.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.modelOnly!==true||r.states!==9960||r.transitions!==398280||r.mutations.length!==5)process.exit(1);console.log(r)' "$RUNNER_TEMP/result.json"

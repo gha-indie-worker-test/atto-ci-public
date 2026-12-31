@@ -1,0 +1,58 @@
+name: CPU execution credit broker reference
+on:
+  pull_request:
+    paths:
+      - 'formal/cpu_execution_credit_model.mjs'
+      - 'formal/CpuExecutionCredit64.smt2'
+      - 'formal/CreditLaneInductionV1.smt2'
+      - 'formal/CreditLaneInductionV1.expected'
+      - 'formal/CreditResetIncarnationV1.smt2'
+      - 'formal/CreditResetIncarnationV1.expected'
+      - 'formal/credit-reset-incarnation-v1.rs'
+      - '.github/workflows/cpu-execution-credit-reference.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded model and full-width arithmetic obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/cpu_execution_credit_model.mjs)" = 38c6817a889ebcbdcb582d537fb38ef0ea6ca5ac
+          test "$(git hash-object formal/CpuExecutionCredit64.smt2)" = be38f8fff515ce833d131342119a41e06e44df66
+          node formal/cpu_execution_credit_model.mjs > "$RUNNER_TEMP/broker.json"
+          node --input-type=module - "$RUNNER_TEMP/broker.json" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual([r.states,r.edges,r.denied],[12872,1004016,930154]);
+          assert.deepEqual(Object.keys(r.mutants).sort(),['early_release','ignore_control','stale_receipt','unquiesced']);
+          assert(Object.values(r.mutants).every(m=>m.witness.length>0));
+          console.log(JSON.stringify(r));
+          JS
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/CpuExecutionCredit64.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          test "$(git hash-object formal/CreditLaneInductionV1.smt2)" = 5e655736cc6e8694fdf3ea265f43bb316bd5a50a
+          timeout 60s z3 -smt2 formal/CreditLaneInductionV1.smt2 > "$RUNNER_TEMP/induction.out" 2> "$RUNNER_TEMP/induction.err"
+          test ! -s "$RUNNER_TEMP/induction.err"
+          diff -u formal/CreditLaneInductionV1.expected "$RUNNER_TEMP/induction.out"
+          test "$(git hash-object formal/CreditResetIncarnationV1.smt2)" = 3d5a68904d8833a79a20d2c2f4fbe68e93fece78
+          timeout 60s z3 -smt2 formal/CreditResetIncarnationV1.smt2 > "$RUNNER_TEMP/reset.out" 2> "$RUNNER_TEMP/reset.err"
+          test ! -s "$RUNNER_TEMP/reset.err"
+          diff -u formal/CreditResetIncarnationV1.expected "$RUNNER_TEMP/reset.out"
+          rustc --edition=2021 -D warnings formal/credit-reset-incarnation-v1.rs -o "$RUNNER_TEMP/reset-check"
+          "$RUNNER_TEMP/reset-check"
+          test -z "$(git status --porcelain --untracked-files=all)"

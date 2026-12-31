@@ -1,0 +1,3 @@
+# Bounded direct-child copy authority reference
+
+Run node conformance/test.mjs and node conformance/mutation-controls.mjs from this directory. Run z3 verification/formal/descendant-count.smt2; expected unsat unsat unsat sat sat unsat. Local Node 22.16.0 rerun: 42,000 comparisons, 3,134 normalized reachable states, 25,149 rejected transitions preserved state, 44 targeted assertions, 4/4 mutation controls. Z3 4.13.3.0 6/6. Three root slots, two distinct direct children, sequential trusted compiler analysis only. No compiler integration, nested trees, real allocator, concurrency, or external token security claim. Intended to guide LLVM #1072 semantic port; preserve donor until all unique behavior reconciled.

@@ -1,0 +1,61 @@
+name: Durable queue issuer isolation reference
+on:
+  pull_request:
+    paths: ['formal/durable-queue-issuer-isolation.mjs', 'formal/FullWidthDurableTicket.smt2', '.github/workflows/durable-queue-issuer-isolation.yml']
+  push:
+    branches: [main]
+    paths: ['formal/durable-queue-issuer-isolation.mjs', 'formal/FullWidthDurableTicket.smt2', '.github/workflows/durable-queue-issuer-isolation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact public finite queue reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/durable-queue-issuer-isolation.mjs)" = 6ad72dd3ff432be274b09c43682be84a5aac1698
+          node formal/durable-queue-issuer-isolation.mjs
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Solve full-width ticket authentication and four operation guards
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/FullWidthDurableTicket.smt2)" = 6a0f70b51fa91d7425c3dc0817416a152ef575e7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          model = Path('formal/FullWidthDurableTicket.smt2').read_text()
+          def solve(s):
+              p = subprocess.run(['z3', '-in', '-T:30'], input=s, text=True,
+                                 capture_output=True, check=True, timeout=40)
+              if p.stderr:
+                  raise RuntimeError(p.stderr)
+              return p.stdout.split()
+          if solve(model) != ['unsat'] * 11 + ['sat'] * 4:
+              raise RuntimeError('unexpected baseline proof results')
+          fields = ['issuer', 'generation', 'lock', 'sequence', 'operation', 'actor', 'incarnation']
+          roles = ["(and head (not claimed) accepting (not busy))","(and head claimed)","(and head (not claimed))","(and (not head) (not claimed))"]
+          mutants = [(f'(= stored_{f} given_{f})', 'true', i) for i, f in enumerate(fields)]
+          mutants += [(f'(define-fun role{i} () Bool {role})', f'(define-fun role{i} () Bool true)', 7+i) for i, role in enumerate(roles)]
+          for old, new, i in mutants:
+              if model.count(old) != 1:
+                  raise RuntimeError('nonunique mutation target')
+              out = solve(model.replace(old, new))
+              if len(out) != 15 or out[i] != 'sat':
+                  raise RuntimeError('mutation survived: ' + str(i))
+              print('TICKET_MUTANT_DETECTED', i+1)
+          print('ABSTRACT_TICKET_ONLY 11 UNSAT 4 SAT 11 MUTANTS')
+          PY
+          git diff --exit-code HEAD

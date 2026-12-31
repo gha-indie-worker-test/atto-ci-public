@@ -1,0 +1,41 @@
+name: Director detached CONTROL identity model
+on:
+  pull_request:
+    paths:
+      - 'verification/director-detached-control/**'
+      - '.github/workflows/director-detached-control-model.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Replay finite lifecycle and symbolic allocator checks
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/director-detached-control/control-model.mjs)" = 1b170102012e469c8eeab873398bec98bfe2e901
+          test "$(git hash-object verification/director-detached-control/control-identity.smt2)" = 4403efe986254e668b62eaf93de16bb157dfac41
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          node verification/director-detached-control/control-model.mjs | tee "$work/model"
+          grep -Fxq 'PASS DETACHED_CONTROL_MODEL {"states":245,"attempts":4900,"accepted":592,"denied":4308,"violations":0}' "$work/model"
+          test "$(grep -c '^DETECTED ' "$work/model")" = 8
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 45 z3 -smt2 verification/director-detached-control/control-identity.smt2 > "$work/solver"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat | diff - "$work/solver"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code
+          git diff --cached --exit-code
+          echo "DIRECTOR_DETACHED_CONTROL_MODEL_ONLY=$EXPECTED_HEAD"

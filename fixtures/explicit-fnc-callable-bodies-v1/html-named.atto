@@ -1,0 +1,21 @@
+// Prospective target fixture. No backend execution claim.
+// Synthetic pre-escaped payload; not a production HTML sanitizer.
+define class Html as
+  let String encoded;
+  pub constructor(String preescaped) {
+    self.encoded = preescaped;
+  }
+  pub markup() -> String { return self.encoded; }
+  static fnc wrap(String tag, borrow! Html child) -> Html {
+    return new Html("<" + tag + ">" + child.encoded + "</" + tag + ">");
+  }
+  pub static fnc html(borrow! Html child): Html -> Html.wrap("html", borrow! child);
+end
+pub fnc main(): int {
+  let Html child = new Html("&lt;safe&gt;");
+  let Html result = Html.html(borrow! child);
+  if result.markup() == "<html>&lt;safe&gt;</html>" {
+    if child.markup() == "&lt;safe&gt;" { return 42; }
+  }
+  return 1;
+}

@@ -1,0 +1,62 @@
+name: Mailbox ring FIFO refinement (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths:
+      - verification/mailbox-ring-refinement.smt2
+      - .github/workflows/mailbox-ring-refinement.yml
+  push:
+    branches: [main]
+    paths:
+      - verification/mailbox-ring-refinement.smt2
+      - .github/workflows/mailbox-ring-refinement.yml
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute named exact solver transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/mailbox-ring-refinement.smt2)" = 533466ffff7e691af89d494c61f6b617a65c6a53
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-ring-refinement.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          enqueue-index-in-bounds
+          unsat
+          enqueue-does-not-overwrite-live-record
+          unsat
+          enqueue-preserves-live-order
+          unsat
+          enqueue-appends-new-record
+          unsat
+          dequeue-head-in-bounds
+          unsat
+          dequeue-shifts-logical-order
+          unsat
+          dequeue-keeps-tail
+          unsat
+          full-ring-tail-equals-head
+          unsat
+          empty-ring-tail-equals-head
+          unsat
+          control-full-overwrite-changes-oldest
+          sat
+          control-missing-head-wrap
+          sat
+          control-wrong-tail-overwrites-live-record
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

@@ -1,0 +1,25 @@
+name: Stdio flush cut and retirement model
+on:
+  pull_request:
+    paths: ['formal/StdioFlushCutRetirementV1.mjs', '.github/workflows/stdio-flush-cut-retirement.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact finite oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/StdioFlushCutRetirementV1.mjs)" = 29fe1dffa67aada2e8a6bdc7f95da67b42e67ad2
+          node formal/StdioFlushCutRetirementV1.mjs
+          git diff --exit-code HEAD --

@@ -1,0 +1,46 @@
+; HOST_ONLY abstract adapter transition, initialized state, atomic admission.
+(set-logic QF_LIA)
+(declare-const clock Int)
+(declare-const work Int)
+(declare-const bytes Int)
+(declare-const lastClock Int)
+(declare-const lastWork Int)
+(declare-const baseWork Int)
+(declare-const baseBytes Int)
+(declare-const streak Int)
+(declare-const windows Int)
+(declare-const stride Int)
+(declare-const minimum Int)
+(declare-const base Bool)
+(declare-const alarm Bool)
+(declare-const validEnvelope Bool)
+(declare-const coherent Bool)
+(define-fun MAX () Int 9223372036854775807)
+(define-fun CLOCKMAX () Int 18446744073709551615)
+(define-fun admitted () Bool (and validEnvelope (> clock lastClock) (<= clock CLOCKMAX) (>= work lastWork) (<= work MAX)))
+(define-fun usable () Bool (and coherent (>= bytes 0) (<= bytes MAX) (< work MAX) (< clock CLOCKMAX)))
+(define-fun growing () Bool (and usable base (= (- work baseWork) stride) (>= (- bytes baseBytes) minimum)))
+(define-fun nextClock () Int (ite admitted clock lastClock))
+(define-fun nextWork () Int (ite admitted work lastWork))
+(define-fun nextBase () Bool (ite admitted usable base))
+(define-fun nextBaseWork () Int (ite (and admitted usable) work baseWork))
+(define-fun nextBaseBytes () Int (ite (and admitted usable) bytes baseBytes))
+(define-fun nextStreak () Int (ite admitted (ite growing (ite (< streak windows) (+ streak 1) windows) 0) streak))
+(define-fun nextAlarm () Bool (ite admitted (and growing (= nextStreak windows)) alarm))
+(assert (and (>= lastClock 0) (<= lastClock CLOCKMAX) (>= lastWork 0) (<= lastWork MAX) (>= baseWork 0) (<= baseWork lastWork) (>= baseBytes 0) (<= baseBytes MAX) (> windows 0) (> stride 0) (> minimum 0) (>= streak 0) (<= streak windows) (= alarm (= streak windows))))
+; Rejection preserves every observable and evidence field.
+(push) (assert (not admitted)) (assert (or (not (= nextClock lastClock)) (not (= nextWork lastWork)) (not (= nextBase base)) (not (= nextBaseWork baseWork)) (not (= nextBaseBytes baseBytes)) (not (= nextStreak streak)) (not (= nextAlarm alarm)))) (check-sat) (pop)
+; No accepted/rejected input rolls back high water.
+(push) (assert (or (< nextClock lastClock) (< nextWork lastWork))) (check-sat) (pop)
+; No streak overflow or underflow.
+(push) (assert (or (< nextStreak 0) (> nextStreak windows))) (check-sat) (pop)
+; An accepted but unusable checkpoint clears evidence.
+(push) (assert (and admitted (not usable) (or nextBase nextAlarm (> nextStreak 0)))) (check-sat) (pop)
+; Alarm on admitted input requires comparable growth.
+(push) (assert (and admitted nextAlarm (not growing))) (check-sat) (pop)
+; Saturation cannot qualify.
+(push) (assert (and admitted (or (= work MAX) (= clock CLOCKMAX)) nextAlarm)) (check-sat) (pop)
+; Defect witnesses: rejected warning erase, stale-clock overwrite, work rollback.
+(push) (assert (and (not admitted) alarm)) (check-sat) (pop)
+(push) (assert (and (not admitted) (>= clock 0) (< clock lastClock))) (check-sat) (pop)
+(push) (assert (and (not admitted) (>= work 0) (< work lastWork))) (check-sat) (pop)

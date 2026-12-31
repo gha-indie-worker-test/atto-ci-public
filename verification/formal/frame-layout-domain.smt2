@@ -1,0 +1,37 @@
+; Integer arithmetic lemmas, not a machine-code refinement proof.
+(set-option :timeout 5000)
+(set-logic QF_NIA)
+(declare-const L Int)
+(declare-const B Int)
+(declare-const H Int)
+(declare-const P Int)
+(declare-const A Int)
+(declare-const D Int)
+(declare-const Q Int)
+(declare-const R Int)
+(declare-const N Int)
+(declare-const I Int)
+(declare-const J Int)
+(define-fun available () Int (- L B))
+(define-fun raw () Int (+ H P))
+(define-fun stride () Int (+ raw D))
+(define-fun end () Int (+ B (* N stride)))
+(assert (and (<= 0 B) (<= B 4294967295) (<= B L) (<= L 4294967296)))
+(assert (and (<= 1 H) (<= H 4294967295) (<= 0 P) (<= P 4294967295)))
+(assert (and (<= 1 A) (<= A 2147483648) (<= 0 D) (< D A)))
+(assert (and (<= raw available) (<= D (- available raw))))
+(assert (and (<= 1 N) (<= N 4294967295) (<= N Q) (<= 0 R) (< R stride)))
+(assert (= available (+ (* Q stride) R)))
+; 1: stride positive and bounded.
+(push) (assert (or (<= stride 0) (> stride 4294967296))) (check-sat) (pop)
+; 2: product and exclusive end fit.
+(push) (assert (or (> (* N stride) available) (> end L))) (check-sat) (pop)
+; 3: last byte belongs to the 32-bit address domain.
+(push) (assert (or (< (- end 1) 0) (> (- end 1) 4294967295))) (check-sat) (pop)
+; 4: ordered slots have disjoint half-open intervals.
+(push) (assert (and (<= 0 I) (< I J) (< J N)))
+(assert (> (+ B (* (+ I 1) stride)) (+ B (* J stride)))) (check-sat) (pop)
+; 5: nonvacuity at the full address-domain boundary.
+(push) (assert (= L 4294967296)) (assert (= B 4294967295))
+(assert (= H 1)) (assert (= P 0)) (assert (= A 1)) (assert (= D 0))
+(assert (= N 1)) (assert (= end 4294967296)) (check-sat) (pop)

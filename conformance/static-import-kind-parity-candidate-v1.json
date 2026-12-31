@@ -1,0 +1,343 @@
+{
+  "schema": "atto.static-import-kind-parity.candidate.v1",
+  "status": "NOT_EXECUTED",
+  "note": "Target fixtures; validate provider spelling against current spec before backend qualification. Require actual compiled guest results; no-artifact denial. No backend currently certified by this inventory.",
+  "backends": [
+    "java",
+    "rs",
+    "llvm",
+    "net",
+    "cranelift",
+    "wasm",
+    "js",
+    "forge",
+    "wasmtime"
+  ],
+  "cases": [
+    {
+      "id": "namespace-explicit",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import namespace math from \"./lib.atto\"; pub fnc main(): int { return math.twice(21); }",
+        "lib.atto": "use namespace helpers; pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "namespace-star",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import * as math from \"./lib.atto\"; pub fnc main(): int { return math.twice(21); }",
+        "lib.atto": "use namespace helpers; pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "namespace-alias",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import namespace helpers as math from \"./lib.atto\"; pub fnc main(): int { return math.twice(21); }",
+        "lib.atto": "use namespace helpers; pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "fnc-explicit",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import fnc twice from \"./lib.atto\"; pub fnc main(): int { return twice(21); }",
+        "lib.atto": "pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "module-explicit",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import module Lib from \"./lib.atto\"; pub fnc main(): int { return Lib.twice(21); }",
+        "lib.atto": "export pub module Lib; define module Lib as pub fnc twice(int x): int { return x+x; } end"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "class-explicit",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point from \"./lib.atto\"; pub fnc main(): int { let p = new Point(); return p.x; }",
+        "lib.atto": "pub define class Point as pub int x: 42; end"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "private",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import namespace math from \"./lib.atto\"; pub fnc main(): int { return math.hidden(42); }",
+        "lib.atto": "fnc hidden(int x): int { return x; } pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "reject": true,
+        "diagnostic": "E_PRIVATE"
+      }
+    },
+    {
+      "id": "missing-member",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import namespace math from \"./lib.atto\"; pub fnc main(): int { return math.absent(42); }",
+        "lib.atto": "pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "reject": true,
+        "diagnostic": "E_UNBOUND"
+      }
+    },
+    {
+      "id": "duplicate",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import namespace helpers as math from \"./lib.atto\"; import * as math from \"./lib.atto\"; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "reject": true,
+        "diagnostic": "E_DUPLICATE"
+      }
+    },
+    {
+      "id": "missing-source",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import namespace math from \"./missing.atto\"; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub fnc twice(int x): int { return x+x; }"
+      },
+      "expected": {
+        "reject": true,
+        "diagnostic": "E_IMPORT"
+      }
+    },
+    {
+      "id": "module-kind-mismatch",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import module Lib from \"./lib.atto\"; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub fnc Lib(): int { return 42; }"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "wrong declaration kind"
+      }
+    },
+    {
+      "id": "class-kind-mismatch",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point from \"./lib.atto\"; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub fnc Point(): int { return 42; }"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "wrong declaration kind"
+      }
+    },
+    {
+      "id": "mixed-namespace-function-parens",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import (namespace math, fnc double as calc) from './lib.atto'; pub fnc main(): int { return math.double(10)+calc(11); }",
+        "lib.atto": "pub fnc double(int x): int { return x+x; } fnc hidden(int x): int { return x; }"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "mixed-namespace-function-brackets",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import [fnc double as calc, namespace math] from './lib.atto'; pub fnc main(): int { return math.double(10)+calc(11); }",
+        "lib.atto": "pub fnc double(int x): int { return x+x; } fnc hidden(int x): int { return x; }"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "mixed-namespace-function-undelimited",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import namespace math, fnc double as calc from './lib.atto'; pub fnc main(): int { return math.double(10)+calc(11); }",
+        "lib.atto": "pub fnc double(int x): int { return x+x; } fnc hidden(int x): int { return x; }"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "mixed-private-function",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import (namespace math, fnc hidden as calc) from './lib.atto'; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub fnc double(int x): int { return x+x; } fnc hidden(int x): int { return x; }"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "mixed-private-function"
+      }
+    },
+    {
+      "id": "mixed-absent-function",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import (namespace math, fnc absent as calc) from './lib.atto'; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub fnc double(int x): int { return x+x; } fnc hidden(int x): int { return x; }"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "mixed-absent-function"
+      }
+    },
+    {
+      "id": "mixed-duplicate-binding",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import (namespace math, fnc double as math) from './lib.atto'; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub fnc double(int x): int { return x+x; } fnc hidden(int x): int { return x; }"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "mixed-duplicate-binding"
+      }
+    },
+    {
+      "id": "module-alias-order-forward",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import module Alpha as Beta from './alpha.atto'; import module Beta as Gamma from './beta.atto'; pub fnc main(): int { let Beta.Point p = Beta.origin(); let Gamma.Point q = Gamma.origin(); return p.x+q.x; }",
+        "alpha.atto": "export pub module Alpha; define module Alpha as pub define class Point as pub int x: 42; end pub fnc origin(): Point { return new Point(); } end",
+        "beta.atto": "export pub module Beta; define module Beta as pub define class Point as pub int x: 7; end pub fnc origin(): Point { return new Point(); } end"
+      },
+      "expected": {
+        "return_i64": "49"
+      }
+    },
+    {
+      "id": "module-alias-order-reverse",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import module Beta as Gamma from './beta.atto'; import module Alpha as Beta from './alpha.atto'; pub fnc main(): int { let Beta.Point p = Beta.origin(); let Gamma.Point q = Gamma.origin(); return p.x+q.x; }",
+        "alpha.atto": "export pub module Alpha; define module Alpha as pub define class Point as pub int x: 42; end pub fnc origin(): Point { return new Point(); } end",
+        "beta.atto": "export pub module Beta; define module Beta as pub define class Point as pub int x: 7; end pub fnc origin(): Point { return new Point(); } end"
+      },
+      "expected": {
+        "return_i64": "49"
+      }
+    },
+    {
+      "id": "module-alias-distinct-nominal",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import module Alpha as Beta from './alpha.atto'; import module Beta as Gamma from './beta.atto'; pub fnc main(): int { let Beta.Point p = Gamma.origin(); return p.x; }",
+        "alpha.atto": "export pub module Alpha; define module Alpha as pub define class Point as pub int x: 42; end pub fnc origin(): Point { return new Point(); } end",
+        "beta.atto": "export pub module Beta; define module Beta as pub define class Point as pub int x: 7; end pub fnc origin(): Point { return new Point(); } end"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "distinct nominal provider identity"
+      }
+    },
+    {
+      "id": "class-explicit-alias",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point as P from './lib.atto'; pub fnc main(): int { let p = new P(); return p.x; }",
+        "lib.atto": "pub define class Point as pub int x: 42; end"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "class-private-declaration",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point from './lib.atto'; pub fnc main(): int { return 42; }",
+        "lib.atto": "define class Point as pub int x: 42; end"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "private declaration"
+      }
+    },
+    {
+      "id": "class-wrong-declaration-name",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point from './lib.atto'; pub fnc main(): int { return 42; }",
+        "lib.atto": "pub define class Other as pub int x: 42; end"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "absent selected declaration"
+      }
+    },
+    {
+      "id": "class-private-field",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point from './lib.atto'; pub fnc main(): int { let p = new Point(); return p.x; }",
+        "lib.atto": "pub define class Point as int x: 42; end"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "private field access"
+      }
+    },
+    {
+      "id": "class-type-first-alias",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point as P from './lib.atto'; pub fnc main(): int { let P p = new P(); return p.x; }",
+        "lib.atto": "pub define class Point as pub int x: 42; end"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "class-name-first-alias",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point as P from './lib.atto'; pub fnc main(): int { let p: P = new P(); return p.x; }",
+        "lib.atto": "pub define class Point as pub int x: 42; end"
+      },
+      "expected": {
+        "return_i64": "42"
+      }
+    },
+    {
+      "id": "class-typed-incompatible-initializer",
+      "entry": "main.atto",
+      "files": {
+        "main.atto": "import class Point as P from './lib.atto'; pub fnc main(): int { let P p = 42; return 0; }",
+        "lib.atto": "pub define class Point as pub int x: 42; end"
+      },
+      "expected": {
+        "reject": true,
+        "reason": "incompatible nominal initializer"
+      }
+    }
+  ]
+}

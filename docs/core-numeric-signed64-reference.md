@@ -1,0 +1,5 @@
+# Core signed-i64 numeric reference
+
+Shared exact model from Java #2317/#2321, blob `74ddcbca1ecfce94c217be523f0c91da0b65446c`. Six UNSAT results verify signed min/max selection and bounds, ordered clamp bounds and identity, historical reversed-bound behavior (return lower), and 64-bit bitwise XOR expansion. Four SAT controls include unsigned min, omitted reversed-bound check, OR substituted for XOR, and reachable signed extrema. The reference is over all 64-bit inputs, not a sampled corpus. It does not certify the compiler's AST, IR, guest execution, resource resolution, rem/mod, or backend ABI.
+
+All backends must independently execute real guest sources covering sign boundaries and reversed bounds; the reversed-bound behavior is the historical numeric module policy, not a new claim for other clamp APIs. Do not infer implementation parity from the solver alone. Java, LLVM, Forge, .NET, Wasm, Rust, Cranelift, JS and other targets: NOT_EXECUTED on this reference's implementation matrix. Run `z3 -smt2 formal/CoreNumericSigned64.smt2` for the independent mathematical reference.

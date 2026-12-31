@@ -1,0 +1,36 @@
+name: Local typed queue native reference
+on:
+  push:
+    paths: ['verification/local_scalar_queue_reference/**', '.github/workflows/local-scalar-queue-reference.yml']
+  pull_request:
+    paths: ['verification/local_scalar_queue_reference/**', '.github/workflows/local-scalar-queue-reference.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and run strict and sanitized reference
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          CXX: ${{ matrix.compiler }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          cd verification/local_scalar_queue_reference/
+          test "$(git hash-object local_scalar_queue.hpp)" = 6fed2e3d58f0dfd75edf445b48316e34957f3634
+          test "$(git hash-object local_scalar_queue_test.cpp)" = ad430c670f5522ebde934dc5f0227cd8d21f3ee8
+          "$CXX" -std=c++20 -Wall -Wextra -Werror -O2 local_scalar_queue_test.cpp -o /tmp/local-queue
+          /tmp/local-queue
+          "$CXX" -std=c++20 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-omit-frame-pointer local_scalar_queue_test.cpp -o /tmp/local-queue-san
+          /tmp/local-queue-san
+          git diff --exit-code HEAD

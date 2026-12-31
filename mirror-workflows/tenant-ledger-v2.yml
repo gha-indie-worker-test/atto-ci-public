@@ -1,0 +1,50 @@
+name: Tenant resource ledger v2 (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'src/tenant-ledger-v2.mjs'
+      - 'tests/tenant-ledger-v2.test.mjs'
+      - 'tests/tenant-ledger-v2-state-space.test.mjs'
+      - 'tests/tenant-ledger-v2-window-state-space.test.mjs'
+      - 'tests/tenant-ledger-v2-window.test.mjs'
+      - 'tests/tenant-ledger-native-v2.cpp'
+      - 'tests/TenantCpuArithmeticProbe.java'
+      - 'tests/tenant-cpu-accounting.smt2'
+      - '.github/workflows/tenant-ledger-v2.yml'
+permissions:
+  contents: read
+jobs:
+  ledger-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run serialized reference tests (not guest evidence)
+        run: |
+          node --version
+          node --test tests/tenant-ledger-v2.test.mjs tests/tenant-ledger-v2-state-space.test.mjs tests/tenant-ledger-v2-window-state-space.test.mjs tests/tenant-ledger-v2-window.test.mjs
+
+      - name: Native concurrent ledger reference (host only)
+        run: |
+          g++ --version
+          g++ -std=c++17 -pthread -O2 -Wall -Wextra -Werror tests/tenant-ledger-native-v2.cpp -o /tmp/tenant-ledger
+          /tmp/tenant-ledger
+          g++ -std=c++17 -pthread -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/tenant-ledger-native-v2.cpp -o /tmp/tenant-ledger-san
+          /tmp/tenant-ledger-san
+          g++ -std=c++17 -pthread -O1 -g -fsanitize=thread tests/tenant-ledger-native-v2.cpp -o /tmp/tenant-ledger-tsan
+          /tmp/tenant-ledger-tsan
+
+      - name: JVM full-width arithmetic reference
+        run: |
+          java -version
+          javac -Xlint:all -Werror -d /tmp tests/TenantCpuArithmeticProbe.java
+          java -cp /tmp TenantCpuArithmeticProbe
+      - name: SMT counterexample queries (host arithmetic only)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 tests/tenant-cpu-accounting.smt2 | tee /tmp/tenant-cpu-proof.txt
+          test "$(grep -xE 'sat|unsat|unknown' /tmp/tenant-cpu-proof.txt | paste -sd, -)" = "unsat,unsat,unsat,unsat,unsat,sat"

@@ -1,0 +1,3 @@
+# Forge and Cranelift admission inventory
+
+Forge uses `oresforge emit-call-asm x86_64`; Cranelift uses `orescranelift emit-object`. These are real native compiler emission paths, not their scalar interpreters or JIT host-return printouts. This probe intentionally records only compile rejection, emitted-not-executed, or infrastructure/artifact failure. No guest stdout or index-error ABI is established for these profiles. Native link/execute adapters require a reviewed void-main and guest-output ABI; never reinterpret host return-value stdout as guest output. All 12 exact fixture hashes are checked. The gate is non-green until real runtime correspondence exists.

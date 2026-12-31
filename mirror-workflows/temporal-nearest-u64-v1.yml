@@ -1,0 +1,22 @@
+name: Full width temporal nearest distance proof
+on:
+  pull_request:
+    paths: ['formal/temporal-nearest-u64-v1.smt2','.github/workflows/temporal-nearest-u64-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -eu
+          z3 formal/temporal-nearest-u64-v1.smt2 | tee result.txt
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt result.txt

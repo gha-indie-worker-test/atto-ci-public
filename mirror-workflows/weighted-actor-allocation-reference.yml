@@ -1,0 +1,32 @@
+name: Weighted actor allocation reference
+on:
+  pull_request:
+    paths:
+      - 'formal/WeightedActorAllocationReference.mjs'
+      - '.github/workflows/weighted-actor-allocation-reference.yml'
+      - 'contracts/actor-allocation-weighted-v1.md'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact weighted reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          actual="$(timeout 60s node formal/WeightedActorAllocationReference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"wordCases":729,"wrapWitnesses":56,"states":3432,"edges":178464,"denied":149218,"retirements":5478,"mutants":{"splitCap":1752,"unitCharge":2516,"peerRetire":2006,"partialReject":61080}}'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

@@ -1,0 +1,26 @@
+name: Parametric CONTROL burst rank
+on:
+  pull_request:
+    paths: ['formal/control-burst-parametric-v1/**','.github/workflows/control-burst-parametric.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact SMT rank obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/control-burst-parametric-v1/rank.smt2)" = 7c6f57df7e877865260d188a60faa56a3b10d1a7
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 30 z3 formal/control-burst-parametric-v1/rank.smt2 | tee /tmp/rank.out
+          test "$(paste -sd ' ' /tmp/rank.out)" = 'unsat unsat unsat unsat unsat sat sat sat'

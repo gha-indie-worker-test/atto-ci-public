@@ -1,0 +1,38 @@
+name: Desired-state reconciliation bounded host models
+on:
+  pull_request:
+    paths:
+      - 'tests/desired-state-*-v1.model.mjs'
+      - 'tests/desired-state-sqlite-crash-v1.py'
+      - 'tests/desired-state-controller-race-v1.py'
+      - 'docs/desired-state-reconciliation-v1.md'
+      - '.github/workflows/desired-state-reconciliation-host.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bounded-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded host references (not guest parity)
+        run: |
+          node --version
+          node tests/desired-state-reconciliation-v1.model.mjs
+          node tests/desired-state-lifecycle-v1.model.mjs
+          node tests/desired-state-wide-count-v1.model.mjs
+          node tests/desired-state-watch-v1.model.mjs
+          node tests/desired-state-async-receipt-v1.model.mjs
+          node tests/desired-state-provider-recovery-v1.model.mjs
+          node tests/desired-state-inflight-watch-v1.model.mjs
+          node tests/desired-state-fair-dispatch-v1.model.mjs
+          node tests/desired-state-retry-budget-v1.model.mjs
+          node tests/desired-state-quorum-fence-v1.model.mjs
+      - name: Execute two-store process crash recovery (host only)
+        run: python3 tests/desired-state-sqlite-crash-v1.py
+      - name: Execute competing controller process races (host only)
+        run: python3 tests/desired-state-controller-race-v1.py

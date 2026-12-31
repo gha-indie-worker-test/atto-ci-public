@@ -1,0 +1,45 @@
+name: "Theatre Java-JS exact transition and credit induction (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreTicketJavaReference.java'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - 'formal/TheatreTicketCreditInduction.smt2'
+      - '.github/workflows/theatre-ticket-transition-differential.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreTicketJavaReference.java'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - 'formal/TheatreTicketCreditInduction.smt2'
+      - '.github/workflows/theatre-ticket-transition-differential.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute exact transition differential
+        run: |
+          set -euo pipefail
+          javac -version
+          node --version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" formal/TheatreTicketJavaReference.java
+          java -cp "$RUNNER_TEMP" TheatreTicketJavaReference > "$RUNNER_TEMP/java.tsv"
+          node formal/theatre-ticket-transition-replay.mjs > "$RUNNER_TEMP/js.tsv"
+          cmp "$RUNNER_TEMP/java.tsv" "$RUNNER_TEMP/js.tsv"
+          test "$(wc -l < "$RUNNER_TEMP/java.tsv")" -eq 8362
+          echo "e40e92ddf4037d9f35eaf654042a633f7363548d0de9599da6bf5012d6dd2e78  $RUNNER_TEMP/java.tsv" | sha256sum -c -
+      - name: Install solver and execute proof obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+          z3 formal/TheatreTicketCreditInduction.smt2 > "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat sat sat sat unsat unsat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof"

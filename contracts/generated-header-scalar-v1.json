@@ -1,0 +1,88 @@
+{
+  "schema": "atto-header-scalar-report-target-v1",
+  "scope": "explicit-export scalar diagnostic report only; not an ABI, importable interface, proof or guest execution",
+  "spec": "https://github.com/atto-lang/atto-spec/pull/600",
+  "reference": "https://github.com/atto-lang/atto-source.rs/pull/1683",
+  "backend_evidence": {
+    "java": "NOT_EXECUTED",
+    "rs": "NOT_EXECUTED",
+    "rust": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "wasmtime": "NOT_EXECUTED"
+  },
+  "cases": [
+    {
+      "id": "baseline",
+      "source": "export pub fnc add;\nfnc add(int x): int { return x + 1; }\npub fnc main(): int { return add(41); }\n",
+      "expected_rows": [
+        "pub fnc add(int): int;"
+      ]
+    },
+    {
+      "id": "implementation-edit",
+      "source": "export pub fnc add;\nfnc add(int x): int { return x + 2; }\npub fnc main(): int { return add(41); }\n",
+      "expected_rows": [
+        "pub fnc add(int): int;"
+      ],
+      "equivalent_to": "baseline"
+    },
+    {
+      "id": "comment-edit",
+      "source": "// ignored comment\nexport pub fnc add;\nfnc add(int x): int { return x + 1; }\npub fnc main(): int { return add(41); }\n",
+      "expected_rows": [
+        "pub fnc add(int): int;"
+      ],
+      "equivalent_to": "baseline"
+    },
+    {
+      "id": "unbound",
+      "source": "export pub fnc missing;\nfnc add(int x): int { return x + 1; }\npub fnc main(): int { return add(41); }\n",
+      "expected_rejection": true
+    },
+    {
+      "id": "wrong-result",
+      "source": "export pub fnc add;\nfnc add(int x): int { return true; }\npub fnc main(): int { return add(41); }\n",
+      "expected_rejection": true
+    },
+    {
+      "id": "package-only",
+      "source": "export pub[pkg] fnc add;\nfnc add(int x): int { return x + 1; }\npub fnc main(): int { return add(41); }\n",
+      "expected_rejection": true
+    },
+    {
+      "id": "no-explicit-export",
+      "source": "\nfnc add(int x): int { return x + 1; }\npub fnc main(): int { return add(41); }\n",
+      "expected_rejection": true
+    },
+    {
+      "id": "ordered",
+      "source": "export pub fnc zebra; export pub fnc alpha; fnc zebra(int x, bool y): int { return x; } fnc alpha(): int { return 42; } pub fnc main(): int { return alpha(); }",
+      "expected_rows": [
+        "pub fnc alpha(): int;",
+        "pub fnc zebra(int, bool): int;"
+      ]
+    },
+    {
+      "id": "permuted",
+      "source": "export pub fnc alpha; export pub fnc zebra; fnc zebra(int x, bool y): int { return x; } fnc alpha(): int { return 42; } pub fnc main(): int { return alpha(); }",
+      "expected_rows": [
+        "pub fnc alpha(): int;",
+        "pub fnc zebra(int, bool): int;"
+      ],
+      "equivalent_to": "ordered"
+    },
+    {
+      "id": "parameter-order",
+      "source": "export pub fnc zebra; export pub fnc alpha; fnc zebra(bool y, int x): int { return x; } fnc alpha(): int { return 42; } pub fnc main(): int { return alpha(); }",
+      "expected_rows": [
+        "pub fnc alpha(): int;",
+        "pub fnc zebra(bool, int): int;"
+      ]
+    }
+  ]
+}

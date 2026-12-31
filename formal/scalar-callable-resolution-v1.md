@@ -1,0 +1,5 @@
+# Scalar callable declaration graph v1
+
+Companion to incremental-scalar-call-order-v1 and compiler PRs Forge #930, .NET #886. Collect signatures before resolving bodies, use stable identity independent of source order, then resolve callees before callers. Reject cycles in the restricted nonrecursive scalar profile; this is not a language-wide recursion prohibition. The graph assumes names and call arity have already been validated. It does not establish diagnostics, code generation, guest behavior, recursion support, or parser integration.
+
+Run `node formal/scalar-callable-resolution-v1.mjs`. Independent oracle enumerates all 24 possible topological orders for every directed graph on four distinct callables (without self edges); all declaration permutations are checked, plus every single self-loop. Mutation controls detect source-order-only admission, reversed resolution, and ignored cycles. Expected result: {"graphs":4096,"acyclic":543,"cyclic":3553,"checks":98304,"selfLoops":96,"mutants":{"source_order":11496,"reverse":13008,"ignore_cycle":85272},"scope":"finite abstract nonrecursive scalar declaration graph only"}.

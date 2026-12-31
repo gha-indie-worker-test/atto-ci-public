@@ -1,0 +1,31 @@
+name: Durable receipt JS C++ equivalence
+on:
+  pull_request:
+    paths:
+      - 'models/check-durable-receipt-equivalence.py'
+      - 'models/virtual-actor-durable-receipts-v1.mjs'
+      - '.github/workflows/durable-receipt-equivalence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compare exact-head reference transition graphs
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD^{tree}
+          git hash-object models/check-durable-receipt-equivalence.py
+          git hash-object models/virtual-actor-durable-receipts-v1.mjs
+          node --version
+          g++ --version
+          python3 models/check-durable-receipt-equivalence.py

@@ -1,0 +1,26 @@
+name: Handle release authority model
+on:
+  pull_request:
+    paths: [formal/HandleReleaseAuthorityV1.smt2, .github/workflows/handle-release-authority.yml]
+  push:
+    branches: [formal/handle-release-authority-20261203]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify exact model and outcomes
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/HandleReleaseAuthorityV1.smt2)" = 5bc23207fc2ef795a8a7a0cc035984df4a9a977b
+          z3 -T:30 formal/HandleReleaseAuthorityV1.smt2 > actual.txt
+          { for i in {1..8}; do echo unsat; done; for i in {1..6}; do echo sat; done; } > expected.txt
+          diff -u expected.txt actual.txt
+          cat actual.txt

@@ -1,0 +1,22 @@
+name: Native commitment padding word arithmetic
+on:
+  pull_request:
+    paths: ['formal/NativeCommitPaddingWord.smt2','docs/NATIVE_COMMIT_PADDING_WORD.md','.github/workflows/native-commit-padding-word.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          git log -1 --format='%H %T'
+          z3 formal/NativeCommitPaddingWord.smt2 | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat sat unsat unsat unsat unsat sat unsat unsat unsat unsat sat unsat unsat unsat unsat sat unsat unsat unsat unsat sat unsat unsat unsat unsat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

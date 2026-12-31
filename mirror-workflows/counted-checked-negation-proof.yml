@@ -1,0 +1,23 @@
+name: Counted checked negation proof
+on:
+  pull_request:
+    paths: ['formal/counted-checked-negation-v1.smt2','formal/verify-counted-checked-negation-v1.sh','tests/fixtures/counted-checked-negation-v1.json','.github/workflows/counted-checked-negation-proof.yml']
+  push:
+    branches: [main]
+    paths: ['formal/counted-checked-negation-v1.smt2','formal/verify-counted-checked-negation-v1.sh','tests/fixtures/counted-checked-negation-v1.json','.github/workflows/counted-checked-negation-proof.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object tests/fixtures/counted-checked-negation-v1.json)" = cb799ada9ef45d865b8a088b92f24c9d244701e6
+          bash formal/verify-counted-checked-negation-v1.sh

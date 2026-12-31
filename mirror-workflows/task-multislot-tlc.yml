@@ -1,0 +1,29 @@
+name: Task multi-slot bounded TLC safety
+on:
+  pull_request:
+    paths: ['formal/TaskMultiSlotLifecycle.tla','formal/TaskMultiSlotLifecycle.cfg','formal/verify-task-multislot-tlc.sh','.github/workflows/task-multislot-tlc.yml']
+  push:
+    branches: [main]
+    paths: ['formal/TaskMultiSlotLifecycle.tla','formal/TaskMultiSlotLifecycle.cfg','formal/verify-task-multislot-tlc.sh','.github/workflows/task-multislot-tlc.yml']
+permissions:
+  contents: read
+jobs:
+  bounded-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded TLC safety and all six mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          curl --fail --location --retry 2 https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+          bash formal/verify-task-multislot-tlc.sh "$RUNNER_TEMP/tla2tools.jar"
+          git diff --exit-code HEAD

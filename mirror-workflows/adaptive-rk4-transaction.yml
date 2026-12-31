@@ -1,0 +1,26 @@
+name: Adaptive RK4 transaction reference (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'reference/adaptive-rk4-transaction-v1.mjs'
+      - '.github/workflows/adaptive-rk4-transaction.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify source and run
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters reference/adaptive-rk4-transaction-v1.mjs)" = cd3046e7714e1ac58700ef2964e4bd8c370e976f
+          node --version
+          node reference/adaptive-rk4-transaction-v1.mjs

@@ -1,0 +1,63 @@
+; Local induction obligations for a complete sequence matcher.
+; Arbitrary mathematical lengths, no claims about production compiler code.
+(set-logic QF_LIA)
+(declare-const m Int)
+(declare-const n Int)
+(declare-const i Int)
+(declare-const j Int)
+(declare-const k Int)
+(declare-const rest Bool)
+(declare-const hit Bool)
+(declare-const op Int)
+(define-fun valid ((p Int) (q Int)) Bool (and (<= 0 p m) (<= 0 q n)))
+(define-fun rank ((p Int) (q Int)) Int (+ (- m p) (- n q)))
+(define-fun advance-i ((o Int)) Int (ite (= o 1) i (+ i 1)))
+(define-fun advance-j ((o Int)) Int (ite (= o 0) j (+ j 1)))
+; 0: skip rest, 1: consume one under rest, 2: fixed predicate match.
+(define-fun enabled () Bool (and (< i m) (or (and rest (= op 0)) (and rest (= op 1) (< j n)) (and (not rest) (= op 2) (< j n) hit))))
+(assert (valid i j))
+; Closure under every enabled transition.
+(push)
+(assert enabled)
+(assert (not (valid (advance-i op) (advance-j op))))
+(check-sat)
+(pop)
+; Every enabled edge strictly decreases a nonnegative rank.
+(push)
+(assert enabled)
+(assert (not (< (rank (advance-i op) (advance-j op)) (rank i j))))
+(check-sat)
+(pop)
+; Inductive step of k + remaining rank <= initial rank.
+(push)
+(assert (and (<= 0 k) (<= (+ k (rank i j)) (+ m n)) enabled))
+(assert (> (+ k 1 (rank (advance-i op) (advance-j op))) (+ m n)))
+(check-sat)
+(pop)
+; Complete acceptance, not prefix acceptance, is exactly zero rank.
+(push)
+(assert (distinct (= (rank i j) 0) (and (= i m) (= j n))))
+(check-sat)
+(pop)
+; A fixed atom cannot consume on a failed predicate or exhausted subject.
+(push)
+(assert (and enabled (= op 2) (or (not hit) (= j n))))
+(check-sat)
+(pop)
+; Negative control: accepting an incomplete subject at end of pattern.
+(push)
+(assert (and (= i m) (< j n)))
+(check-sat)
+(pop)
+; Negative control: omitting the bound on a consuming rest edge.
+(push)
+(assert (and (< i m) (= j n) rest))
+(assert (not (valid i (+ j 1))))
+(check-sat)
+(pop)
+; Negative control: a rest epsilon self-loop does not decrease rank.
+(push)
+(assert (and (< i m) rest))
+(assert (not (< (rank i j) (rank i j))))
+(check-sat)
+(pop)

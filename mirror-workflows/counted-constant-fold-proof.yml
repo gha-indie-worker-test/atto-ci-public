@@ -1,0 +1,23 @@
+name: Checked count fold induction
+on:
+  pull_request:
+    paths: ['formal/counted-constant-fold-induction-v1.smt2','formal/verify-counted-constant-fold-v1.sh','tests/fixtures/counted-constant-fold-v1.json','.github/workflows/counted-constant-fold-proof.yml']
+  push:
+    branches: [main]
+    paths: ['formal/counted-constant-fold-induction-v1.smt2','formal/verify-counted-constant-fold-v1.sh','tests/fixtures/counted-constant-fold-v1.json','.github/workflows/counted-constant-fold-proof.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object tests/fixtures/counted-constant-fold-v1.json)" = 671eead3bf0e91e05d8ea30be1212c0afc9170a7
+          bash formal/verify-counted-constant-fold-v1.sh

@@ -1,0 +1,40 @@
+name: Finite continuation snapshot saturation
+on:
+  pull_request:
+    paths: ['formal/continuation-snapshot-saturation.mjs', '.github/workflows/continuation-snapshot-saturation.yml']
+  push:
+    branches: [main, 'formal/saturated-continuation-snapshot-20261204']
+    paths: ['formal/continuation-snapshot-saturation.mjs', '.github/workflows/continuation-snapshot-saturation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exhaust reachable finite snapshot states and mutants
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/continuation-snapshot-saturation.mjs)" = e5303e1d0a9a72c9b80ffe558c45557ba63fc1fb
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          timeout 60s node formal/continuation-snapshot-saturation.mjs > "$RUNNER_TEMP/saturation.json" 2> "$RUNNER_TEMP/saturation.err"
+          test ! -s "$RUNNER_TEMP/saturation.err"
+          node --input-type=module - "$RUNNER_TEMP/saturation.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const x=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual(x.summary,{profiles:15,states:1529,attempts:13761,edges:4458,witness:{saturatedDrain:true,staleDenial:true,closedDrain:true,exhaustionDenial:true},mutants:6});
+          assert.deepEqual(x.counterexamples.map(v=>v.mutant),['wrap','allow-saturated','stale-version','ignore-close','early-refund','block-drain']);
+          for(const v of x.counterexamples) assert.ok(v.trace.length>0 && v.err);
+          console.log('SNAPSHOT_SATURATION_PASS 15 PROFILES 1529 STATES 13761 ATTEMPTS 6 MUTANTS ABSTRACT_ONLY');
+          JS
+          git diff --exit-code HEAD --

@@ -1,0 +1,39 @@
+name: Nested scoped resource abstract SMT
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/nested-scoped-resource-v1.*'
+      - '.github/workflows/nested-scoped-resource-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+      - name: Replay exact model and compare full transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          model=verification/formal/nested-scoped-resource-v1.smt2
+          expected=verification/formal/nested-scoped-resource-v1.expected
+          echo "c09011511f63cc0ea36d1376daa51ffa49fa9642ee22982771475849389fa2a6  $model" | sha256sum -c -
+          z3 --version
+          actual="$(mktemp)"
+          trap 'rm -f "$actual"' EXIT
+          z3 -smt2 "$model" > "$actual"
+          diff -u "$expected" "$actual"
+          cat "$actual"
+          echo 'MODEL_ONLY: 8 UNSAT, 5 mutant SAT, 3 transition SAT; NOT_COMPILER_CERTIFIED'

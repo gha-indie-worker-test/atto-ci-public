@@ -1,0 +1,45 @@
+; Checked signed i32 multiplication: widening and narrowing contract.
+; The mathematical product fits i64 because both operand magnitudes are
+; at most 2^31; the sign-extended i64 multiplication is therefore exact.
+; Scope: abstract arithmetic, not compiler lowering or guest execution.
+; Expected: unsat unsat unsat unsat sat sat sat.
+(set-logic QF_BV)
+(set-option :timeout 10000)
+(declare-const p (_ BitVec 64))
+(define-fun lo () (_ BitVec 64) #xffffffff80000000)
+(define-fun hi () (_ BitVec 64) #x000000007fffffff)
+(define-fun fits () Bool (and (bvsge p lo) (bvsle p hi)))
+(define-fun narrow () (_ BitVec 32) ((_ extract 31 0) p))
+(define-fun exact () Bool (= p ((_ sign_extend 32) narrow)))
+(push)
+(assert (and fits (not exact)))
+(check-sat)
+(pop)
+(push)
+(assert (and exact (not fits)))
+(check-sat)
+(pop)
+; Equivalent high-word sign test, without relying on signed comparison.
+(define-fun high-word-ok () Bool
+ (= ((_ extract 63 32) p) (ite (= ((_ extract 31 31) p) #b0) #x00000000 #xffffffff)))
+(push)
+(assert (and high-word-ok (not fits)))
+(check-sat)
+(pop)
+(push)
+(assert (and fits (not high-word-ok)))
+(check-sat)
+(pop)
+; Negative controls: incorrect zero-extension and high-word-only check.
+(push)
+(assert (and fits (not (= p ((_ zero_extend 32) narrow)))))
+(check-sat)
+(pop)
+(push)
+(assert (and (= ((_ extract 63 32) p) #x00000000) (not fits)))
+(check-sat)
+(pop)
+(push)
+(assert (and (= ((_ extract 63 32) p) #xffffffff) (not fits)))
+(check-sat)
+(pop)

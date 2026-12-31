@@ -1,0 +1,27 @@
+name: Versioned borrow typed CFG witness (research only)
+on:
+  pull_request:
+    paths:
+      - 'research/versioned-borrow/loan_flow_contract.mjs'
+      - 'research/versioned-borrow/LOAN_FLOW.md'
+      - '.github/workflows/versioned-borrow-loan-flow.yml'
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and run typed CFG witness
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node research/versioned-borrow/loan_flow_contract.mjs

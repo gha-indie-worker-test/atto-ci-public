@@ -1,0 +1,29 @@
+name: Theatre receipt recovery and storage references
+on:
+  pull_request:
+    paths:
+      - 'tests/theatre-cleanup-recovery-model.mjs'
+      - 'tests/theatre-journal-storage-model.py'
+      - '.github/workflows/theatre-recovery-storage-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and reference blobs; execute
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/theatre-cleanup-recovery-model.mjs)" = b94d902c89a4953869d64582056a517326b68e50
+          test "$(git hash-object tests/theatre-journal-storage-model.py)" = 9683fea649ca8adee82df24e8dd61eb91359855d
+          node tests/theatre-cleanup-recovery-model.mjs
+          python3 tests/theatre-journal-storage-model.py

@@ -1,0 +1,28 @@
+name: Batch cooperation partition proof
+on:
+  pull_request:
+    paths:
+      - 'formal/batch-cooperation-partition-v1/partition.smt2'
+      - '.github/workflows/batch-cooperation-partition.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Check exact proof and expected outcomes
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/batch-cooperation-partition-v1/partition.smt2)" = 1868102c8718a6915338566391faa48859121678
+          z3 formal/batch-cooperation-partition-v1/partition.smt2 | tee /tmp/partition-proof.out
+          test "$(grep -E '^(sat|unsat|unknown)$' /tmp/partition-proof.out | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat unsat sat sat'

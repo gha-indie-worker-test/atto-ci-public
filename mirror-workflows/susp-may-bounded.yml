@@ -1,0 +1,72 @@
+name: May-suspend bounded formal transition model
+on:
+  pull_request:
+    paths:
+      - 'formal/susp-may-bounded.mjs'
+      - 'formal/susp-effect-optimization.mjs'
+      - 'formal/susp-resume-generation-fence-v1.smt2'
+      - 'formal/susp-ticket-history-v1.mjs'
+      - 'formal/susp-cleanup-drain-order.mjs'
+      - 'formal/susp-cleanup-progress-rank.smt2'
+      - '.github/workflows/susp-may-bounded.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact model provenance
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='%H %T'
+          git hash-object formal/susp-may-bounded.mjs
+          git hash-object formal/susp-effect-optimization.mjs
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exhaustive bounded transition exploration and counterexample controls
+        run: node formal/susp-may-bounded.mjs
+      - name: Verify static effect before optimization and dynamic trace preservation
+        run: node formal/susp-effect-optimization.mjs
+      - name: Replay generation-fenced transition model
+        shell: bash
+        run: |
+          set -euo pipefail
+          model=formal/susp-resume-generation-fence-v1.smt2
+          test "$(git hash-object "$model")" = fd3481572ea93d762ad84c4507f784b477c84112
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          result="$(timeout 30 z3 -smt2 "$model" | paste -sd ' ' -)"
+          test "$result" = 'unsat unsat unsat unsat unsat sat sat sat'
+          echo "SUSP_FENCE_ABSTRACT_PASS unsat=5 sat=3"
+      - name: Explore bounded ticket and generation histories
+        shell: bash
+        run: |
+          set -euo pipefail
+          model=formal/susp-ticket-history-v1.mjs
+          test "$(git hash-object "$model")" = 1f8f53a11ee2d0c4ee1dd49b4f9eebbe166a1709
+          node "$model"
+
+      - name: Explore deferred cleanup drain and cancellation
+        run: node formal/susp-cleanup-drain-order.mjs
+
+      - name: Prove conditional finite cleanup progress
+        shell: bash
+        run: |
+          set -euo pipefail
+          model=formal/susp-cleanup-progress-rank.smt2
+          test "$(git hash-object "$model")" = 14b18c3080cb8e7701451001c654e34debfbff55
+          result="$(timeout 30 z3 -smt2 "$model" | paste -sd ' ' -)"
+          test "$result" = 'unsat unsat unsat unsat unsat sat sat'
+          echo 'CLEANUP_RANK_ABSTRACT_PASS unsat=5 sat=2'

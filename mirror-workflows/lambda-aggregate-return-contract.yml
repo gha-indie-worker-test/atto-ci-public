@@ -1,0 +1,25 @@
+name: Lambda aggregate guest target integrity (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'conformance/lambda-aggregate-return-v1.json'
+      - 'tests/lambda-aggregate-return-v1-contract.mjs'
+      - '.github/workflows/lambda-aggregate-return-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact-head target registry check (not guest execution)
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node tests/lambda-aggregate-return-v1-contract.mjs

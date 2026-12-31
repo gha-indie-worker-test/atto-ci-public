@@ -1,0 +1,42 @@
+; Sequential abstract failure aggregation; mathematical integer counters.
+; Rank 0 = successful return, 1..5 = throw/raise/panic/cancel/host-fatal.
+; First maximum rank wins. Diagnostics have finite retention, unbounded overflow count.
+(set-logic QF_LIA)
+(declare-const cap Int)
+(declare-const rank Int)
+(declare-const primary Int)
+(declare-const retained Int)
+(declare-const overflow Int)
+(declare-const seen Int)
+(declare-const incoming Int)
+(declare-const event-id Int)
+(define-fun valid ((r Int) (p Int) (n Int) (o Int) (s Int)) Bool
+ (and (<= 0 r) (<= r 5) (<= 0 n) (<= n cap) (<= 0 o)
+      (=> (> o 0) (= n cap))
+      (ite (= r 0) (and (= p 0) (= s 0) (= n 0) (= o 0))
+        (and (> p 0) (> s 0) (= (+ n o 1) s)))))
+(assert (>= cap 0))
+(assert (valid rank primary retained overflow seen))
+(assert (and (<= 1 incoming) (<= incoming 5) (> event-id 0)))
+(define-fun wins () Bool (> incoming rank))
+(define-fun nr () Int (ite wins incoming rank))
+(define-fun np () Int (ite wins event-id primary))
+(define-fun append () Bool (> rank 0))
+(define-fun nn () Int (ite (and append (< retained cap)) (+ retained 1) retained))
+(define-fun no () Int (ite (and append (= retained cap)) (+ overflow 1) overflow))
+(define-fun ns () Int (+ seen 1))
+; Initialization, inductive conservation, monotone rank, stable first maximum.
+(push)(assert (not (valid 0 0 0 0 0)))(check-sat)(pop)
+(push)(assert (not (valid nr np nn no ns)))(check-sat)(pop)
+(push)(assert (< nr rank))(check-sat)(pop)
+(push)(assert (<= incoming rank))(assert (distinct np primary))(check-sat)(pop)
+(push)(assert (> incoming rank))(assert (distinct np event-id))(check-sat)(pop)
+; Exact retained/overflow accounting, including zero capacity.
+(push)(assert (> rank 0))(assert (distinct (+ nn no) (+ retained overflow 1)))(check-sat)(pop)
+(push)(assert (= retained cap))(assert (> rank 0))(assert (or (distinct nn retained) (distinct no (+ overflow 1))))(check-sat)(pop)
+(push)(assert (= rank 0))(assert (or (distinct nn 0) (distinct no 0) (distinct ns 1)))(check-sat)(pop)
+; Nonvacuity: first failure, equal rank, full buffer, zero capacity.
+(push)(assert (= rank 0))(assert (= nr incoming))(check-sat)(pop)
+(push)(assert (= rank incoming))(assert (= np primary))(check-sat)(pop)
+(push)(assert (> rank 0))(assert (= retained cap))(assert (> no overflow))(check-sat)(pop)
+(push)(assert (= cap 0))(assert (> rank 0))(assert (= no (+ overflow 1)))(check-sat)(pop)

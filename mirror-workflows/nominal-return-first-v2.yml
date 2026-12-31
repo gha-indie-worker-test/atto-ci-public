@@ -1,0 +1,26 @@
+name: Nominal return-first fixture integrity (not guest evidence)
+on:
+  pull_request:
+    paths:
+      - 'fixtures/nominal-return-first-v2/**'
+      - 'contracts/v2/nominal-return-first-v2.json'
+      - 'tests/nominal-return-first-v2.test.mjs'
+      - '.github/workflows/nominal-return-first-v2.yml'
+permissions:
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Exact head and fixture integrity
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='%H %T'
+          node tests/nominal-return-first-v2.test.mjs

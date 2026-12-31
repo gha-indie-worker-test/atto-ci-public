@@ -1,0 +1,182 @@
+name: Actor runtime memory observation v1
+# Proof engine: z3-solver 4.13.3.0 is pinned; P1-P7 and P11-P17 are UNSAT safety checks; P8-P10 and P18 are SAT witnesses.
+on:
+  push:
+    branches: [feat/actor-runtime-memory-observation-v1]
+  pull_request:
+    paths:
+      - 'contracts/actor-runtime-memory-observation-v1.json'
+      - 'src/actor-runtime-memory-observation.mjs'
+      - 'tests/actor-runtime-memory-observation-v1.test.mjs'
+      - 'tests/actor-runtime-memory-input-bounds-v1.test.mjs'
+      - 'src/actor-runtime-memory-stream-v1.mjs'
+      - 'tests/actor-runtime-memory-stream-v1.test.mjs'
+      - 'formal/ActorRuntimeMemoryStreamV1.smt2'
+      - 'src/actor-memory-clock-v1.h'
+      - 'tests/actor-memory-clock-native-probe.c'
+      - 'tests/actor-memory-clock-wasm-probe.c'
+      - 'tests/actor-memory-clock-native-wasm.test.mjs'
+      - 'tests/actor-memory-clock-native.test.c'
+      - 'tests/run-actor-memory-clock-native-wasm.sh'
+      - 'formal/ActorMemoryClockDecimalV1.smt2'
+      - 'src/actor-memory-ledger-v1.h'
+      - 'tests/actor-memory-ledger-probe.c'
+      - 'tests/actor-memory-ledger-v1.test.mjs'
+      - 'tests/actor-memory-ledger-wasm-probe.c'
+      - 'formal/ActorMemoryAdmissionReentrancyV1.smt2'
+      - 'formal/ActorMemoryLedgerV1.smt2'
+      - 'tests/ActorMemoryLedgerOracle.java'
+      - 'tests/ActorMemoryStreamClockOracle.java'
+      - 'tests/actor-runtime-memory-stream-cross-language.mjs'
+      - 'formal/ActorMemoryLedgerDeltaV1.smt2'
+      - 'src/actor-memory-ledger-delta-v1.h'
+      - 'src/actor-memory-ledger-delta-v1.mjs'
+      - 'tests/actor-memory-ledger-delta-probe.c'
+      - 'tests/actor-memory-ledger-delta-wasm.c'
+      - 'tests/actor-memory-ledger-delta-v1.test.mjs'
+      - 'formal/ActorMemoryLedgerDeltaMachineV1.smt2'
+      - 'formal/ActorRuntimeMemoryObservation.smt2'
+      - 'formal/replay_actor_memory_mutations.mjs'
+      - 'docs/actor-runtime-memory-observation-v1.md'
+      - '.github/workflows/actor-runtime-memory-observation-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference-and-smt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify exact head and source blobs
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object contracts/actor-runtime-memory-observation-v1.json)" = 'e5f240cdc6d64a4aadcaa191c239e7a9c42f17ca'
+          test "$(git hash-object src/actor-runtime-memory-observation.mjs)" = 'c8f91c0daa693e9071b55307df71ebf2fca63f53'
+          test "$(git hash-object formal/ActorRuntimeMemoryObservation.smt2)" = 'dd8488e2de86b3e7199641d5caae0f682d195535'
+          test "$(git hash-object tests/actor-runtime-memory-observation-v1.test.mjs)" = '00bb015ad38c74b6ea13314c8f75968d5d6417b9'
+          test "$(git hash-object formal/replay_actor_memory_mutations.mjs)" = '1166ac7d2bff3e99d6380549329718b6343652a2'
+          test "$(git hash-object tests/actor-runtime-memory-input-bounds-v1.test.mjs)" = 'b1257062913af12a45aaf773894b76a3fcf42da5'
+          test "$(git hash-object src/actor-runtime-memory-stream-v1.mjs)" = '7a66d829f0240843b8f121201247b30b1fb35140'
+          test "$(git hash-object tests/actor-runtime-memory-stream-v1.test.mjs)" = '104d91970b3d001b5c18620cd7cea8cf60b010f0'
+          test "$(git hash-object formal/ActorRuntimeMemoryStreamV1.smt2)" = '4d04b4d0e25aa8d454eb238e1c3437add3dcf035'
+          test "$(git hash-object src/actor-memory-clock-v1.h)" = 'd1c7aa05d1b5a02aa5eaba8e6d6727b5fc641faf'
+          test "$(git hash-object tests/actor-memory-clock-native-probe.c)" = '01d8d4a94e015a7b16532a5ce5f06049d3798e2b'
+          test "$(git hash-object tests/actor-memory-clock-wasm-probe.c)" = '12e34cb64c8354bf490565295da677b7ae2618a4'
+          test "$(git hash-object tests/actor-memory-clock-native-wasm.test.mjs)" = 'a62822094f4200700e04ca466f50071fe034f645'
+          test "$(git hash-object tests/actor-memory-clock-native.test.c)" = '59c44f9d72b16b95dcbf6d6a0f6966c679890642'
+          test "$(git hash-object tests/run-actor-memory-clock-native-wasm.sh)" = '95b2cd6957917dda381852d7dbdac91a7128abab'
+          test "$(git hash-object formal/ActorMemoryClockDecimalV1.smt2)" = '4efa32801e9922ff7c6132916c0f18f2306048f2'
+          test "$(git hash-object src/actor-memory-ledger-v1.h)" = '25440af849d0a8e2d3f550881cfb7d7d56ebc9b3'
+          test "$(git hash-object tests/actor-memory-ledger-probe.c)" = '5e70519f82710a1ffe2fe72f60e0b618000c20ce'
+          test "$(git hash-object tests/actor-memory-ledger-v1.test.mjs)" = '6f7c03e81e43c31451701621c7cd9cd41363e4fd'
+          test "$(git hash-object formal/ActorMemoryLedgerV1.smt2)" = 'ce3a70ec49c7bd60c2f6c037a2802bb65bdcb194'
+          test "$(git hash-object tests/actor-memory-ledger-wasm-probe.c)" = '063649833316b1a6657b27742c26bec9737a9bf8'
+          test "$(git hash-object formal/ActorMemoryAdmissionReentrancyV1.smt2)" = 'ff2b0dbe5f38e7a13524812e40335472cd345a1f'
+          test "$(git hash-object tests/ActorMemoryLedgerOracle.java)" = '847a6e8119b37674bab473d4d8d42ee8b2d8c5da'
+          test "$(git hash-object tests/ActorMemoryStreamClockOracle.java)" = 'c9cfc87cf2da324a8aa1c74f2bacdd6bb3dbdbd8'
+          test "$(git hash-object tests/actor-runtime-memory-stream-cross-language.mjs)" = 'e41f1e406ee188bebfc2f173390f027a992fb2a3'
+          test "$(git hash-object formal/ActorMemoryLedgerDeltaV1.smt2)" = 'cd0eff904a6cddfff3e18d3e2b417e5b95c82d5e'
+          test "$(git hash-object src/actor-memory-ledger-delta-v1.h)" = '40e744386067935d8889bed80d09e0c59ad0a5a3'
+          test "$(git hash-object src/actor-memory-ledger-delta-v1.mjs)" = 'c338c2ef60e3116a6be18b6d0ab5dc8667a49808'
+          test "$(git hash-object tests/actor-memory-ledger-delta-probe.c)" = '9dce8969443f3c896b7a04a2a41e99c912148e0f'
+          test "$(git hash-object tests/actor-memory-ledger-delta-wasm.c)" = 'b5c59591a7b8641bc78b2e6af310273e47ac5672'
+          test "$(git hash-object tests/actor-memory-ledger-delta-v1.test.mjs)" = '7a4096444a9052f3fb6df261384da0d1dac4e3fa'
+          test "$(git hash-object formal/ActorMemoryLedgerDeltaMachineV1.smt2)" = '862ec7ba2404c026e72e4f3927256dda54838593'
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+      - name: Execute source-free metadata mutation suite
+        run: |
+          set -euo pipefail
+          node --version
+          node --test tests/actor-runtime-memory-observation-v1.test.mjs tests/actor-runtime-memory-input-bounds-v1.test.mjs tests/actor-runtime-memory-stream-v1.test.mjs
+      - name: Execute SMT proof obligations
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/z3-venv"
+          "$RUNNER_TEMP/z3-venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: "z3-solver==4.13.3.0"
+          "$RUNNER_TEMP/z3-venv/bin/z3" --version | tee "$RUNNER_TEMP/z3-version.txt"
+          grep -F '4.13.3' "$RUNNER_TEMP/z3-version.txt"
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorRuntimeMemoryObservation.smt2 > "$RUNNER_TEMP/memory-observation-smt.log" 2> "$RUNNER_TEMP/memory-observation-smt.stderr"
+          test ! -s "$RUNNER_TEMP/memory-observation-smt.stderr"
+          cat "$RUNNER_TEMP/memory-observation-smt.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat unsat unsat unsat unsat unsat unsat unsat sat | diff -u - "$RUNNER_TEMP/memory-observation-smt.log"
+      - name: Replay ten definition-only SMT mutations
+        run: |
+          set -euo pipefail
+          node formal/replay_actor_memory_mutations.mjs "$RUNNER_TEMP/z3-venv/bin/z3"
+      - name: Verify stream admission and failure atomicity model
+        run: |
+          set -euo pipefail
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorRuntimeMemoryStreamV1.smt2 > "$RUNNER_TEMP/memory-stream-smt.log" 2> "$RUNNER_TEMP/memory-stream-smt.stderr"
+          test ! -s "$RUNNER_TEMP/memory-stream-smt.stderr"
+          cat "$RUNNER_TEMP/memory-stream-smt.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/memory-stream-smt.log"
+      - name: Execute portable native and Wasm clock admission
+        run: |
+          set -euo pipefail
+          bash tests/run-actor-memory-clock-native-wasm.sh
+      - name: Verify checked decimal arithmetic model
+        run: |
+          set -euo pipefail
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorMemoryClockDecimalV1.smt2 > "$RUNNER_TEMP/memory-clock-decimal-smt.log" 2> "$RUNNER_TEMP/memory-clock-decimal-smt.stderr"
+          test ! -s "$RUNNER_TEMP/memory-clock-decimal-smt.stderr"
+          cat "$RUNNER_TEMP/memory-clock-decimal-smt.log"
+          printf '%s\n' unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/memory-clock-decimal-smt.log"
+      - name: Execute stable ledger differential and formal model (JS, native, Wasm, JVM)
+        run: |
+          set -euo pipefail
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined tests/actor-memory-ledger-probe.c -o "$RUNNER_TEMP/ledger-probe"
+          clang --target=wasm32-unknown-unknown -std=c11 -O2 -Wall -Wextra -Werror \
+            -nostdlib -Wl,--no-entry -Wl,--export-memory \
+            -Wl,--export=ledger_input -Wl,--export=ledger_reset -Wl,--export=ledger_admit \
+            -Wl,--export=ledger_tick -Wl,--export=ledger_initialized -Wl,--export=ledger_known \
+            -Wl,--export=ledger_allocated -Wl,--export=ledger_freed \
+            tests/actor-memory-ledger-wasm-probe.c -o "$RUNNER_TEMP/ledger-probe.wasm"
+          java -version
+          node tests/actor-runtime-memory-stream-cross-language.mjs
+          ATTO_LEDGER_JAVA="$(command -v java)" ATTO_LEDGER_PROBE="$RUNNER_TEMP/ledger-probe" ATTO_LEDGER_WASM="$RUNNER_TEMP/ledger-probe.wasm" node --test tests/actor-memory-ledger-v1.test.mjs
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorMemoryLedgerV1.smt2 > "$RUNNER_TEMP/memory-ledger-smt.log" 2> "$RUNNER_TEMP/memory-ledger-smt.stderr"
+          test ! -s "$RUNNER_TEMP/memory-ledger-smt.stderr"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/memory-ledger-smt.log"
+          cat "$RUNNER_TEMP/memory-ledger-smt.log"
+      - name: Verify stable-domain ledger delta arithmetic
+        run: |
+          set -euo pipefail
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorMemoryLedgerDeltaV1.smt2 > "$RUNNER_TEMP/memory-ledger-delta-smt.log" 2> "$RUNNER_TEMP/memory-ledger-delta-smt.stderr"
+          test ! -s "$RUNNER_TEMP/memory-ledger-delta-smt.stderr"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/memory-ledger-delta-smt.log"
+          cat "$RUNNER_TEMP/memory-ledger-delta-smt.log"
+      - name: Execute checked ledger deltas and machine-width proof
+        run: |
+          set -euo pipefail
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined tests/actor-memory-ledger-delta-probe.c -o "$RUNNER_TEMP/delta-native"
+          clang --target=wasm32-unknown-unknown -std=c11 -O2 -Wall -Wextra -Werror -nostdlib -Wl,--no-entry -Wl,--export=delta -Wl,--export=allocated -Wl,--export=freed -Wl,--export=net tests/actor-memory-ledger-delta-wasm.c -o "$RUNNER_TEMP/delta.wasm"
+          ATTO_DELTA_NATIVE="$RUNNER_TEMP/delta-native" ATTO_DELTA_WASM="$RUNNER_TEMP/delta.wasm" node --test tests/actor-memory-ledger-delta-v1.test.mjs
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorMemoryLedgerDeltaMachineV1.smt2 > "$RUNNER_TEMP/delta-machine.log" 2> "$RUNNER_TEMP/delta-machine.stderr"
+          test ! -s "$RUNNER_TEMP/delta-machine.stderr"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/delta-machine.log"
+          cat "$RUNNER_TEMP/delta-machine.log"
+      - name: Verify admission reentrancy abstraction
+        run: |
+          set -euo pipefail
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorMemoryAdmissionReentrancyV1.smt2 > "$RUNNER_TEMP/memory-reentrancy-smt.log" 2> "$RUNNER_TEMP/memory-reentrancy-smt.stderr"
+          test ! -s "$RUNNER_TEMP/memory-reentrancy-smt.stderr"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/memory-reentrancy-smt.log"
+          cat "$RUNNER_TEMP/memory-reentrancy-smt.log"
+      - name: Verify exact head and clean checkout after tests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
