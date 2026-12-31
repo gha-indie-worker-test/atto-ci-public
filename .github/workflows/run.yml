@@ -20,8 +20,7 @@ jobs:
         run: |
           set +e
           f=$(find src/test -name OresSchedulerControlStarvationTest.java)
-          n=$(grep -n 'void freshlySubmittedWorkStartsWithinABoundedNumberOfFloodTurns' $f | cut -d: -f1)
-          sed -i "$((n-3)),$((n-1))s/@Test/@org.junit.jupiter.api.RepeatedTest(300)/" $f
+          many=$(printf "2, %.0s" $(seq 300)); sed -i "s/ints = {2, 8, 64}/ints = {${many}2}/" $f
           sed -i -E 's/@Timeout\([^)]*\)/@Timeout(900)/' $f; git diff --stat
           for i in 1 2 3; do (timeout 900 sh -c 'while :; do :; done' &) ; done
           mvn -B -ntp test -Dtest='OresSchedulerControlStarvationTest#freshlySubmitted*' > "$RUNNER_TEMP/log" 2>&1; echo "mvn=$?"
