@@ -1,9 +1,9 @@
-name: "cranelift canonical assignment full suite against main"
+name: "cranelift nominal shared syntax full suite against main"
 on:
   push:
-    branches: ["mirror/cranelift-canonical-assignment-20261231"]
+    branches: ["mirror/cranelift-nominal-shared-20261231"]
 concurrency:
-  group: cranelift-canonical-assignment
+  group: cranelift-nominal-shared
   cancel-in-progress: true
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["632efbc4d43e260f02de1ea47f3f98f1b9c6bf4b", "9d2bc733d45d600e31a0cf2602fb8fb4e2ffd4fe"]
+        side: ["62314e5499831bfa81fd5ca37803fe610a014f19", "4a4e0ba0f1c34eb9aeb6090d0b7962d7a2e24592", "b0d976b59130bf67a0b31d9e9eac13d220dba423", "10e810c4f7804079accbc1e107290d6f19409f73"]
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -42,7 +42,7 @@ jobs:
           if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
           cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
           grep -E '^error' log.txt | head -20
-          echo "TOTAL $(grep -E '^test result' log.txt | awk '{p+=$4; f+=$6} END {print p" passed "f" failed"}') rc=$rc"
+          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6} else odd++} END {print p" passed "f" failed"}') rc=$rc"
           grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
           grep -q '^test result' log.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
