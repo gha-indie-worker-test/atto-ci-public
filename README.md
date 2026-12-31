@@ -1,3 +1,3 @@
 # Mirror gate
 
-atto-lang/atto-common-source#588 at 75b2aef9a8e13c854cbcb1cbd1f9dc485e1ce4bb. Workflows are copied from that commit.
+atto-lang/atto-common-source#596 at f8899c190427cdb1e7cfc2eb7a66d3da8b1dba87. Workflows are copied from that commit.
