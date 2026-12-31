@@ -1,0 +1,12 @@
+; Negate equivalence of the runtime check and the mathematical four-byte range.
+(set-logic QF_BV)
+(declare-const addr (_ BitVec 32))
+(declare-const cap (_ BitVec 32))
+(assert (bvuge cap (_ bv4 32)))
+(assert (bvule cap (_ bv256 32)))
+(define-fun allow () Bool (bvule addr (bvsub cap (_ bv4 32))))
+(define-fun end33 () (_ BitVec 33) (bvadd ((_ zero_extend 1) addr) (_ bv4 33)))
+(assert (or (distinct allow (bvule end33 ((_ zero_extend 1) cap)))
+            (and allow (bvugt end33 (_ bv256 33)))
+            (and allow (bvult (bvadd addr (_ bv3 32)) addr))))
+(check-sat)

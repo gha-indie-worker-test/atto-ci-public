@@ -1,0 +1,10 @@
+; Both directions over every 64-bit state and retained message.
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const m (_ BitVec 64))
+(define-fun f ((v (_ BitVec 64))) (_ BitVec 64)
+ (bvxor (bvadd v m) m))
+(define-fun r ((v (_ BitVec 64))) (_ BitVec 64)
+ (bvsub (bvxor v m) m))
+(assert (or (distinct (r (f x)) x) (distinct (f (r x)) x)))
+(check-sat)

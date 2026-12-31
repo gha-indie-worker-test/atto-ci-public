@@ -1,0 +1,15 @@
+name: mirror atab-verification 83fe1f49
+on: {push: {branches: ["mirror/atab-verification-83fe1f49"]}}
+permissions: {contents: read}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: echo SOURCE_SHA=83fe1f49cb1c8a02dd77fc47b379ca79423121cd
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          for m in smt/access.smt2 smt/prefix.smt2; do test "$(z3 "$m")" = unsat; done
+          r=$(z3 smt/mask.smt2); echo "$r"; test "$r" = "$(printf 'unsat\nunsat\nunsat\nunsat')"
+      - run: sh reversible/test.sh
