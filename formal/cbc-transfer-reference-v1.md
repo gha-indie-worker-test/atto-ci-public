@@ -1,0 +1,11 @@
+# CBC transfer reference checks v1 (draft)
+
+Companion to [#642](https://github.com/atto-lang/atto-spec/pull/642), [#631](https://github.com/atto-lang/atto-spec/pull/631) and [#641](https://github.com/atto-lang/atto-spec/pull/641). New independent host reference only. No grammar changes. Do not replace the checked-withdrawal affine VC transport/checker already proposed in #631. The fixed coefficient identities here are local arithmetic sanity checks, not a second generic proof protocol.
+
+Run: `node formal/cbc-transfer-reference-v1.mjs`.
+
+Evidence boundary: exhaustive finite input/result search for M=8; explicit i64 endpoints; exact BigInt arithmetic; independent finite admission oracle; six incorrect outputs (including a conservation-preserving wrong result); four nonnegative affine coefficient identities and two certificate mutations. On every admitted finite input exactly one output pair satisfies the relation. For arbitrary mathematical M, existence follows by choosing (x-a,y+a); the four range inequalities follow from the nonnegative combinations checked by the reference, and uniqueness follows from the two coordinate equalities. The domain is nonempty (zero balances and zero amount, distinct identities). This is a mathematical argument plus machine-checked fixed identities, not independently checked compiler-generated VCs or an end-to-end formal proof.
+
+No actor transaction, durability, replay, cross-owner atomicity, authorization or machine-lowering implementation is supplied. TR-13 through TR-16 remain target obligations; model identity equality is just an explicit Boolean abstraction, not an authority witness. No claim of all-backend parity, native AOT or zero GC. Later qualification must use production VC extraction and independent exact-artifact evidence under #631, then one-owner atomic publication and a separately specified durable protocol.
+
+Initial execution of the exact JS functions in the connector's JS runtime: {"inputs":2662,"success":285,"relations":23085,"boundaries":8,"mutants":6,"affineIdentities":4,"certificateNegativeControls":2}. Not a Node CLI invocation or CI receipt. Exact-head repository checks remain NOT_EXECUTED until actual material steps are recorded.

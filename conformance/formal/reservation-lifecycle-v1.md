@@ -1,0 +1,3 @@
+# Candidate allocation reservation lifecycle
+
+Two independently identified ledger entries share one physical cap. Reserve only an empty entry at its current generation; refund only the exact live charge with the matching generation after actual reclamation. Advance generation atomically on reclaim. This is a serialized commit-point abstraction, not a proof of concurrent linearizability, identity authorization, actual reclaim, allocation or machine-width generation exhaustion. Production implementation must retire an identity before generation overflow, and synchronize transitions. Bounded enumeration executed in JS: {"cases":297000,"admitted":4320,"denied":292680,"duplicateRefundDenied":2160}. Eight UNSAT and two SAT SMT checks expected; hosted solver execution pending.

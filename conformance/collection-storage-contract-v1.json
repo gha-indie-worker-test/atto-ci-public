@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "language": "AttoLang",
+  "feature": "collection-storage-contract-v1",
+  "contract": "language/collection-storage-contract-v1.md",
+  "status": "TARGET_ONLY_NOT_EXECUTED",
+  "notes": [
+    "Each case is a semantic target, NOT executable .atto source and NOT evidence of backend support.",
+    "Backends must add checked .atto fixtures plus executed compiler/guest receipts before any status changes.",
+    "An allocation counter that is absent is NOT_MEASURED, not zero.",
+    "Cases use the contract's kind names: Array<T,N>, FixedVector<T,N>, GrowableVector<T>, SmallVector<T,N>, Vector<T> (persistent).",
+    "Placement cases are semantic obligations; the contract does not fix a descriptor ABI."
+  ],
+  "backendStatus": {
+    "atto-source.java": "NOT_EXECUTED",
+    "atto-source.llvm": "NOT_EXECUTED",
+    "atto-runtime.wasm": "NOT_EXECUTED",
+    "atto-source.net": "NOT_EXECUTED"
+  },
+  "cases": [
+    {
+      "id": "CS01",
+      "name": "empty-growable-zero-admissions",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Constructing an empty GrowableVector<T> or a zero-length Array<T> performs zero dynamic storage admissions; a zero-capacity form may use a non-dereferenceable sentinel.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS02",
+      "name": "descriptor-not-identity",
+      "phase": "ir-inspect",
+      "expect": "accept",
+      "requirement": "Array<T,N>, GrowableVector<T> and SmallVector<T,N> values are fixed descriptors (storage handle, live length, capacity) placed in registers, frame slots or inline fields, not implicit identity-class heap objects.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS03",
+      "name": "fixed-capacity-inline",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Array<T,N> and FixedVector<T,N> keep their elements inline in the enclosing value with zero dynamic storage admissions, including when the enclosing value is an actor, arena, continuation or static object.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS04",
+      "name": "fixed-capacity-overflow",
+      "phase": "compile-and-run",
+      "expect": "reject",
+      "requirement": "Pushing past N in FixedVector<T,N>, or past the exact length in Array<T,N>, reports an explicit capacity error; it must not resize, wrap, spill or silently drop.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS05",
+      "name": "geometric-growth",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Repeated push on GrowableVector<T> grows capacity geometrically; a bulk build of the same length uses a bounded number of admissions, not one per element.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS06",
+      "name": "failure-atomic-push",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "A push that must grow reserves the full replacement extent before publication; a failed allocation preserves the source descriptor, live length and elements, and releases any temporary exactly once.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS07",
+      "name": "clear-retains-capacity",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Clearing a growable collection sets live length to zero and retains capacity; the next push within capacity performs no new admission.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS08",
+      "name": "owned-buffer-move-no-copy",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Converting or taking an owned growable buffer transfers its storage handle without copying element bytes.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS09",
+      "name": "copy-is-fresh-allocation",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "A shallow copy of a growable collection yields an independent buffer and performs a fresh admission; it is never an implicit share.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS10",
+      "name": "smallvector-no-spill",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "A SmallVector<T,N> holding at most N elements performs zero dynamic storage admissions.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS11",
+      "name": "smallvector-spill-once",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Spilling past N copies each element exactly once, preserves logical order, performs one admitted allocation, and requires admitted allocation authority.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS12",
+      "name": "inline-address-escape",
+      "phase": "compile-reject",
+      "expect": "reject",
+      "requirement": "An inline buffer address may not escape its enclosing value or survive a spill or owner move; such a view is rejected rather than left dangling.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS13",
+      "name": "promote-bounded-nonescaping",
+      "phase": "ir-inspect",
+      "expect": "accept",
+      "requirement": "A bounded, nonescaping local buffer is eligible for frame or enclosing-value placement and must not force an allocator-backed admission.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS14",
+      "name": "placement-denied-when-escaping",
+      "phase": "ir-inspect",
+      "expect": "accept",
+      "requirement": "A buffer that is returned, stored in a field or collection, captured, or sent is not placed in a frame slot even when bounded.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS15",
+      "name": "await-moves-buffer-to-continuation",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "A buffer live across await moves into an actor-owned continuation frame; that admission is outside @noalloc and is counted.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS16",
+      "name": "actor-send-moves-handle",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Sending a collection to an admitted actor moves the buffer handle or serializes it; no frame buffer and no borrowed view crosses the boundary.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS17",
+      "name": "exhaustion-no-fallback",
+      "phase": "compile-and-run",
+      "expect": "reject",
+      "requirement": "When the selected allocator or region cannot satisfy a reservation, the operation fails explicitly and does not allocate from another domain, an ambient heap, or a host collector.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS18",
+      "name": "noalloc-reserve-then-push",
+      "phase": "ir-inspect",
+      "expect": "accept",
+      "requirement": "@noalloc is satisfiable on a callable that reserves once and then pushes within capacity, including clear, length and indexing.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS19",
+      "name": "noalloc-growable-push-rejected",
+      "phase": "compile-reject",
+      "expect": "reject",
+      "requirement": "@noalloc is rejected on a path whose push may grow or spill, or that hides a backing-object admission.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS20",
+      "name": "pinned-buffer-not-relocated",
+      "phase": "compile-reject",
+      "expect": "reject",
+      "requirement": "A pinned buffer is not promoted, spilled, compacted or relocated while the pin is live; the transfer is rejected as a pin-boundary violation.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS21",
+      "name": "aot-static-storage-lowering",
+      "phase": "ir-inspect",
+      "expect": "accept",
+      "requirement": "Construct, grow, spill, relocate and destroy paths are fully monomorphized before code generation; the artifact needs no reflection, boxing, interpreter, JIT or runtime code generation for collection storage.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS22",
+      "name": "runtime-sized-frame-rejected",
+      "phase": "compile-reject",
+      "expect": "reject",
+      "requirement": "A runtime-sized frame object (VLA-equivalent) is rejected; frame placement requires a compile-time bound and stack slots are placed at function entry.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS23",
+      "name": "spill-static-branch",
+      "phase": "ir-inspect",
+      "expect": "accept",
+      "requirement": "An inline-to-spilled transition compiles to a static branch over a fixed descriptor, not a runtime container lookup that could select an unmonomorphized path.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS24",
+      "name": "no-blocking-acquire-in-turn",
+      "phase": "compile-reject",
+      "expect": "reject",
+      "requirement": "A turn, task or carrier may not block, park a host thread or busy-spin on a collection or allocator; a synchronous critical section requires already-ready acquisition.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS25",
+      "name": "no-user-code-under-guard",
+      "phase": "compile-reject",
+      "expect": "reject",
+      "requirement": "No destructor, user callback, allocator callback, host finalizer or IO completion may run while a collection guard is held, including during growth or relocation.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS26",
+      "name": "relocation-publish-once",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Relocation publishes the new descriptor once and retires the old allocation once; concurrent readers observe the old or new descriptor and never a partial element set.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS27",
+      "name": "stale-epoch-fails-closed",
+      "phase": "instrumented-run",
+      "expect": "reject",
+      "requirement": "A handle whose owner domain, generation or storage epoch is stale rejects instead of aliasing a live or recycled allocation.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS28",
+      "name": "bounded-progress-no-retry",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "Growth, spill, admission and reclamation have explicit bounded outcomes; unbounded retry or spin is absent and exhaustion reports failure without waiting forever.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS29",
+      "name": "control-priority-no-starvation",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "A flood of high-priority notices cannot starve ordinary DATA collection work, escalation timers or shutdown under the configured admission policy.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    },
+    {
+      "id": "CS30",
+      "name": "cancellable-waiter-settles-once",
+      "phase": "instrumented-run",
+      "expect": "accept",
+      "requirement": "A waiting collection operation is cancellable and settles exactly once; a losing select arm or cancelled waiter releases its reservation without double grant or leak.",
+      "fixture_status": "TARGET_ONLY_NOT_EXECUTED"
+    }
+  ],
+  "receiptRequirements": [
+    "Exact source tree SHA and compiler head per backend.",
+    "Executed positive fixtures plus no-artifact negative checks.",
+    "Allocation counters distinguishing guest admissions/bytes from host allocation.",
+    "Peak live bytes and admission count for growth cases; p50/p99 where a latency claim is made.",
+    "IR inspection evidence for placement cases (frame, enclosing value, cell).",
+    "Receipts recorded in atto-platform-conformance; parse-only or host-only checks are insufficient."
+  ]
+}

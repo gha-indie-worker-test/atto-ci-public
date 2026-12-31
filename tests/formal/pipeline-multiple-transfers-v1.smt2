@@ -1,0 +1,97 @@
+; Arbitrary product arity n and arbitrary observed component k.
+; Transfer may select multiple different components, one per transition.
+; This overapproximates operations on components other than k.
+(set-logic QF_LIA)
+(declare-const n Int)
+(declare-const k Int)
+(declare-const j Int)
+(declare-const p Int)
+(declare-const i Int)
+(declare-const c Int)
+(declare-const s Int)
+(declare-const pp Int)
+(declare-const ii Int)
+(declare-const cc Int)
+(declare-const ss Int)
+; phases: evaluate=0, guard=1, selected=2, cleanup=3, retired=4.
+; observed component: uninitialized=0, live=1, moved=2, destroyed=3.
+(define-fun inv ((p Int) (i Int) (c Int) (s Int)) Bool
+ (and (> n 0) (<= 0 k) (< k n) (<= 0 p 4) (<= 0 c i n)
+      (=> (<= p 2) (= c i))
+      (=> (or (= p 1) (= p 2)) (= i n))
+      (=> (= p 4) (= c 0))
+      (=> (>= k i) (= s 0))
+      (=> (< k i) (and (<= 1 s 3)
+        (=> (<= p 1) (= s 1))
+        (=> (< k c) (or (= s 1) (= s 2)))
+        (=> (>= k c) (or (= s 2) (= s 3)))))))
+(define-fun same () Bool (and (= ii i) (= cc c) (= ss s)))
+(define-fun step () Bool
+ (or
+  (and (= p 0) (< i n) (= pp 0) (= ii (+ i 1)) (= cc (+ c 1)) (= ss (ite (= k i) 1 s)))
+  (and (= p 0) (= i n) (= pp 1) same)
+  (and (= p 0) (< i n) (= pp 3) same)
+  (and (= p 1) (= pp 1) same)
+  (and (= p 1) (= pp 2) same)
+  (and (= p 1) (= pp 3) same)
+  (and (= p 2) (<= 0 j) (< j i) (=> (= j k) (= s 1))
+       (= pp 2) (= ii i) (= cc c) (= ss (ite (= j k) 2 s)))
+  (and (= p 2) (= pp 3) same)
+  (and (= p 3) (> c 0) (= pp 3) (= ii i) (= cc (- c 1))
+       (= ss (ite (and (= k (- c 1)) (= s 1)) 3 s)))
+  (and (= p 3) (= c 0) (= pp 4) same)))
+; Initialization.
+(push)
+(assert (and (> n 0) (<= 0 k) (< k n) (= p 0) (= i 0) (= c 0) (= s 0)))
+(assert (not (inv p i c s)))
+(check-sat)
+(pop)
+; Induction over all modeled steps.
+(push)
+(assert (inv p i c s))
+(assert step)
+(assert (not (inv pp ii cc ss)))
+(check-sat)
+(pop)
+; Every initialized slot accounted for on retirement.
+(push)
+(assert (inv p i c s))
+(assert (and (= p 4) (< k i) (not (or (= s 2) (= s 3)))))
+(check-sat)
+(pop)
+; Terminal component states cannot change.
+(push)
+(assert (inv p i c s))
+(assert step)
+(assert (and (or (= s 2) (= s 3)) (not (= s ss))))
+(check-sat)
+(pop)
+; No valid transition moves an observed component twice.
+(push)
+(assert (inv p i c s))
+(assert (and (= p 2) (= j k) (= s 2) (= pp 2) (= ii i) (= cc c) (= ss 2)))
+; Explicitly test the transfer operation's admission precondition.
+(assert (=> (= j k) (= s 1)))
+(check-sat)
+(pop)
+; Negative: dropping the transfer admission gate admits a repeated move.
+(push)
+(assert (inv p i c s))
+(assert (and (= p 2) (= j k) (= s 2) (= pp 2) (= ii i) (= cc c) (= ss 2)))
+(check-sat)
+(pop)
+; Negative: drop a moved component during cleanup.
+(push)
+(assert (inv p i c s))
+(assert (and (= p 3) (> c 0) (= k (- c 1)) (= s 2) (= pp 3) (= ii i) (= cc (- c 1)) (= ss 3)))
+; Both terminal states satisfy the ledger; identity stability is separate.
+(assert (not (= s ss)))
+(check-sat)
+(pop)
+; Negative: retire before reverse cleanup drains live slots.
+(push)
+(assert (inv p i c s))
+(assert (and (= p 3) (> c 0) (= pp 4) same))
+(assert (not (inv pp ii cc ss)))
+(check-sat)
+(pop)

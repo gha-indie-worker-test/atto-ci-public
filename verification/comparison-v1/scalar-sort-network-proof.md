@@ -1,0 +1,10 @@
+# Fixed scalar sort-network qualification
+
+Scope: the adjacent compare-exchange schedule used by JS #475 and Forge #519 for mutable bounded signed-i64 arrays of length 1..16. These are model obligations, not proof that arbitrary compiler IR or machine instructions implement the model.
+
+Replay: node scalar-sort-network-smt.mjs > network.smt2; z3 -smt2 network.smt2.
+Exact generator Git blob 8d486de88c500664aa8ec9c5bf10434d5072c33d; generated SMT-LIB blob ca23007bffcc09420c0b2d96234f7d98eb1e0d1c. Local libz3 4.13.3.0 evaluated the full generated model on 2026-12-03: 33 UNSAT then 2 SAT; exact ordered results asserted.
+
+Three local safety obligations: signed-i64 threshold commutation for min and max over arbitrary input and threshold; clamped Forge frame-slot bounds for every admitted n/pass/j, with selector slot excluded; strict comparisons never swap equal values. Thirty network obligations: both directions for each n=2..16, symbolic Boolean inputs. n=1 is trivially sorted. For any signed-i64 inversion in an output, a threshold between its two values maps the inversion to a Boolean inversion. Since the threshold operation commutes with compare-exchanges and every Boolean network is sorted, no signed-i64 inversion exists under this model. Every compare-exchange permutes its two inputs; by adjacency and strictness, equal identities cannot cross. Fixed schedule terminates after n(n-1)/2 compare-exchanges, at most 120 for n=16. Two SAT mutants omit the final pass for length 3, one per direction; solver detects unsorted output.
+
+Local Forge actual emitter header 87b4d8002dfe88ba4f55685326b5b7ca91876a9b separately executed 737 linked native guest cases per GCC/Clang build, 14 compile rejection controls, and three pinned shared fixture outcomes. Clang sanitizers apply to the compiler header harness; emitted machine code is not instrumented. Full CLI and exact-tree hosted tests remain NOT_EXECUTED. The formal network model is not an instruction-level refinement proof. No private source export.

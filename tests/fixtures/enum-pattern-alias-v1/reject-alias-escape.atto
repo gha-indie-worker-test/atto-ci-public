@@ -1,0 +1,19 @@
+use namespace jobs;
+
+define enum WorkerMsg {
+    Run { job_id: u64, payload: Bytes },
+    Stop
+}
+
+declare actor Worker;
+
+mtd (Worker self) receive(ActorMail<WorkerMsg> mail): void {
+    do match mail.value over
+        on Run as r -> {
+            // ERROR: a borrowed view must not cross an actor mailbox boundary
+            val observer = spawn Worker();
+            observer.send(r);
+        }
+        on Stop -> {}
+    end
+}

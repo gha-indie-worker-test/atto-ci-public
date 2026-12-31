@@ -1,0 +1,144 @@
+// Exact host registry validation; never compiler/guest evidence.
+import { readFileSync } from 'node:fs';
+const expected = [
+  [
+    "caesium_frequency",
+    "9192631770",
+    0,
+    [
+      0,
+      0,
+      -1,
+      0,
+      0,
+      0,
+      0
+    ],
+    "Hz"
+  ],
+  [
+    "speed_of_light",
+    "299792458",
+    0,
+    [
+      1,
+      0,
+      -1,
+      0,
+      0,
+      0,
+      0
+    ],
+    "m/s"
+  ],
+  [
+    "planck_constant",
+    "662607015",
+    -42,
+    [
+      2,
+      1,
+      -1,
+      0,
+      0,
+      0,
+      0
+    ],
+    "J*s"
+  ],
+  [
+    "elementary_charge",
+    "1602176634",
+    -28,
+    [
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0
+    ],
+    "C"
+  ],
+  [
+    "boltzmann_constant",
+    "1380649",
+    -29,
+    [
+      2,
+      1,
+      -2,
+      0,
+      -1,
+      0,
+      0
+    ],
+    "J/K"
+  ],
+  [
+    "avogadro_constant",
+    "602214076",
+    15,
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      -1,
+      0
+    ],
+    "mol^-1"
+  ],
+  [
+    "luminous_efficacy",
+    "683",
+    0,
+    [
+      -2,
+      -1,
+      3,
+      0,
+      0,
+      0,
+      1
+    ],
+    "lm/W"
+  ]
+];
+const derived = [
+  [
+    "molar_gas_constant",
+    [
+      "avogadro_constant",
+      "boltzmann_constant"
+    ],
+    "J/(mol*K)"
+  ],
+  [
+    "faraday_constant",
+    [
+      "avogadro_constant",
+      "elementary_charge"
+    ],
+    "C/mol"
+  ]
+];
+function verify(r){const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);const req=(ok,msg)=>{if(!ok)throw Error(msg)};req(r.schema_version===1&&r.status==="TARGET_NOT_EXECUTED","status");req(r.source==="https://www.bipm.org/en/publications/si-brochure","source");req(eq(r.axis_order,["length","mass","time","electric_current","temperature","amount_of_substance","luminous_intensity"]),"axes");req(Array.isArray(r.defining_constants)&&r.defining_constants.length===7,"constants");const m=new Map();for(const [id,c,e,d,u] of expected){const matches=r.defining_constants.filter(x=>x.id===id);req(matches.length===1,id+" missing/duplicate");const x=matches[0];req(x.coefficient===c&&x.exponent10===e&&eq(x.dimension,d)&&x.unit===u&&x.exact===true,id);if(id==="luminous_efficacy")req(x.reference_frequency_hz==="540000000000000","reference frequency");m.set(id,x)}req(Array.isArray(r.derived_constants)&&r.derived_constants.length===2,"derived count");for(const [id,product,unit] of derived){const a=r.derived_constants.filter(x=>x.id===id);req(a.length===1,id);const x=a[0];const p=product.map(k=>m.get(k));req(eq(x.product,product)&&x.unit===unit&&x.coefficient===String(BigInt(p[0].coefficient)*BigInt(p[1].coefficient))&&x.exponent10===p[0].exponent10+p[1].exponent10,id+" product");}req(eq(Object.keys(r.backends).sort(),["java","llvm","wasm","forge","net","cranelift","rs","js","hdl","realtime","atto"].sort())&&Object.values(r.backends).every(s=>s==="NOT_EXECUTED"),"backend evidence");}
+const registry=JSON.parse(readFileSync(new URL('../conformance/engineering-si-constants-v1.json',import.meta.url),'utf8'));
+verify(registry);
+const mutations=[x=>x.defining_constants.pop(),
+x=>x.defining_constants[0].coefficient="9192631771",
+x=>x.defining_constants[2].exponent10=-41,
+x=>x.defining_constants[4].dimension[4]=1,
+x=>x.defining_constants[6].reference_frequency_hz="1",
+x=>x.derived_constants[0].coefficient="1",
+x=>x.derived_constants[1].product.reverse(),
+x=>x.backends.java="PASS",
+x=>delete x.backends.hdl,
+x=>x.status="PASS",
+x=>x.axis_order.reverse(),
+x=>x.defining_constants[0].exact=false];
+for (const mutate of mutations) { const copy=JSON.parse(JSON.stringify(registry)); mutate(copy); let rejected=false; try {verify(copy)} catch {rejected=true} if(!rejected) throw Error('registry mutation survived'); }
+console.log('SI seed: seven defining constants, two exact products, twelve negative checks; HOST ONLY');

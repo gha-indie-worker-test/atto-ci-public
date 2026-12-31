@@ -1,0 +1,63 @@
+; Abstract unbounded integer ledger, not production scheduler evidence.
+; A capture is either owned by frame, pinned in recovery, transferred, or released.
+; Child loans are independent obligations, not extra owners.
+(set-logic QF_LIA)
+(declare-const n Int)
+(declare-const f Int)
+(declare-const p Int)
+(declare-const t Int)
+(declare-const r Int)
+(declare-const l Int)
+(declare-const nf Int)
+(declare-const np Int)
+(declare-const nt Int)
+(declare-const nr Int)
+(declare-const nl Int)
+(define-fun inv ((f Int) (p Int) (t Int) (r Int) (l Int)) Bool
+  (and (>= n 0) (>= f 0) (>= p 0) (>= t 0) (>= r 0) (>= l 0)
+       (= (+ f p t r) n) (=> (> l 0) (> (+ f p) 0))))
+(define-fun transition () Bool
+  (or
+    ; pin a frame-owned capture for recovery
+    (and (> f 0) (= nf (- f 1)) (= np (+ p 1)) (= nt t) (= nr r) (= nl l))
+    ; child acknowledges an outstanding loan
+    (and (> l 0) (= nf f) (= np p) (= nt t) (= nr r) (= nl (- l 1)))
+    ; release frame capture after all child loans settle
+    (and (> f 0) (= l 0) (= nf (- f 1)) (= np p) (= nt t) (= nr (+ r 1)) (= nl l))
+    ; release recovery capture after all child loans settle
+    (and (> p 0) (= l 0) (= nf f) (= np (- p 1)) (= nt t) (= nr (+ r 1)) (= nl l))
+    ; transfer a frame-owned pending result after all child loans settle
+    (and (> f 0) (= l 0) (= nf (- f 1)) (= np p) (= nt (+ t 1)) (= nr r) (= nl l))))
+(echo "initialization: expect unsat")
+(push)
+(assert (and (>= n 0) (>= l 0) (=> (> l 0) (> n 0))))
+(assert (not (inv n 0 0 0 l)))
+(check-sat)
+(pop)
+(echo "inductive step: expect unsat")
+(push)
+(assert (inv f p t r l))
+(assert transition)
+(assert (not (inv nf np nt nr nl)))
+(check-sat)
+(pop)
+(echo "retirement conservation: expect unsat")
+(push)
+(assert (inv f p t r l))
+(assert (= f 0)) (assert (= p 0)) (assert (= l 0))
+(assert (not (= (+ t r) n)))
+(check-sat)
+(pop)
+(echo "negative control: release last owner while loan live: expect sat")
+(push)
+(assert (inv f p t r l))
+(assert (= f 1)) (assert (= p 0)) (assert (> l 0))
+(assert (not (inv (- f 1) p t (+ r 1) l)))
+(check-sat)
+(pop)
+(echo "negative control: double-count transferred capture: expect sat")
+(push)
+(assert (inv f p t r l)) (assert (> f 0))
+(assert (not (inv f p (+ t 1) r l)))
+(check-sat)
+(pop)

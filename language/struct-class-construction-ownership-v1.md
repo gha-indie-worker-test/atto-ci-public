@@ -1,0 +1,33 @@
+# Struct and class construction, identity, and ownership (proposed contract)
+
+Status: design target, not blanket compiler support. Extends #280 (attached constructors), #98 (receiver constructors), #170 (explicit initialization), #60 (value class proposal), #248 (const generic array profile). Reconcile these before normative merge. Ordinary classes have identity; the separate proposed value-class modifier is not silently reinterpreted.
+
+## Common construction
+For a resolved nominal owner T with an accessible constructor, T(args), T.make(args), and T.new(args) resolve the same constructor overload and lower to the same typed construction operation. Neither qualified alias is an arbitrary static method or heap allocation directive. Reserve the two names for this operation in the proposed profile; reject conflicting declarations rather than silently choosing a factory. Receiver expressions, unknown owners, inaccessible constructors, wrong argument arity/types, ambiguous overloads, and partial initialization must fail before executable output. Evaluate arguments once in source order, including named arguments subject to the existing named-call rules. Do not introduce an implicit default constructor that bypasses invariants.
+
+For structs, direct construction yields a nominal value. Class construction yields a fresh logical identity, regardless of storage placement. Preserve existing class prefix new C(args) where supported; explicit new T(args) at storage is a separate placement operation using the same initialization invariants. Do not admit prefix new T(args) for structs without explicit placement. Constructor aliases are ordinary value expressions, not a replacement spelling for the placement grammar itself. No change to binding const/val/let rules.
+
+## Identity and ownership
+Structs are nominal values without intrinsic object identity; classes are nominal identity-bearing owned objects. Both may implement methods, static methods, interfaces, traits, generics, explicit mutable access, and destructors. Structs use composition, not implementation inheritance. Class inheritance remains a separate proposed feature; no implicit dynamic dispatch or boxing. Equality of comparable structs is structural within the same nominal type; class identity is logically separate from optional value equality. Concrete identity API spelling remains open.
+
+Copy trivial values when permitted by the existing ownership rules. Do not make ordinary class assignment an unrestricted mutable alias. copy! produces independent top-level slots with transitive read-only shared field values; copy!! duplicates mutable state where copyable. Reject duplicating exclusive resources and enforce all outstanding aliases. Moves transfer ownership; borrows are scoped and generation-checked where required. No new permission to share across actor domains.
+
+## Initialization and storage
+Require complete definite initialization before self escapes, a usable value is published, or an identity is observable. On construction failure, reclaim successfully initialized owned fields once in reverse initialization order. No implicit zero initialization or destructor bypass. Deterministic destruction must preserve cleanup on normal and exceptional exits, cancellation, and actor termination subject to runtime isolation. Nontrivial destructor semantics require separate executable tests.
+
+Storage is a compiler/runtime choice: inline, stack, actor-owned heap, arena, or explicit placement. No mandatory GC or heap allocation from .make/.new; no address-based identity. Full AOT and safe escape analysis, scalar replacement, destination-passing and copy elimination are targets, not guarantees. JS host GC is not evidence of native zero-GC execution.
+
+## Qualification
+The first native implementation slice only admits qualified aliases for already-resolved nested struct constructor expressions in the closed physical placement profile. It does NOT establish general standalone class/struct construction, overload resolution, zero-argument construction, arbitrary user methods or fallible constructors. All eight backends must eventually prove those independently, with source-level positive and negative guests, exact-tree evidence, and native/AOT evidence where applicable.
+
+## Combined mutable-binding admission (proposed release gate)
+
+The motivating pattern is `let mut c = Controller.new(Capability.Dynamic);`, or `val mut c = Controller.new(Capability.Dynamic);` when the caller does not rebind the name. This section defines obligations for the proposed alias profile, not blanket admission on existing backends.
+
+- Resolve the exact nominal type and constructor before argument lowering. A nominal enum member is not an integer or same-named member of another enum. Inferred and explicitly annotated bindings must retain the same nominal type and ownership provenance. The constructor result starts as a newly owned value, not a borrow or shared alias.
+- Follow [independent binding permissions](local-binding-mutability-v1.md). Inference or alias spelling must not turn a readonly referent into a writable one, nor make a fixed binding replaceable. An exclusive loan does not transfer ownership. A rebind cannot invalidate a live loan; a failed replacement initializer must preserve the existing owner until ordinary failure cleanup.
+- A mutating instance method must receive proven exclusive receiver rights through its checked ABI, consistent with [field-sensitive effects](field-sensitive-borrow-effects-v1.md). A readonly receiver cannot write through a mutable field merely because the constructor returned a writable object. Unsupported receiver effects must reject before executable output.
+- Constructor alias and binding syntax must not manufacture a heap allocation, runtime reflection, JIT dependency or reference-count operation. Actual storage placement and cleanup require separate proof; even identical return values from guests are insufficient to establish those properties.
+- Stage admission independently per backend: baseline prefix-new plus explicit loans; four-way local binding permissions; alias normalization; exclusive receiver and argument borrowing; exact-head native/AOT cleanup evidence. Do not count legacy-profile rejection of target syntax as semantic ownership proof. A baseline pass does not advance a later stage.
+
+Shared candidate cases and bounded host reference models: [atto-platform-conformance #799](https://github.com/atto-lang/atto-platform-conformance/pull/799). The older Rust explicit-loan baseline is tracked separately in [atto-source.rs #918](https://github.com/atto-lang/atto-source.rs/pull/918). Neither draft constitutes compiler certification.

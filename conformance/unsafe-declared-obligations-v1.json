@@ -1,0 +1,237 @@
+{
+  "schema": "atto.unsafe_declared_obligations.v1",
+  "version": 1,
+  "authority": "atto-lang/atto-spec/language/unsafe-declared-obligations-v1.md",
+  "status": "proposal_only",
+  "generated_guest_evidence": false,
+  "guest_runtime_verified": false,
+  "backends": {
+    "rs": "not_executed",
+    "java": "not_executed",
+    "llvm": "not_executed",
+    "wasm": "not_executed",
+    "net": "not_executed",
+    "forge": "not_executed",
+    "cranelift": "not_executed",
+    "js": "not_executed",
+    "hdl": "not_executed"
+  },
+  "notes": "Illustrative source fragments are candidate compile/runtime scenarios, not standalone executable fixture files. 'discharge' is the route the checker must record (proven, checked_runtime, rejected). Clause spelling follows design-by-contract v1; obligation predicates are the five of registry atto.unsafe.obligations.v1 (owner decisions O1/O2, 2026-12-25). Compiler-specific harnesses must wrap and typecheck them and record exact guest evidence independently.",
+  "cases": [
+    {
+      "id": "udo_proven_accepted",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "guest_positive",
+      "policy": "require",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); ... if length > 0 then unsafe { read_at(grant.checked_ptr(), 0, length); } fi",
+      "discharge": "proven",
+      "expected": "success_with_proven_evidence_for_all_three_obligations",
+      "status": "not_executed",
+      "rattle_rfc": "RA04"
+    },
+    {
+      "id": "udo_unprovable_strict_rejected",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "require",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); ... unsafe { read_at(grant.checked_ptr(), 0, grant.length()); }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed",
+      "rattle_rfc": "RA05"
+    },
+    {
+      "id": "udo_checked_guard_traps",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "guest_negative_runtime",
+      "policy": "checked",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); ... unsafe { read_at(grant.checked_ptr(), 0, 0); }",
+      "discharge": "checked_runtime",
+      "expected": "ContractViolationError_requires_before_body",
+      "status": "not_executed",
+      "rattle_rfc": "RA06"
+    },
+    {
+      "id": "udo_intrinsic_without_contract_rejected",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "host intrinsic raw_peek declared without requires clauses; pub fnc f(RawPointer<int> p): int { unsafe { return raw_peek(p); } }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed",
+      "rattle_rfc": "RA07"
+    },
+    {
+      "id": "udo_non_executable_checked_rejected",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); ... pub fnc g(RawPointer<int> p): int { unsafe { return read_at(p, 0, 1); } }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_grant_postcondition_discharges",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "guest_positive",
+      "policy": "checked",
+      "snippet": "val RawPointer<int> base = grant.checked_ptr(); unsafe { read_at(base, 0, grant.length()); } // valid_read from checked_ptr ensures",
+      "discharge": "proven",
+      "expected": "success_valid_read_proven_index_bound_checked",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_body_relies_on_own_requires",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "guest_positive",
+      "policy": "require",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); { unsafe { return raw_load(base, index, length); } } // intrinsic obligations from enclosing clauses",
+      "discharge": "proven",
+      "expected": "success_with_proven_evidence_inside_body",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_suspension_invalidates_fact",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "val RawPointer<int> base = grant.checked_ptr(); await tick(); unsafe { read_at(base, 0, 1); }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_mutation_invalidates_fact",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "require",
+      "snippet": "val int n = buf.length(); buf.truncate(0); unsafe { read_at(buf.raw_ptr(), 0, n); }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_nested_lambda_no_inherited_fact",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); { val Fnc<int, ()> f = () -> { unsafe { return raw_load(base, index, length); } }; ... }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_unsafe_fnc_as_value_rejected",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "val Fnc<int, (RawPointer<int>, int, int)> f = read_at; unsafe { f(p, 0, 1); }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_CALL",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_solver_unknown_not_proof",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "require",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); ... unsafe { read_at(base, hash(k) % length, length); } // solver returns unknown",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_solver_timeout_checked_fallback",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "guest_positive",
+      "policy": "checked",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); ... unsafe { read_at(base, i, length); } // index bound times out, valid_read proven",
+      "discharge": "checked_runtime",
+      "expected": "success_index_bound_checked_runtime_not_proven",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_vacuous_obligation_flagged",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_diagnostic",
+      "policy": "require",
+      "snippet": "pub unsafe fnc never(int x): int requires x > 0; requires x < 0; { return x; }",
+      "discharge": "none",
+      "expected": "vacuity_diagnosed_no_proven_evidence",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_obligation_as_bool_rejected",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "pub fnc h(RawPointer<int> p): bool { return valid_read(p, 1); }",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION_KIND",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_override_strengthens_rejected",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "replacement of read_at adds requires initialized(base, length); during hot reload",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_CALL",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_tenantvm_denied_despite_proof",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "require",
+      "snippet": "untrusted TenantVM actor: if n > 0 then unsafe { read_at(base, 0, n); } fi // all obligations proven",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_DOMAIN",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_unsupported_backend_fails_closed",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); on a backend without obligation-predicate support",
+      "discharge": "rejected",
+      "expected": "E_CONTRACT_UNSUPPORTED",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_byte_extent_overflow_unprovable",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "require",
+      "snippet": "pub unsafe fnc read_at(RawPointer<int> base, int index, int length): int requires index >= 0; requires index < length; requires valid_read(base, length); ... unsafe { read_at(base, 0, huge); } // huge * size_of(int) overflows the address width",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed"
+    },
+    {
+      "id": "udo_integer_address_no_provenance",
+      "source_kind": "illustrative_fragment_not_runnable",
+      "phase": "compile_negative",
+      "policy": "checked",
+      "snippet": "val RawPointer<int> p = cast_address(4096); unsafe { read_at(p, 0, 1); } // integer address carries no provenance",
+      "discharge": "rejected",
+      "expected": "E_UNSAFE_OBLIGATION",
+      "status": "not_executed"
+    }
+  ],
+  "obligation_registry": {
+    "id": "atto.unsafe.obligations.v1",
+    "unit": "elements_of_T",
+    "predicates": [
+      "valid_read",
+      "valid_write",
+      "initialized",
+      "exclusive",
+      "outlives_call"
+    ]
+  }
+}

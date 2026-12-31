@@ -1,0 +1,66 @@
+; Abstract exact descriptor-to-occurrence join. A bit denotes an independently
+; collected occurrence, not a cryptographic digest. The algorithm deletes an
+; occurrence from the remaining map only after its descriptor is admitted.
+(set-logic QF_BV)
+(declare-const census (_ BitVec 64))
+(declare-const remaining (_ BitVec 64))
+(declare-const seen (_ BitVec 64))
+(declare-const id (_ BitVec 64))
+(define-fun zero () (_ BitVec 64) #x0000000000000000)
+(define-fun singleton () Bool
+  (and (not (= id zero)) (= (bvand id (bvsub id #x0000000000000001)) zero)))
+(define-fun inv () Bool
+  (and (= (bvor seen remaining) census) (= (bvand seen remaining) zero)))
+(define-fun allowed () Bool (and singleton (= (bvand id remaining) id)))
+(define-fun next_remaining () (_ BitVec 64) (bvand remaining (bvnot id)))
+(define-fun next_seen () (_ BitVec 64) (bvor seen id))
+; Initialization: all census members remain and none have been consumed.
+(push)
+(assert (= remaining census))
+(assert (= seen zero))
+(assert (not inv))
+(check-sat)
+(pop)
+; A valid removal preserves the exact disjoint partition.
+(push)
+(assert inv)
+(assert allowed)
+(assert (not (and (= (bvor next_seen next_remaining) census)
+                  (= (bvand next_seen next_remaining) zero))))
+(check-sat)
+(pop)
+; No duplicate or foreign occurrence can pass the remaining-map guard.
+(push)
+(assert inv)
+(assert allowed)
+(assert (or (not (= (bvand seen id) zero)) (not (= (bvand census id) id))))
+(check-sat)
+(pop)
+; A successful step removes exactly one occurrence and cannot leave it pending.
+(push)
+(assert allowed)
+(assert (or (= next_remaining remaining) (not (= (bvand next_remaining id) zero))))
+(check-sat)
+(pop)
+; Completion under the invariant implies exactly the original census was seen.
+(push)
+(assert inv)
+(assert (= remaining zero))
+(assert (not (= seen census)))
+(check-sat)
+(pop)
+; Counterexample: checking only original membership permits a repeated ID.
+(push)
+(assert inv)
+(assert singleton)
+(assert (= (bvand census id) id))
+(assert (= (bvand seen id) id))
+(check-sat)
+(pop)
+; Counterexample: accepting before remaining is empty loses an occurrence.
+(push)
+(assert inv)
+(assert (not (= remaining zero)))
+(assert (not (= seen census)))
+(check-sat)
+(pop)

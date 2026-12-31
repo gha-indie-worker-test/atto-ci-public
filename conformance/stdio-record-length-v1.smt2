@@ -1,0 +1,33 @@
+(set-logic QF_BV)
+; Unsigned 64-bit bounded append arithmetic, not an implementation proof.
+(declare-fun used () (_ BitVec 64))
+(declare-fun cap () (_ BitVec 64))
+(declare-fun len () (_ BitVec 64))
+(define-fun allowed () Bool (and (bvule used cap) (bvule len (bvsub cap used))))
+; An admitted append cannot wrap or exceed capacity.
+(push)
+(assert allowed)
+(assert (or (bvult (bvadd used len) used) (bvugt (bvadd used len) cap)))
+(check-sat)
+(pop)
+; A rejected append from a valid state must exceed cap in widened arithmetic.
+(push)
+(assert (bvule used cap))
+(assert (not allowed))
+(assert (bvule (bvadd ((_ zero_extend 1) used) ((_ zero_extend 1) len)) ((_ zero_extend 1) cap)))
+(check-sat)
+(pop)
+; Equality at the remaining-byte boundary is admitted and exactly fills cap.
+(push)
+(assert (bvule used cap))
+(assert (= len (bvsub cap used)))
+(assert (or (not allowed) (not (= (bvadd used len) cap))))
+(check-sat)
+(pop)
+; Mutation: a wrapped post-add comparison alone can accept overflow.
+(push)
+(assert (bvule used cap))
+(assert (bvule (bvadd used len) cap))
+(assert (not allowed))
+(check-sat)
+(pop)

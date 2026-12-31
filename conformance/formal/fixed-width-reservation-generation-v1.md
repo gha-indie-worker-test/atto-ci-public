@@ -1,0 +1,3 @@
+# Fixed-width generation lifecycle candidate
+
+Use unsigned 64-bit generations, with zero invalid and maximum permanently retired. A live entry cannot have maximum generation; authorized matching reclaim advances once and leaves an empty entry. At MAX-1 reclaim retires the slot rather than wrapping. This is a serialized, per-entry abstraction with a fixed identity and assumed external authority, not concurrent or physical allocator proof. Six UNSAT obligations and three SAT controls expected. Bounded 8-bit exhaustive enumeration executed in JS: 130304 states, 254 matching refunds, 1 retirement. Hosted proof pending.

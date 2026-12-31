@@ -1,0 +1,81 @@
+; Abstract single-descriptor, one-ready-frame publication model.
+; Counts only valid UTF-8 records; invalid records are outside this proof.
+; Not a concrete memory model or scheduler/liveness proof.
+(set-logic QF_LIA)
+(declare-const ready Bool)
+(declare-const physical Bool)
+(declare-const staged Bool)
+(declare-const revoked Bool)
+(declare-const demand Bool)
+(declare-const produced Int)
+(declare-const delivered Int)
+(declare-const discarded Int)
+(define-fun count ((b Bool)) Int (ite b 1 0))
+(define-fun inv ((r Bool)(p Bool)(s Bool)(v Bool)(d Bool)(n Int)(out Int)(lost Int)) Bool
+  (and (=> r p) (=> s (not p)) (=> v (and (not s) (not d)))
+       (>= n 0) (>= out 0) (>= lost 0)
+       (= n (+ out lost (count r) (count s)))))
+(assert (inv ready physical staged revoked demand produced delivered discarded))
+; Base state.
+(push)
+(assert (not (inv false false false false false 0 0 0)))
+(check-sat)
+(pop)
+; Start physical demand, only when no record is already staged.
+(push)
+(assert (and demand (not physical) (not staged) (not revoked)))
+(assert (not (inv ready true staged revoked demand produced delivered discarded)))
+(check-sat)
+(pop)
+; Framing completes one record on the outstanding physical ticket.
+(push)
+(assert (and physical (not ready)))
+(assert (not (inv true physical staged revoked demand (+ produced 1) delivered discarded)))
+(check-sat)
+(pop)
+; Cancellation only removes logical demand; physical ownership and frame survive.
+(push)
+(assert (not (inv ready physical staged revoked false produced delivered discarded)))
+(check-sat)
+(pop)
+; Valid publication moves the ready record into staging, or discards if revoked.
+(push)
+(assert (and ready physical))
+(assert (not (inv false false (not revoked) revoked demand produced delivered (+ discarded (count revoked)))))
+(check-sat)
+(pop)
+; Revoke discards staged record but must retain physical ticket and ready frame.
+(push)
+(assert (not (inv ready physical false true false produced delivered (+ discarded (count staged)))))
+(check-sat)
+(pop)
+; Authorized demand consumes one staged record.
+(push)
+(assert (and demand staged))
+(assert (not (inv ready physical false revoked false produced (+ delivered 1) discarded)))
+(check-sat)
+(pop)
+; New demand is admissible only before revocation.
+(push)
+(assert (not revoked))
+(assert (not (inv ready physical staged revoked true produced delivered discarded)))
+(check-sat)
+(pop)
+; Mutant: acknowledging a stale ticket drops a ready frame.
+(push)
+(assert ready)
+(assert (not (inv false physical staged revoked demand produced delivered discarded)))
+(check-sat)
+(pop)
+; Mutant: logical cancellation also retires the physical ticket.
+(push)
+(assert ready)
+(assert (not (inv ready false staged revoked false produced delivered discarded)))
+(check-sat)
+(pop)
+; Mutant: publishing after revocation stages a record for a retired descriptor.
+(push)
+(assert (and ready revoked))
+(assert (not (inv false false true revoked demand produced delivered discarded)))
+(check-sat)
+(pop)

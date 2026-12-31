@@ -1,0 +1,7 @@
+# Effect closure and restricted execution v1 (candidate)
+
+Effects are conservative upper bounds, not execution predictions. Infer direct effects plus all reachable callees including exceptional paths, callbacks and mutually recursive strongly connected components. Dynamic dispatch uses the union of every admitted target summary. Unknown foreign calls remain unknown unless an independently trusted boundary supplies a contract. Pure means no observable effects under the specified semantics, not automatically no allocation, no panic or termination.
+
+Keep existing suspend aliases and effect/error contracts; this is a semantic proposal, not new grammar. Restricted critical sections reject reachable suspension/blocking according to the governing scope; noalloc rejects reachable allocation; a public effect ceiling must contain inferred effects. Unknown is never an empty set. Separate recoverable errors, fatal panic, and cancellation from resource disposition. Any effect elision must preserve observable ordering and failure behavior.
+
+EFF-01 closure over recursion; EFF-02 reject underspecified declaration; EFF-03 reject unknown target in restricted scope; EFF-04 retain exceptional effects; EFF-05 independent noalloc and pure claims. Acceptance: real compiler call graph, dynamic dispatch and error-edge tests with negative controls; exact guest execution and cross-backend registry. Related #455, #424 and #579; this candidate focuses on finite effect closure.

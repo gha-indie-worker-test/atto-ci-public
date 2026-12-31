@@ -1,0 +1,5 @@
+# Conditional-return lowering parity: abstract rank model
+
+Complement to the signed selector-tree proof in #437. For each length 1 through 64, compare flat equality union, eager XOR over distinct equality leaves, and a balanced median tree on symbolic ordered rank 0..2n. Keys occupy odd ranks and gaps occupy even ranks. Query both equivalences and two deliberately incorrect algorithms (omitted pivot, duplicate equality leaf). All 128 inequivalence queries are UNSAT and all 128 mutation witnesses SAT in the local Z3 shared-library run. Exact checker Git blob: 5c88db64a4a56dcb73b8aa877634af000cd06ab0; SHA-256 63e44644ac3474d80608f90ad0cffd224a29fc96f4aa0a28ac8027e6ae41422b.
+
+Run python3 formal/check-conditional-return-lowering-parity.py. This model assumes exact typed admission, distinct keys, a single saved operand, and correct mapping to signed ordering ranks. Abstract gaps need not be inhabited by concrete i64 values. No production lowering, evaluation multiplicity, allocation, timing, machine code or guest execution claim. The earlier signed bit-vector proof and compiler-backed differential tests are separate gates.

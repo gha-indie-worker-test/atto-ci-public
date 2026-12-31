@@ -1,0 +1,3 @@
+# Closed ready selection fault and result refinement
+
+MODEL_ONLY. This small symbolic abstraction distinguishes eager creation from observation. Creation records a checked expression's terminal result, including fault; explicit await observes it. Direct immediate await can fuse only without an escaped handle or intervening effects. Discarding a success removes the result, not the evaluation or failure. Three UNSAT obligations and three SAT defect witnesses cover the abstract outcome equivalence, discard fault preservation, no required success materialization, erased evaluation, premature fault delivery, and deferred evaluation. This does not establish compiler lowering, error-object identity, ownership/drop timing, scheduler liveness, or weak-memory correctness.

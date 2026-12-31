@@ -1,0 +1,97 @@
+; Abstract proof over arbitrary individual resource identities. All grants
+; are Boolean membership for that identity. Universal properties follow
+; from the absence of a counterexample; no finite resource count assumed.
+(set-logic QF_UF)
+(declare-const artifact Bool)
+(declare-const host Bool)
+(declare-const launch Bool)
+(declare-const narrower Bool)
+(declare-const tenant Bool)
+(declare-const delegated Bool)
+(declare-const deny Bool)
+(declare-const reachable Bool)
+(declare-const known Bool)
+(declare-const denial_stub Bool)
+(declare-const init_safe Bool)
+(declare-const any_other_needed Bool)
+(define-fun effective ((request Bool)) Bool
+  (and artifact host request tenant delegated (not deny)))
+; A provider is retained if any reachable resource/category needs it,
+; or if the analysis cannot prove safe omission of this entry.
+(define-fun entry_needed () Bool
+  (or (not known) (not init_safe)
+      (and reachable (or artifact (not denial_stub)))))
+(define-fun retained () Bool (or entry_needed any_other_needed))
+; 1. Artifact ceiling is an upper bound.
+(push)
+(assert (effective launch))
+(assert (not artifact))
+(check-sat)
+(pop)
+; 2. Explicit deny overrides all grants.
+(push)
+(assert (effective launch))
+(assert deny)
+(check-sat)
+(pop)
+; 3. Narrowing the launch request cannot create authority.
+(push)
+(assert (=> narrower launch))
+(assert (effective narrower))
+(assert (not (effective launch)))
+(check-sat)
+(pop)
+; 4. Omission cannot remove an authorized reachable entry.
+(push)
+(assert (not retained))
+(assert reachable)
+(assert (effective launch))
+(check-sat)
+(pop)
+; 5. A reachable denied entry needs a semantics-preserving denial stub.
+(push)
+(assert (not retained))
+(assert reachable)
+(assert (not denial_stub))
+(check-sat)
+(pop)
+; 6. Unknown effects or observable initialization forbid omission.
+(push)
+(assert (not retained))
+(assert (or (not known) (not init_safe)))
+(check-sat)
+(pop)
+; 7. Another resource/category needing this provider forbids omission.
+(push)
+(assert (not retained))
+(assert any_other_needed)
+(check-sat)
+(pop)
+; Negative control: if a buggy implementation prunes based on absent
+; initial launch grant, a subsequent launch within the ceiling can need it.
+(push)
+(assert (not launch))
+(assert narrower)
+(assert reachable)
+(assert (effective narrower))
+(assert (not any_other_needed))
+(check-sat)
+(pop)
+; Negative control: a fully denied reachable entry with no stub is possible.
+(push)
+(assert reachable)
+(assert (not artifact))
+(assert (not denial_stub))
+(assert known)
+(assert init_safe)
+(assert (not any_other_needed))
+(check-sat)
+(pop)
+; Witness: safe omission for known pure/unreachable provider with safe init.
+(push)
+(assert (not reachable))
+(assert known)
+(assert init_safe)
+(assert (not retained))
+(check-sat)
+(pop)

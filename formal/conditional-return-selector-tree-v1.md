@@ -1,0 +1,17 @@
+# Conditional return: signed constant selector decision tree
+
+Candidate backend optimization, not a change to language semantics. For a homogeneous signed i64 selector list of compile-time constants, sort distinct admitted constants by signed order and compare a single already evaluated operand to a balanced tree of pivots. Reject invalid lists before optimization. No sorting of dynamic expressions or coercion of booleans. A failed operand evaluation must not enter the tree. Return the original operand on membership, otherwise fall through. Explicit approval never inherits the default nonzero rule.
+
+The abstract inductive step shows equality-scan membership agrees with a tree at a pivot, assuming each child's membership implies the appropriate signed interval. Left/right pruning lemmas justify that assumption for every sorted key. The empty-child base reduces to a single pivot comparison. Recursing on a finite strictly sorted list then preserves membership. The model also checks the terminal/fallthrough partition and fault exclusion. A median tree over at most 64 distinct selectors has at most seven pivot visits, not necessarily seven machine instructions or comparisons. Actual code size and performance require measurement.
+
+Run `python3 formal/check-conditional-return-selector-tree-v1.py` with Z3. Seven UNSAT obligations and three SAT witnesses are expected. The witnesses cover unsigned comparison divergence at i64 minimum, accidental fallback to nonzero approval, and explicit zero acceptance.
+
+This is an abstract model, not proof of any backend's emitted code, sorting implementation, operand evaluation count, cleanup, or general ADT support. Preserve exact type checking and reject malformed/duplicate selectors before lowering. Each backend must independently test actual native/guest code with mixed sign, minimum/maximum i64, zero, absent values, fault precedence and once-only side effects. Do not use this result to mark a compiler feature implemented or to remove existing safety checks.
+
+## Concrete-tree symbolic input controls
+
+Run `python3 formal/check-conditional-return-selector-concrete.py` with the Z3 executable or shared library. The deterministic seed 437 generates two distinct-key signed lists at each length 1..64, including signed endpoints and zero as applicable. For each of the 128 concrete lists, check flat membership against the actual recursively generated median tree with an unconstrained symbolic i64 input. All 128 inequivalence queries returned UNSAT locally; this is exhaustive in the input bits for each chosen list, not in the possible selector lists. The checker Git blob is 09ba53a23229403ecfca8825f1878b7395751045. This complements the abstract inductive step; it is not production compiler refinement.
+
+## Median-tree pivot bound
+
+Run `python3 formal/check-conditional-return-selector-depth.py` to check every admitted length 1..64 with abstract rank 0..2n (odd ranks are keys, even ranks are gaps). For each length, Z3 checks that no rank exceeds floor(log2(n))+1 pivot visits and that a rank reaches the bound. All 64 upper-bound queries were UNSAT and 64 tightness queries SAT locally. The largest bound is seven pivot visits. This rank abstraction does not require every gap to contain an actual i64 and is not a proof of emitted instruction counts or compiler performance. Checker blob: 594258f28da458b6bb0ef36528a182696df5ab2a.

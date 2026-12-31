@@ -1,0 +1,5 @@
+# General-purpose incremental computation and control planes
+
+Specify incremental computation independent of SQL/ZSet inputs: typed change algebra, dependency tracking, graph/relational/iterative operators, coherent versioned snapshots and explicit full recomputation fallback. Distinguish pure desired-state derivation from effectful reconciliation actors; no implicit side effects on cache replay or fork. Network topology, routing, reachability, ACL, endpoint placement, DNS, storage and deployment are first-class use cases. Support recursive graph computations with explicit convergence and deletion semantics; worst-case global invalidation permitted. Branch simulation must not actuate production. Require version-bound plans, authorization, fencing, idempotency, feedback and explicit convergence/failure semantics.
+
+Preserve full AOT, zero tracing GC, actor isolation, deterministic reclamation and single/multithread parity. Companion to computational branching and DBSP proposals. Design only. AI attribution: OpenAI GPT-6.2 Sol Instant.

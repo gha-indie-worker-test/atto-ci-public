@@ -1,0 +1,53 @@
+; Mathematical scan arithmetic only; stable view and authority are premises.
+(set-logic QF_LIA)
+(define-fun M () Int 9223372036854775807)
+(declare-const storage Int)
+(declare-const offset Int)
+(declare-const extent Int)
+(declare-const budget Int)
+(declare-const i Int)
+(declare-const count Int)
+(declare-const delta Int)
+(define-fun admitted () Bool
+  (and (<= 0 storage M) (<= 0 offset storage)
+       (<= 0 extent (- storage offset)) (<= extent budget M)))
+(define-fun inv () Bool (<= 0 count i extent))
+; 1: initial invariant
+(push)
+(assert (and admitted (= i 0) (= count 0) (not inv)))
+(check-sat)
+(pop)
+; 2: every read index is in range, representable
+(push)
+(assert (and admitted inv (< i extent)))
+(assert (not (and (<= 0 (+ offset i)) (< (+ offset i) storage) (<= (+ offset i) M))))
+(check-sat)
+(pop)
+; 3: progress preserves count and index invariant
+(push)
+(assert (and admitted inv (< i extent) (<= 0 delta 1)))
+(assert (not (<= 0 (+ count delta) (+ i 1) extent M)))
+(check-sat)
+(pop)
+; 4: completion implies count is representable
+(push)
+(assert (and admitted inv (= i extent) (not (<= 0 count M))))
+(check-sat)
+(pop)
+; 5: admitted extent permits a representable one-past-end offset
+(push)
+(assert (and admitted (not (<= 0 (+ offset extent) storage M))))
+(check-sat)
+(pop)
+; 6: negative control: counting two scalars from one octet breaks invariant
+(push)
+(assert (and admitted inv (< i extent) (= count i) (= delta 2)))
+(assert (> (+ count delta) (+ i 1)))
+(check-sat)
+(pop)
+; 7: negative control: without remaining-storage admission, read can escape
+(push)
+(assert (and (<= 0 offset storage M) (<= 0 count i extent M) (< i extent)))
+(assert (>= (+ offset i) storage))
+(check-sat)
+(pop)

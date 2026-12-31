@@ -1,0 +1,206 @@
+{
+  "schema": "atto.zero-arity-lambda-v1",
+  "status": "TARGET_NOT_EXECUTED",
+  "issue": 393,
+  "notes": "Exact-source target vectors, not execution receipts. Backend must compile and run independently; negative tests require rejection for specified category. No host-side imitation.",
+  "vectors": [
+    {
+      "id": "prefix-expr",
+      "source": "pub fnc main(): int { const v = -> 42; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "prefix-block",
+      "source": "pub fnc main(): int { const v = -> { return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "rust-block",
+      "source": "pub fnc main(): int { const v = || { return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "kotlin-block",
+      "source": "pub fnc main(): int { const v = { -> return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "explicit-expr",
+      "source": "pub fnc main(): int { const v = || -> 42; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "explicit-block",
+      "source": "pub fnc main(): int { const v = || -> { return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "string-inference",
+      "source": "pub fnc main(): int { const v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "string-grouped-type",
+      "source": "pub fnc main(): int { const ((). -> String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "grouped-pipe-fat",
+      "source": "pub fnc main(): int { const (||. => String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "grouped-pipe-slim",
+      "source": "pub fnc main(): int { const (||. -> String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "grouped-paren-fat",
+      "source": "pub fnc main(): int { const ((). => String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "nested",
+      "source": "pub fnc main(): int { const v = -> (-> 42); return v()(); }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "call-argument",
+      "source": "pub fnc apply(((). -> int) f): int { return f(); }\npub fnc main(): int { return apply(-> 42); }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "or-infix",
+      "source": "pub fnc main(): int { const v = -> (false || true); if v() then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "repeat",
+      "source": "pub fnc main(): int { const v = -> 21; return v() + v(); }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "wrong-arity-int",
+      "source": "pub fnc main(): int { const v = -> 42; return v(1); }",
+      "expect": {
+        "reject": "arity"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "wrong-arity-unit",
+      "source": "pub fnc main(): int { const v = -> 42; return v(()); }",
+      "expect": {
+        "reject": "arity"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "implicit-it",
+      "source": "pub fnc main(): int { val v = -> it; return v(); }",
+      "expect": {
+        "reject": "unbound"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "missing-body",
+      "source": "pub fnc main(): int { val v = -> ; return 0; }",
+      "expect": {
+        "reject": "syntax"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "missing-arrow-parameter",
+      "source": "pub fnc main(): int { val v = |x| { return x; }; return 0; }",
+      "expect": {
+        "reject": "syntax"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "arrowless-expression",
+      "source": "pub fnc main(): int { val v = || 42; return 0; }",
+      "expect": {
+        "reject": "syntax"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "wrong-result",
+      "source": "pub fnc main(): int { const ((). -> int) v = -> \"foo\"; return v(); }",
+      "expect": {
+        "reject": "type"
+      },
+      "phase": "compile-reject"
+    }
+  ]
+}

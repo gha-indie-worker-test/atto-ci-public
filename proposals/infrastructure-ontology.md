@@ -1,0 +1,20 @@
+# Infrastructure ontology and actor graph semantics (draft)
+
+## Purpose
+A single Atto process containing durable application and infrastructure actors IS an infrastructure instance. The same logical ontology can describe local hosting, self-hosted clusters and managed hosting without a mandatory external control plane. Infrastructure actors (routing, queues, storage, workflows, supervision) are themselves eligible for placement and sharding. This proposal is not a claim of implementation.
+
+## Normative proposed contract
+- A versioned ontology declares typed actor/service kinds, logical identities, typed directed relationships, cardinality, capabilities, resource budgets, durability, placement, replication, supervision and lifecycle constraints. It is distinct from mutable actor state.
+- Compile declarations AOT into a deterministic, schema-versioned artifact with a canonical digest; reject unresolved types, incompatible relationships, duplicate identities, invalid cardinalities, unauthorized capabilities and contradictory statically decidable constraints. Runtime-dependent obligations must be explicit; unknown is not proven.
+- Syntax is provisional: a declarative Atto subset or separate typed schema is to be reconciled with existing grammar before adoption. No interpreter or runtime code evaluation is required.
+- Distinguish desired ontology graph, observed actor graph and placement graph. Dynamic actor populations are governed by type and cardinality policies rather than enumerated exhaustively. Logical identities survive relocation and restart; physical addresses are not identities.
+- Reconciliation observes, plans, authorizes, applies and verifies transitions. Plans bind ontology revision, observed generation and authority epoch; stale plans fail closed. Operations use durable idempotency keys and recoverable journals; repeated application must not duplicate effects. Report pending, converged, degraded, unsatisfiable and unknown distinctly.
+- Bootstrap from a minimal trusted runtime and durable configuration; distributed authority must use a specified quorum/fencing protocol, not assume a globally available controller. No two authoritative writers for a single-writer actor. Partitioned minority cannot acquire authority; liveness is conditional on quorum and connectivity.
+- Migration uses checkpoint, source fencing, destination binding, atomic activation and recovery. Replication of state is separate from actor execution; replica count does not imply multiple writers. Durable storage survives process loss; machine-loss guarantees require independent failure domains. Never silently relax constraints on one node; explicit local profiles may declare weaker guarantees.
+- Ontology evolution uses authenticated monotonic revisions, compatibility checks, explicit state migration and authorized rollback as a new revision. Deletion requires explicit retention/destruction policy. Reject unauthorized changes and preserve audit evidence.
+- Enforce typed capabilities and trust boundaries across application/infrastructure actors and TenantVMs. Secrets are references, not embedded values. Bounded queues, reconciliation work and resource use; cancellation releases resources.
+- Preserve full AOT, zero-GC-capable execution, stackless continuations and single-thread guest / multithread runtime parity. OresVM hosts scheduling, not interpretation.
+- Formal obligations: identity uniqueness, single authority, capability non-escalation, revision monotonicity, crash-safe idempotency, bounded resources, and conditional convergence under stable satisfiable desired state and fair scheduling. Static proofs and runtime evidence must be distinguished.
+
+## Integration and acceptance
+Reconcile with existing actor identity, durability, deployment, fencing, ownership, effects and capability specifications before stabilization. Companion atto-platform-conformance proposal defines positive/negative and fault-injection cases. Require backend evidence, not documentation-only claims. No new keyword is reserved by this draft.

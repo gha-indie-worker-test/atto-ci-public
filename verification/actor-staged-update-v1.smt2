@@ -1,0 +1,61 @@
+; Proposed staged scalar update contract, not a compiler refinement proof.
+; One non-suspending owner turn. Second calculation reads staged first value.
+(set-logic QF_BV)
+(declare-const a (_ BitVec 64))
+(declare-const b (_ BitVec 64))
+(declare-const other (_ BitVec 64))
+(declare-const dx (_ BitVec 64))
+(declare-const auth Bool)
+(define-fun wide ((x (_ BitVec 64)) (y (_ BitVec 64))) (_ BitVec 65)
+  (bvadd ((_ sign_extend 1) x) ((_ sign_extend 1) y)))
+(define-fun fits ((s (_ BitVec 65))) Bool
+  (= s ((_ sign_extend 1) ((_ extract 63 0) s))))
+(define-fun sx () (_ BitVec 65) (wide a dx))
+(define-fun staged-a () (_ BitVec 64) ((_ extract 63 0) sx))
+(define-fun sy () (_ BitVec 65) (wide b staged-a))
+(define-fun staged-b () (_ BitVec 64) ((_ extract 63 0) sy))
+(define-fun commit () Bool (and auth (fits sx) (fits sy)))
+(define-fun next-a () (_ BitVec 64) (ite commit staged-a a))
+(define-fun next-b () (_ BitVec 64) (ite commit staged-b b))
+(define-fun next-other () (_ BitVec 64) other)
+; All rejected paths preserve the original fields.
+(push)
+(assert (and (not commit) (or (distinct next-a a) (distinct next-b b))))
+(check-sat)
+(pop)
+; Unauthorized updates never commit.
+(push)
+(assert (and (not auth) commit))
+(check-sat)
+(pop)
+; Successful updates preserve ordered read-your-writes semantics.
+(push)
+(assert (and commit (or (distinct next-a (bvadd a dx))
+                        (distinct next-b (bvadd b (bvadd a dx))))))
+(check-sat)
+(pop)
+; Another actor is untouched by this transition.
+(push)
+(assert (distinct next-other other))
+(check-sat)
+(pop)
+; Prefix-commit mutant: write A early, then B overflows.
+(push)
+(assert (and auth (fits sx) (not (fits sy)) (distinct staged-a a)))
+(check-sat)
+(pop)
+; Stale-read mutant computes B from old A instead of staged A.
+(push)
+(assert (and commit (fits (wide b a)) (distinct staged-b (bvadd b a))))
+(check-sat)
+(pop)
+; Wrong-actor destination mutant.
+(push)
+(assert (and commit (distinct staged-a other)))
+(check-sat)
+(pop)
+; A successful nontrivial commit is possible.
+(push)
+(assert (and commit (distinct next-a a) (distinct next-b b)))
+(check-sat)
+(pop)

@@ -1,0 +1,181 @@
+{
+  "fixture": "reactive-branch.atto",
+  "cases": [
+    {
+      "id": "inactive-overflow",
+      "replace": [
+        [
+          "return result.get();",
+          "result.set(9); primary.set(9223372036854775806); return result.get();"
+        ]
+      ],
+      "result": 9
+    },
+    {
+      "id": "active-change",
+      "replace": [
+        [
+          "return result.get();",
+          "fallback.set(15); return result.get();"
+        ]
+      ],
+      "result": 45
+    },
+    {
+      "id": "switch-back",
+      "replace": [
+        [
+          "return result.get();",
+          "primary.set(11); mode.set(0); return result.get();"
+        ]
+      ],
+      "result": 22
+    },
+    {
+      "id": "equal-switch",
+      "replace": [
+        [
+          "return result.get();",
+          "result.set(9); primary.set(21); mode.set(0); return result.get();"
+        ]
+      ],
+      "result": 9
+    },
+    {
+      "id": "resubscribe",
+      "replace": [
+        [
+          "return result.get();",
+          "primary.set(21); mode.set(0); primary.set(22); return result.get();"
+        ]
+      ],
+      "result": 44
+    },
+    {
+      "id": "equal-predicate",
+      "replace": [
+        [
+          "return result.get();",
+          "result.set(9); mode.set(2); return result.get();"
+        ]
+      ],
+      "result": 9
+    },
+    {
+      "id": "dispose",
+      "replace": [
+        [
+          "return result.get();",
+          "sync.dispose(); mode.set(0); return result.get();"
+        ]
+      ],
+      "result": 42
+    },
+    {
+      "id": "inactive-explicit-read",
+      "replace": [
+        [
+          "return result.get();",
+          "primary.set(11); return left.get();"
+        ]
+      ],
+      "result": 22
+    },
+    {
+      "id": "write-predicate",
+      "replace": [
+        [
+          "mode.set(1);",
+          "enabled.set(true);"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "bool-arithmetic",
+      "replace": [
+        [
+          "primary.get() * 2",
+          "enabled.get() * 2"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "non-bool-condition",
+      "replace": [
+        [
+          "if enabled.get()",
+          "if left.get()"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "write-view-read",
+      "replace": [
+        [
+          "mode.read_only()",
+          "mode.write_only()"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "wrong-predicate",
+      "replace": [
+        [
+          "eq 0",
+          "eq true"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "shared-ancestor",
+      "replace": [
+        [
+          "    const left = Computed<int>(|| -> primary.get() * 2);\n    const right = Computed<int>(|| -> fallback.get() * 3);\n",
+          "    const common = Computed<int>(|| -> primary.get() * 2);\n    const left = Computed<int>(|| -> common.get() * 2);\n    const right = Computed<int>(|| -> fallback.get() + common.get());\n"
+        ],
+        [
+          "        primary.set(9223372036854775807);\n",
+          "        primary.set(14);\n"
+        ]
+      ],
+      "result": 42
+    },
+    {
+      "id": "nested-selector",
+      "replace": [
+        [
+          "    const result = Signal<int>(0);\n",
+          "    const outer = Computed<int>(|| -> { if enabled.get() then return selected.get(); fi return right.get(); });\n    const result = Signal<int>(0);\n"
+        ],
+        [
+          "    const sync = Effect(|| -> { result.set(selected.get()); });\n",
+          "    const sync = Effect(|| -> { result.set(outer.get()); });\n"
+        ]
+      ],
+      "result": 42
+    },
+    {
+      "id": "separate-observer",
+      "replace": [
+        [
+          "    const sync = Effect(|| -> { result.set(selected.get()); });\n",
+          "    const copy = Signal<int>(0); const extra = Effect(|| -> { copy.set(left.get()); }); const sync = Effect(|| -> { result.set(selected.get()); });\n"
+        ],
+        [
+          "        primary.set(9223372036854775807);\n",
+          "        primary.set(21);\n"
+        ],
+        [
+          "    return result.get();\n",
+          "    return copy.get();\n"
+        ]
+      ],
+      "result": 42
+    }
+  ]
+}

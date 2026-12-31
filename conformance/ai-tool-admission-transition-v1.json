@@ -1,0 +1,372 @@
+{
+  "schema": "atto-ai-tool-admission-transition-v1-vectors",
+  "status": "TARGET",
+  "scope": "Abstract serial two-admission model, no compiler/guest evidence; positive and negative costs are mathematical integers; gate abstracts remaining trusted predicates; token denotes one prevalidated shared approval and cannot assert fresh authorization.",
+  "expected_fields": [
+    "first_admitted",
+    "second_admitted",
+    "final_used",
+    "final_generation",
+    "final_token"
+  ],
+  "backends": [
+    "java",
+    "rs",
+    "llvm",
+    "forge",
+    "wasm",
+    "net",
+    "cranelift",
+    "js"
+  ],
+  "cases": [
+    {
+      "id": "both_admit",
+      "initial": {
+        "cap": 5,
+        "used": 0,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 2,
+        "requires": false
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 3,
+        "requires": false
+      },
+      "expected": [
+        true,
+        true,
+        5,
+        2,
+        true
+      ]
+    },
+    {
+      "id": "budget_full",
+      "initial": {
+        "cap": 4,
+        "used": 1,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 3,
+        "requires": false
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": false
+      },
+      "expected": [
+        true,
+        false,
+        4,
+        2,
+        true
+      ]
+    },
+    {
+      "id": "reject_first_then_fit",
+      "initial": {
+        "cap": 4,
+        "used": 1,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 4,
+        "requires": true
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 3,
+        "requires": true
+      },
+      "expected": [
+        false,
+        true,
+        4,
+        2,
+        false
+      ]
+    },
+    {
+      "id": "shared_approval_once",
+      "initial": {
+        "cap": 5,
+        "used": 0,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": true
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": true
+      },
+      "expected": [
+        true,
+        false,
+        1,
+        2,
+        false
+      ]
+    },
+    {
+      "id": "approval_missing",
+      "initial": {
+        "cap": 5,
+        "used": 0,
+        "gen": 2,
+        "token": false
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": true
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": true
+      },
+      "expected": [
+        false,
+        false,
+        0,
+        2,
+        false
+      ]
+    },
+    {
+      "id": "revoke_stale_claim",
+      "initial": {
+        "cap": 5,
+        "used": 0,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": false
+      },
+      "revoke": true,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": false
+      },
+      "expected": [
+        true,
+        false,
+        1,
+        3,
+        true
+      ]
+    },
+    {
+      "id": "revoke_fresh_claim",
+      "initial": {
+        "cap": 5,
+        "used": 0,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": false
+      },
+      "revoke": true,
+      "second": {
+        "gate": true,
+        "claim": 3,
+        "cost": 1,
+        "requires": false
+      },
+      "expected": [
+        true,
+        true,
+        2,
+        3,
+        true
+      ]
+    },
+    {
+      "id": "invalid_cost",
+      "initial": {
+        "cap": 5,
+        "used": 2,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 0,
+        "requires": true
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": -1,
+        "requires": true
+      },
+      "expected": [
+        false,
+        false,
+        2,
+        2,
+        true
+      ]
+    },
+    {
+      "id": "missing_gate",
+      "initial": {
+        "cap": 5,
+        "used": 0,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": false,
+        "claim": 2,
+        "cost": 1,
+        "requires": true
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": true
+      },
+      "expected": [
+        false,
+        true,
+        1,
+        2,
+        false
+      ]
+    },
+    {
+      "id": "zero_capacity",
+      "initial": {
+        "cap": 0,
+        "used": 0,
+        "gen": 0,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 0,
+        "cost": 1,
+        "requires": true
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 0,
+        "cost": 1,
+        "requires": false
+      },
+      "expected": [
+        false,
+        false,
+        0,
+        0,
+        true
+      ]
+    },
+    {
+      "id": "future_claim",
+      "initial": {
+        "cap": 5,
+        "used": 0,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 3,
+        "cost": 1,
+        "requires": true
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": true
+      },
+      "expected": [
+        false,
+        true,
+        1,
+        2,
+        false
+      ]
+    },
+    {
+      "id": "optional_approval_preserved",
+      "initial": {
+        "cap": 3,
+        "used": 0,
+        "gen": 2,
+        "token": true
+      },
+      "first": {
+        "gate": true,
+        "claim": 2,
+        "cost": 1,
+        "requires": false
+      },
+      "revoke": false,
+      "second": {
+        "gate": true,
+        "claim": 2,
+        "cost": 2,
+        "requires": true
+      },
+      "expected": [
+        true,
+        true,
+        3,
+        2,
+        false
+      ]
+    }
+  ]
+}

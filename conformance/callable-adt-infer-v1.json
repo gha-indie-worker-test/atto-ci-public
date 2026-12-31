@@ -1,0 +1,1520 @@
+{
+  "schema": 1,
+  "status": "TARGET_ONLY",
+  "notes": "Zero undotted arrows are owner-directed target; nonempty undotted arrows retain Entry rules in strict profile. All first-class callable storage and guest invocation require actual backend ABI evidence, not merely direct specialization. probe-only witnesses need harness invocation. No runtime identity equality claim for callables. Reject cases require no artifact.",
+  "backends": [
+    "java",
+    "rs",
+    "llvm",
+    "forge",
+    "wasm",
+    "net",
+    "cranelift",
+    "js"
+  ],
+  "vectors": [
+    {
+      "id": "alias-0",
+      "group": "aliases",
+      "source": "type D = () => int;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-0",
+      "group": "calls",
+      "source": "type D = () => int; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-0",
+      "group": "adt",
+      "source": "type D = () => int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-0",
+      "group": "adt",
+      "source": "type D = () => int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-0",
+      "group": "adt",
+      "source": "type D = () => int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-0",
+      "group": "adt",
+      "source": "type D = () => int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-0",
+      "group": "adt",
+      "source": "type D = () => int; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-0",
+      "group": "containers",
+      "source": "type D = () => int; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-0",
+      "group": "containers",
+      "source": "type D = () => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-0",
+      "group": "containers",
+      "source": "type D = () => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-0",
+      "group": "containers",
+      "source": "type D = () => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-0",
+      "group": "inference",
+      "source": "type D = () => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-0",
+      "group": "inference",
+      "source": "type D = () => int; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-0",
+      "group": "aliases",
+      "source": "type A = () => int; type B = () -> int; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-1",
+      "group": "aliases",
+      "source": "type D = () -> int;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-1",
+      "group": "calls",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-1",
+      "group": "adt",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-1",
+      "group": "adt",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-1",
+      "group": "adt",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-1",
+      "group": "adt",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-1",
+      "group": "adt",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-1",
+      "group": "containers",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-1",
+      "group": "containers",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-1",
+      "group": "containers",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-1",
+      "group": "containers",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-1",
+      "group": "inference",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-1",
+      "group": "inference",
+      "source": "type D = () -> int; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-1",
+      "group": "aliases",
+      "source": "type A = () -> int; type B = (). => int; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-2",
+      "group": "aliases",
+      "source": "type D = (). => int;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-2",
+      "group": "calls",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-2",
+      "group": "adt",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-2",
+      "group": "adt",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-2",
+      "group": "adt",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-2",
+      "group": "adt",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-2",
+      "group": "adt",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-2",
+      "group": "containers",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-2",
+      "group": "containers",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-2",
+      "group": "containers",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-2",
+      "group": "containers",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-2",
+      "group": "inference",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-2",
+      "group": "inference",
+      "source": "type D = (). => int; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-2",
+      "group": "aliases",
+      "source": "type A = (). => int; type B = (). -> int; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-3",
+      "group": "aliases",
+      "source": "type D = (). -> int;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-3",
+      "group": "calls",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-3",
+      "group": "adt",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-3",
+      "group": "adt",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-3",
+      "group": "adt",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-3",
+      "group": "adt",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-3",
+      "group": "adt",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-3",
+      "group": "containers",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-3",
+      "group": "containers",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-3",
+      "group": "containers",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-3",
+      "group": "containers",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-3",
+      "group": "inference",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-3",
+      "group": "inference",
+      "source": "type D = (). -> int; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-3",
+      "group": "aliases",
+      "source": "type A = (). -> int; type B = ||. => int; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-4",
+      "group": "aliases",
+      "source": "type D = ||. => int;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-4",
+      "group": "calls",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-4",
+      "group": "adt",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-4",
+      "group": "adt",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-4",
+      "group": "adt",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-4",
+      "group": "adt",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-4",
+      "group": "adt",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-4",
+      "group": "containers",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-4",
+      "group": "containers",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-4",
+      "group": "containers",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-4",
+      "group": "containers",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-4",
+      "group": "inference",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-4",
+      "group": "inference",
+      "source": "type D = ||. => int; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-4",
+      "group": "aliases",
+      "source": "type A = ||. => int; type B = ||. -> int; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-5",
+      "group": "aliases",
+      "source": "type D = ||. -> int;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-5",
+      "group": "calls",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-5",
+      "group": "adt",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-5",
+      "group": "adt",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-5",
+      "group": "adt",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-5",
+      "group": "adt",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-5",
+      "group": "adt",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-5",
+      "group": "containers",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-5",
+      "group": "containers",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-5",
+      "group": "containers",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-5",
+      "group": "containers",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-5",
+      "group": "inference",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-5",
+      "group": "inference",
+      "source": "type D = ||. -> int; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-5",
+      "group": "aliases",
+      "source": "type A = ||. -> int; type B = Fnc<int, ()>; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-6",
+      "group": "aliases",
+      "source": "type D = Fnc<int, ()>;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-6",
+      "group": "calls",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-6",
+      "group": "adt",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-6",
+      "group": "adt",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-6",
+      "group": "adt",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-6",
+      "group": "adt",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-6",
+      "group": "adt",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-6",
+      "group": "containers",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-6",
+      "group": "containers",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-6",
+      "group": "containers",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-6",
+      "group": "containers",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-6",
+      "group": "inference",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-6",
+      "group": "inference",
+      "source": "type D = Fnc<int, ()>; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-6",
+      "group": "aliases",
+      "source": "type A = Fnc<int, ()>; type B = Fnc<int, .()>; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-7",
+      "group": "aliases",
+      "source": "type D = Fnc<int, .()>;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-7",
+      "group": "calls",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-7",
+      "group": "adt",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-7",
+      "group": "adt",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-7",
+      "group": "adt",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-7",
+      "group": "adt",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-7",
+      "group": "adt",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-7",
+      "group": "containers",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-7",
+      "group": "containers",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-7",
+      "group": "containers",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-7",
+      "group": "containers",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-7",
+      "group": "inference",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-7",
+      "group": "inference",
+      "source": "type D = Fnc<int, .()>; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-7",
+      "group": "aliases",
+      "source": "type A = Fnc<int, .()>; type B = Fnc<int, (||)>; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-8",
+      "group": "aliases",
+      "source": "type D = Fnc<int, (||)>;",
+      "expect": "Callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-8",
+      "group": "calls",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } fnc apply(D cb): int { return cb(); } pub fnc main(): int { return apply(answer); }",
+      "expect": "exit 42; zero arguments",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-8",
+      "group": "adt",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = Some(answer); return match<int> x over on Some(cb) -> cb(), on None -> 0 end; }",
+      "expect": "exit 42; first-class callable payload and checked invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "none-8",
+      "group": "adt",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } pub fnc main(): int { val Option<D> x = None; return match<int> x over on Some(cb) -> cb(), on None -> 42 end; }",
+      "expect": "exit 42; no absent payload invocation",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-8",
+      "group": "adt",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } pub fnc main(): int { val Result<D,string> x = Ok(answer); return match<int> x over on Ok(cb) -> cb(), on Err(_) -> 0 end; }",
+      "expect": "exit 42; success callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "error-8",
+      "group": "adt",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } pub fnc main(): int { val Result<int,D> x = Err(answer); return match<int> x over on Ok(n) -> n, on Err(cb) -> cb() end; }",
+      "expect": "exit 42; error callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "nested-8",
+      "group": "adt",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } fnc probe(): infer { val Result<D,string> x = Ok(answer); val Option<Result<D,string>> y = Some(x); return y.transpose(); }",
+      "expect": "Result<Option<D>,string>; Ok(Some(answer))",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-8",
+      "group": "containers",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } pub fnc main(): int { val D cb = answer; val r = {:, :'cb'}; return r.cb(); }",
+      "expect": "exit 42; whole callable in Record",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-8",
+      "group": "containers",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return .(cb, (.), {:}); }",
+      "expect": "Tuple[D,Unit,Record{}]",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "array-8",
+      "group": "containers",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return [cb]; }",
+      "expect": "Array<D> of length 1",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "map-8",
+      "group": "containers",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return {\"callback\" => cb}; }",
+      "expect": "Map<string,D>; no requirement that callable be hashable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "infer-8",
+      "group": "inference",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } fnc probe(): infer { val D cb = answer; return cb; }",
+      "expect": "full resolved callable type D",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "query-8",
+      "group": "inference",
+      "source": "type D = Fnc<int, (||)>; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; type Q = typeof cb; val Q next = cb; return next(); }",
+      "expect": "42; typeof retains signature",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cross-8",
+      "group": "aliases",
+      "source": "type A = Fnc<int, (||)>; type B = () => int; fnc answer(): int { return 42; } pub fnc main(): int { val A a = answer; val B b = a; return b(); }",
+      "expect": "exit 42; equivalent callable type identities",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "unit",
+      "group": "shape",
+      "source": "type F = (Unit). -> int;",
+      "expect": "one Unit parameter",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "empty-tuple",
+      "group": "shape",
+      "source": "type F = ((||)). => int;",
+      "expect": "one zero-slot Tuple parameter",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "empty-record",
+      "group": "shape",
+      "source": "type F = (Record). => int;",
+      "expect": "one Record parameter (open unless independently resolved)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "unit-return",
+      "group": "shape",
+      "source": "type F = (). -> Unit;",
+      "expect": "zero args; Unit result",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "empty-tuple-return",
+      "group": "shape",
+      "source": "type F = (). -> (||);",
+      "expect": "zero args; zero-slot Tuple result",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "empty-record-return",
+      "group": "shape",
+      "source": "const r = {:}; type F = (). -> typeof r;",
+      "expect": "zero args; closed empty Record result",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "higher",
+      "group": "shape",
+      "source": "type F = (). -> ((). => int);",
+      "expect": "zero args; returns callable([],int)",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "higher-arg",
+      "group": "shape",
+      "source": "type F = (((). => int)). -> int;",
+      "expect": "one callable parameter",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "binary",
+      "group": "shape",
+      "source": "type F = (int,bool). => int;",
+      "expect": "two ordered parameters",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "tuple-arg",
+      "group": "shape",
+      "source": "type F = ((|int,bool|)). => int;",
+      "expect": "one tuple parameter",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "entry-arg",
+      "group": "shape",
+      "source": "type F = ((int => bool)). -> int;",
+      "expect": "one Entry parameter",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "entry-result",
+      "group": "shape",
+      "source": "type F = (). -> (int => bool);",
+      "expect": "Entry result",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "entry-plain",
+      "group": "shape",
+      "source": "type E = (int => bool);",
+      "expect": "Entry<int,bool> not callable",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "entry-grouped",
+      "group": "shape",
+      "source": "type E = (int) => bool;",
+      "expect": "Entry<int,bool> not callable in strict profile",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "generic",
+      "group": "shape",
+      "source": "type Mapper<T,R> = |T|. -> R;",
+      "expect": "generic callable alias; fully specialized before AOT",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "typeof-fnc",
+      "group": "shape",
+      "source": "type F = typeof fnc() => int;",
+      "expect": "existing callable type query spelling",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "generic-adt",
+      "group": "shape",
+      "source": "type Wrap<T> = Option<Fnc<T,()>>;",
+      "expect": "Option of zero-arg callable returning T",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-adt",
+      "group": "shape",
+      "source": "type Wrap = Option<(). => int>;",
+      "expect": "Option of callable; type-context grammar",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "direct-adt-undotted",
+      "group": "shape",
+      "source": "type Wrap = Option<() => int>;",
+      "expect": "Option of callable; zero-arg compatibility",
+      "kind": "accept",
+      "profile": "OWNER_DIRECTION_ZERO_UNDOTTED",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "result-nested",
+      "group": "shape",
+      "source": "type Wrap = Result<Option<Fnc<int,()>>,string>;",
+      "expect": "nested closed type",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "record-infer",
+      "group": "shape",
+      "source": "fnc answer(): int { return 42; } fnc probe(): infer { val Fnc<int,()> cb = answer; return {:, :'cb'}; }",
+      "expect": "Record{cb:Callable([],int)}",
+      "kind": "accept",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "call-zero-extra",
+      "group": "negative",
+      "source": "type D = (). -> int; fnc probe(D cb): int { return cb((.)); }",
+      "expect": "zero args rejects one Unit",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "call-unit-missing",
+      "group": "negative",
+      "source": "type D = (Unit). -> int; fnc probe(D cb): int { return cb(); }",
+      "expect": "one Unit parameter not zero",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "call-tuple-missing",
+      "group": "negative",
+      "source": "type D = ((||)). -> int; fnc probe(D cb): int { return cb(); }",
+      "expect": "one empty Tuple parameter not zero",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "call-tuple-unpacked",
+      "group": "negative",
+      "source": "type D = ((|int,bool|)). -> int; fnc probe(D cb): int { return cb(1,true); }",
+      "expect": "no implicit packing",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "wrong-result",
+      "group": "negative",
+      "source": "type D = (). -> bool; fnc answer(): int { return 42; } fnc probe(): int { val D cb = answer; return 0; }",
+      "expect": "return type mismatch",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "wrong-arity",
+      "group": "negative",
+      "source": "type D = (). -> int; fnc answer(int x): int { return x; } fnc probe(): int { val D cb = answer; return 0; }",
+      "expect": "arity mismatch",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "adt-wrong-signature",
+      "group": "negative",
+      "source": "type D = (). -> int; fnc answer(int x): int { return x; } fnc probe(): int { val Option<D> a = Some(answer); return 0; }",
+      "expect": "ADT payload signature mismatch",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "adt-missing",
+      "group": "negative",
+      "source": "type D = (). -> int; fnc probe(): int { val Option<D> a = Some(); return 0; }",
+      "expect": "missing payload",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "adt-missing-context",
+      "group": "negative",
+      "source": "fnc probe(): infer { return None; }",
+      "expect": "no unique payload type",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "routine-payload",
+      "group": "negative",
+      "source": "type D = (). -> int; routine answer(): int { return 42; } fnc probe(): int { val Option<D> x = Some(answer); return 0; }",
+      "expect": "routine not silently converted to fnc",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "type-as-value",
+      "group": "negative",
+      "source": "const f = (). -> int;",
+      "expect": "type syntax not runtime value",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "type-as-value-fat",
+      "group": "negative",
+      "source": "const f = (). => int;",
+      "expect": "dotted type syntax not runtime value",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "raw-numeric",
+      "group": "negative",
+      "source": "type D = (42). -> int;",
+      "expect": "raw literal parameter type rejected",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "fnc-extra",
+      "group": "negative",
+      "source": "type D = Fnc<int,(),bool>;",
+      "expect": "wrong generic arity",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "fnc-missing",
+      "group": "negative",
+      "source": "type D = Fnc<int>;",
+      "expect": "missing parameter tuple",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "effect-erasure",
+      "group": "negative",
+      "source": "suspends fnc answer(): int { return 42; } fnc probe(): int { val Fnc<int,()> cb = answer; return cb(); }",
+      "expect": "suspension effect cannot be erased",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "unresolved-generic",
+      "group": "negative",
+      "source": "fnc answer<T>(): T { return answer<T>(); } fnc probe(): infer { return answer; }",
+      "expect": "unspecialized generic callable value not inferred",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "alias-cycle",
+      "group": "negative",
+      "source": "type D = (). -> D;",
+      "expect": "unresolved recursive alias unless separately admitted recursive type",
+      "kind": "reject",
+      "profile": "CANDIDATE_ALIAS_CYCLE",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "entry-not-callable",
+      "group": "negative",
+      "source": "type E = (int => int); fnc probe(E e): int { return e(); }",
+      "expect": "Entry has no callable invocation",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    },
+    {
+      "id": "option-not-callable",
+      "group": "negative",
+      "source": "type D = (). -> int; fnc probe(Option<D> x): int { return x(); }",
+      "expect": "must tag-check and project callable",
+      "kind": "reject",
+      "profile": "TARGET",
+      "evidence": "NOT_EXECUTED"
+    }
+  ]
+}

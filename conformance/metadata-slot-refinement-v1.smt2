@@ -1,0 +1,52 @@
+(set-logic QF_BV)
+; Abstract inductive update of the bounded planner's 16-slot bitmask.
+; Not a proof of parsing, type resolution, or actual compiler refinement.
+(declare-const seen (_ BitVec 16))
+(declare-const domain (_ BitVec 16))
+(declare-const required (_ BitVec 16))
+(declare-const j (_ BitVec 4))
+(define-fun bit () (_ BitVec 16) (bvshl #x0001 ((_ zero_extend 12) j)))
+(define-fun inv () Bool (and (= (bvand seen (bvnot domain)) #x0000) (= (bvand required (bvnot domain)) #x0000)))
+(define-fun admit () Bool (and inv (not (= (bvand bit domain) #x0000)) (= (bvand seen bit) #x0000)))
+(define-fun next () (_ BitVec 16) (ite admit (bvor seen bit) seen))
+(define-fun defaults () (_ BitVec 16) (bvand domain (bvnot next)))
+(define-fun complete () Bool (and inv (= (bvand defaults required) #x0000)))
+; An admitted insertion preserves the in-domain invariant.
+(push)
+(assert (and admit (not (= (bvand next (bvnot domain)) #x0000))))
+(check-sat)
+(pop)
+; A duplicate or out-of-domain insertion cannot be admitted.
+(push)
+(assert (and admit (or (not (= (bvand seen bit) #x0000)) (= (bvand domain bit) #x0000))))
+(check-sat)
+(pop)
+; An admitted insertion preserves previous bits and adds the new bit.
+(push)
+(assert (and admit (or (not (= (bvand next seen) seen)) (not (= (bvand next bit) bit)) (= next seen))))
+(check-sat)
+(pop)
+; Rejection preserves the abstract input state.
+(push)
+(assert (and (not admit) (not (= next seen))))
+(check-sat)
+(pop)
+; Supplied and defaulted slots are disjoint and cover the declared domain.
+(push)
+(assert (and inv (or (not (= (bvand next defaults) #x0000)) (not (= (bvor next defaults) domain)))))
+(check-sat)
+(pop)
+; A complete binding has every required slot supplied.
+(push)
+(assert (and complete (not (= (bvand next required) required))))
+(check-sat)
+(pop)
+; Sensitivity: allow duplicate insertions, or omit required-slot check.
+(push)
+(assert (and inv (not (= (bvand bit domain) #x0000)) (not (= (bvand seen bit) #x0000))))
+(check-sat)
+(pop)
+(push)
+(assert (and inv (not (= (bvand defaults required) #x0000))))
+(check-sat)
+(pop)

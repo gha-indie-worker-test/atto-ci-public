@@ -1,0 +1,7 @@
+# Candidate logical promotion / continuation accounting
+
+This extends the serialized quota candidate in #480. S counts active stack plus suspended continuation charge C; H counts custom heap. C is a subset of S. A successful equal-size logical promotion moves B from active stack to heap, with S' = S-B and H' = H+B. Admission requires authorization, no live borrows, successful copy, positive B, B <= S-C, and H+B <= heap cap. Rejection leaves both counters unchanged.
+
+This is only a logical commit-point model. It assumes equal charge, externally established ownership and borrow/copy outcomes, and serialized transitions. It does not prove physical transient peak space, allocator rollback, per-object identity, concurrent linearizability, or lifetime safety. If a copy requires extra physical memory before commit, reserve that temporary charge separately; a full logical aggregate budget does not authorize exceeding the physical budget. Suspended frames may not be promoted under this candidate.
+
+Local Z3 4.13.3.0: five UNSAT obligations and three SAT controls, expected sequence unsat*5 sat*3. Local bounded enumeration of the abstract transition: caps stack/heap 0..4, aggregate 0..8, all valid states and C=0..S, B=-1..5, all three Boolean guards. 166600 transitions (1487 admitted, 165113 denied), zero mismatches against independently expressed post-state bounds. Backend execution NOT_EXECUTED. Hosted CI and independent review pending.

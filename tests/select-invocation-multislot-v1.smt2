@@ -1,0 +1,53 @@
+; Two reusable invocation slots, independent nonwrapping generation identities.
+; Serialized abstract transitions; no concrete implementation or weak-memory proof.
+(set-logic QF_AUFLIA)
+(declare-const phases (Array Int Int))
+(declare-const generations (Array Int Int))
+(declare-const target Int)
+(declare-const receipt-slot Int)
+(declare-const receipt-generation Int)
+(declare-const op Int)
+(declare-const cap Int)
+(declare-const limit Int)
+(declare-const debt Int)
+(define-fun charge ((p Int)) Int (ite (= p 0) 0 1))
+(define-fun valid ((p Int)(g Int)) Bool (and (<= 0 p 2) (<= 0 g limit) (=> (> p 0) (> g 0))))
+(define-fun inv ((p (Array Int Int))(g (Array Int Int))(d Int)) Bool
+ (and (valid (select p 0) (select g 0)) (valid (select p 1) (select g 1))
+      (= d (+ (charge (select p 0)) (charge (select p 1)))) (<= 0 d cap)))
+(assert (and (> limit 0) (<= 1 cap 2) (<= 0 target 1) (<= 0 receipt-slot 1) (<= 0 op 2)))
+(assert (inv phases generations debt))
+(define-fun p () Int (select phases target))
+(define-fun g () Int (select generations target))
+(define-fun matches () Bool (and (= receipt-slot target) (= receipt-generation g)))
+(define-fun admit () Bool (and (= op 0) (= p 0) (< g limit) (< debt cap)))
+(define-fun settle () Bool (and (= op 1) (= p 1) matches))
+(define-fun ack () Bool (and (= op 2) (= p 2) matches))
+(define-fun pn () (Array Int Int) (store phases target (ite admit 1 (ite settle 2 (ite ack 0 p)))))
+(define-fun gn () (Array Int Int) (store generations target (+ g (ite admit 1 0))))
+(define-fun dn () Int (+ debt (ite admit 1 (ite ack (- 1) 0))))
+; 1 base, 2 induction, 3 rejection stutter.
+(declare-const initial-phases (Array Int Int))
+(declare-const initial-generations (Array Int Int))
+(push) (assert (= (select initial-phases 0) 0)) (assert (= (select initial-phases 1) 0))
+(assert (= (select initial-generations 0) 0)) (assert (= (select initial-generations 1) 0))
+(assert (not (inv initial-phases initial-generations 0))) (check-sat) (pop)
+(push) (assert (not (inv pn gn dn))) (check-sat) (pop)
+(push) (assert (not (or admit settle ack))) (assert (or (distinct pn phases) (distinct gn generations) (distinct dn debt))) (check-sat) (pop)
+; 4 other slot framed, 5 wrong-slot receipt inert even with matching generation.
+(push) (assert (or (distinct (select pn (- 1 target)) (select phases (- 1 target))) (distinct (select gn (- 1 target)) (select generations (- 1 target))))) (check-sat) (pop)
+(push) (assert (>= op 1)) (assert (distinct receipt-slot target)) (assert (= receipt-generation g)) (assert (or (distinct pn phases) (distinct gn generations) (distinct dn debt))) (check-sat) (pop)
+; 6 stale generation inert, 7 full quota blocks admission, 8 exhaustion local.
+(push) (assert (>= op 1)) (assert (< receipt-generation g)) (assert (or (distinct pn phases) (distinct gn generations) (distinct dn debt))) (check-sat) (pop)
+(push) (assert (= debt cap)) (assert admit) (check-sat) (pop)
+(push) (assert (= g limit)) (assert (or admit (distinct (select gn target) limit))) (check-sat) (pop)
+; 9 logical settlement retains debt, 10 exact ACK refunds one, 11 no generation rollback.
+(push) (assert settle) (assert (distinct dn debt)) (check-sat) (pop)
+(push) (assert ack) (assert (or (distinct dn (- debt 1)) (distinct (select pn target) 0) (distinct (select gn target) g))) (check-sat) (pop)
+(push) (assert (< (select gn target) g)) (check-sat) (pop)
+; 12 healthy ACK with other outstanding invocation, 13 exhausted other slot doesn't block admission.
+(push) (assert ack) (assert (> (select phases (- 1 target)) 0)) (assert (= dn 1)) (check-sat) (pop)
+(push) (assert admit) (assert (= (select generations (- 1 target)) limit)) (check-sat) (pop)
+; 14 mutant accepts wrong-slot ACK with equal generation; 15 premature refund violates debt invariant.
+(push) (assert (= op 2)) (assert (= p 2)) (assert (distinct receipt-slot target)) (assert (= receipt-generation g)) (assert (not ack)) (assert (distinct (- debt 1) dn)) (check-sat) (pop)
+(push) (assert settle) (assert (not (inv pn gn (- dn 1)))) (check-sat) (pop)

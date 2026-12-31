@@ -1,0 +1,3 @@
+# Serialized reservation contention model
+
+Two competing positive reservations share a capacity. Both serial orders must preserve the cap; both requests fit iff the sum fits. Separate snapshot checks are not equivalent to atomic admission. Model uses mathematical integers and assumes atomic transitions; it is not a proof of mutex implementation, reclamation, liveness, or actual allocator integration. Local bounded enumeration: 44217 states, 88434 orders, 3876 stale-snapshot negative controls. Four UNSAT and two SAT checks expected; hosted execution pending.

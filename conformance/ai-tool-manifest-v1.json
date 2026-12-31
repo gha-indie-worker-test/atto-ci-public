@@ -1,0 +1,260 @@
+{
+  "schema": "atto-tool-manifest-v1-conformance",
+  "version": 1,
+  "status": "TARGET_CONTRACT",
+  "scope": "Typed-AST manifest derivation profile. These are compiler-level expected results, not claims that every backend implements them. The Java prototype currently derives descriptors only after receiving a checked Ast.Program and does not invoke guest code.",
+  "export_policy": {
+    "annotation": "tool",
+    "arguments": [
+      "external_name:string_literal",
+      "description:string_literal"
+    ],
+    "targets": [
+      "public top-level ordinary synchronous function"
+    ],
+    "parameter_types": {
+      "int": "integer",
+      "bool": "boolean",
+      "string": "string"
+    },
+    "result_types": {
+      "int": "integer",
+      "bool": "boolean",
+      "string": "string"
+    },
+    "max_tools": 256,
+    "max_parameters": 32,
+    "max_name_length": 64,
+    "max_description_length": 512,
+    "name_pattern": "[a-z][a-z0-9_]{0,63}",
+    "additional_properties": false,
+    "defaults": "unsupported; every parameter is required",
+    "generic_functions": "reject",
+    "actor_methods": "reject in v1",
+    "async_suspending_generator": "reject in v1",
+    "mutable_consuming_structural_parameters": "reject in v1",
+    "aggregate_pointer_borrow_callback_types": "reject in v1",
+    "implicit_listener": false,
+    "implicit_capability_grant": false,
+    "execution_authority": "independent host/caller/tenant/actor admission gates only"
+  },
+  "cases": [
+    {
+      "id": "scalar_add",
+      "declaration": "@tool(\"add\", \"Add two integers\") pub fnc add(int left, int right) -> int",
+      "expected": "accept",
+      "manifest": {
+        "name": "add",
+        "description": "Add two integers",
+        "callable": "demo.math.add",
+        "parameters": [
+          [
+            "left",
+            "integer"
+          ],
+          [
+            "right",
+            "integer"
+          ]
+        ],
+        "result": "integer"
+      }
+    },
+    {
+      "id": "scalar_bool",
+      "declaration": "@tool(\"is_ready\", \"Check readiness\") pub fnc is_ready(bool ready) -> bool",
+      "expected": "accept",
+      "manifest": {
+        "name": "is_ready",
+        "description": "Check readiness",
+        "callable": "demo.math.is_ready",
+        "parameters": [
+          [
+            "ready",
+            "boolean"
+          ]
+        ],
+        "result": "boolean"
+      }
+    },
+    {
+      "id": "scalar_string",
+      "declaration": "@tool(\"lookup\", \"Look up a string key\") pub fnc lookup(string key) -> string",
+      "expected": "accept",
+      "manifest": {
+        "name": "lookup",
+        "description": "Look up a string key",
+        "callable": "demo.math.lookup",
+        "parameters": [
+          [
+            "key",
+            "string"
+          ]
+        ],
+        "result": "string"
+      }
+    },
+    {
+      "id": "unannotated_function",
+      "declaration": "pub fnc ordinary() -> int",
+      "expected": "ignore"
+    },
+    {
+      "id": "private_function",
+      "declaration": "@tool(\"hidden\", \"Hidden\") private fnc hidden() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "private_module",
+      "declaration": "private module math { @tool(\"add\", \"Add\") pub fnc add() -> int }",
+      "expected": "reject"
+    },
+    {
+      "id": "wrong_annotation_arity",
+      "declaration": "@tool(\"only_name\") pub fnc f() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "non_literal_name",
+      "declaration": "@tool(NAME, \"Description\") pub fnc f() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "invalid_external_name",
+      "declaration": "@tool(\"UpperCase\", \"Description\") pub fnc f() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "external_name_collision",
+      "declaration": "@tool(\"same\", \"A\") pub fnc a() -> int; @tool(\"same\", \"B\") pub fnc b() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "duplicate_annotation",
+      "declaration": "@tool(\"a\", \"A\") @tool(\"b\", \"B\") pub fnc f() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "async_function",
+      "declaration": "@tool(\"work\", \"Work\") pub async fnc work() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "suspending_function",
+      "declaration": "@tool(\"work\", \"Work\") pub fnc work() suspends -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "generic_function",
+      "declaration": "@tool(\"identity\", \"Identity\") pub fnc identity<T>(T value) -> T",
+      "expected": "reject"
+    },
+    {
+      "id": "mutable_parameter",
+      "declaration": "@tool(\"set_value\", \"Set value\") pub fnc set_value(mut int value) -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "consuming_parameter",
+      "declaration": "@tool(\"take\", \"Take value\") pub fnc take(move string value) -> string",
+      "expected": "reject"
+    },
+    {
+      "id": "aggregate_parameter",
+      "declaration": "@tool(\"items\", \"Return items\") pub fnc items(List<int> values) -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "pointer_parameter",
+      "declaration": "@tool(\"ptr\", \"Pointer\") pub fnc ptr(&int value) -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "borrowed_parameter",
+      "declaration": "@tool(\"borrow\", \"Borrow\") pub fnc borrow(Borrow<int> value) -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "unsupported_result",
+      "declaration": "@tool(\"result\", \"Result\") pub fnc result() -> Result<int, Error>",
+      "expected": "reject"
+    },
+    {
+      "id": "invalid_description_empty",
+      "declaration": "@tool(\"f\", \"\") pub fnc f() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "invalid_description_too_long",
+      "declaration": "@tool(\"f\", \"<513 characters>\") pub fnc f() -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "annotation_on_class",
+      "declaration": "@tool(\"not_callable\", \"Class\") pub class C {}",
+      "expected": "reject"
+    },
+    {
+      "id": "annotation_on_module",
+      "declaration": "@tool(\"not_callable\", \"Module\") pub module M {}",
+      "expected": "reject"
+    },
+    {
+      "id": "parameter_name_collision",
+      "declaration": "@tool(\"f\", \"F\") pub fnc f(int x, int x) -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "too_many_parameters",
+      "declaration": "@tool(\"f\", \"F\") pub fnc f(33 scalar parameters) -> int",
+      "expected": "reject"
+    },
+    {
+      "id": "too_many_tools",
+      "declaration": "257 separately valid @tool functions",
+      "expected": "reject"
+    }
+  ],
+  "canonicalization": {
+    "order": "tools sorted by external name using ordinal UTF-8/ASCII name order",
+    "property_order": [
+      "schema",
+      "tools"
+    ],
+    "tool_field_order": [
+      "name",
+      "description",
+      "callable",
+      "inputSchema",
+      "outputSchema"
+    ],
+    "parameter_order": "source declaration order",
+    "required_order": "source declaration order",
+    "serialization": "UTF-8 JSON, deterministic escaping, no insignificant whitespace required by semantic comparison",
+    "duplicate_object_keys": "reject",
+    "unpaired_surrogates": "reject",
+    "nonfinite_numbers": "not in v1 scalar domain",
+    "exact_numeric_representation": "integer values must not be rounded by provider adapters"
+  },
+  "backend_matrix": [
+    "java",
+    "rs",
+    "llvm",
+    "forge",
+    "wasm",
+    "net",
+    "cranelift",
+    "js"
+  ],
+  "qualification_requirements": [
+    "Parse actual source bytes into backend AST",
+    "Run the normal type and ownership/effect pipeline before export",
+    "Verify each positive case emits the same canonical descriptor",
+    "Verify each negative case rejects before emitting an executable artifact",
+    "Verify deterministic output across clean and incremental builds",
+    "Verify AOT static dispatch table matches manifest identities",
+    "Verify ordinary direct calls retain unchanged semantics",
+    "Verify no network listener starts and no permissions are granted by annotation alone",
+    "Execute a guest-call test through the backend-specific trusted host admission boundary"
+  ]
+}

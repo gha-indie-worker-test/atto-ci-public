@@ -1,0 +1,45 @@
+(set-logic QF_AUFBV)
+; Finite abstract alias admission, immutable wrapper mapping, repeated lookup.
+; Not a proof of source parser, actual generated code, or runtime allocation.
+(declare-const occupied (_ BitVec 8))
+(declare-const names (Array (_ BitVec 3) (_ BitVec 3)))
+(declare-const values (Array (_ BitVec 3) (_ BitVec 64)))
+(declare-const a (_ BitVec 3))
+(declare-const b (_ BitVec 3))
+(declare-const x (_ BitVec 64))
+(define-fun bit ((i (_ BitVec 3))) (_ BitVec 8) (bvshl #x01 ((_ zero_extend 5) i)))
+(define-fun bound ((i (_ BitVec 3))) Bool (distinct (bvand occupied (bit i)) #x00))
+; The finite model indexes wrapper identity by a fresh alias slot.
+(define-fun accept () Bool (not (bound a)))
+(define-fun new_names () (Array (_ BitVec 3) (_ BitVec 3)) (ite accept (store names a a) names))
+(define-fun new_values () (Array (_ BitVec 3) (_ BitVec 64)) (ite accept (store values a x) values))
+(define-fun new_occupied () (_ BitVec 8) (ite accept (bvor occupied (bit a)) occupied))
+; Existing aliases keep their wrapper and context when a new alias is introduced.
+(push)
+(assert (and accept (bound b) (or (distinct (select new_names b) (select names b)) (distinct (select new_values b) (select values b)))))
+(check-sat)
+(pop)
+; Fresh alias has an occupied slot, its own wrapper ID, and its declared value.
+(push)
+(assert (and accept (or (= (bvand new_occupied (bit a)) #x00) (distinct (select new_names a) a) (distinct (select new_values a) x))))
+(check-sat)
+(pop)
+; Rebinding a prior alias cannot change the mapping or its captured value.
+(push)
+(assert (and (bound a) (or (distinct new_names names) (distinct new_values values) (distinct new_occupied occupied))))
+(check-sat)
+(pop)
+; A full table cannot admit another alias.
+(push)
+(assert (and (= occupied #xff) accept))
+(check-sat)
+(pop)
+; Sensitivity controls: overwrite occupied alias, or alias an existing distinct ID.
+(push)
+(assert (and (bound a) (distinct x (select values a)) (distinct (store values a x) values)))
+(check-sat)
+(pop)
+(push)
+(assert (and accept (bound b) (= (select names b) b) (distinct (select new_names a) b)))
+(check-sat)
+(pop)

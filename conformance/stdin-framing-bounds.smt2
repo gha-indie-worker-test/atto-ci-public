@@ -1,0 +1,57 @@
+; Abstract integer proof of NativeStdinFramer length transitions.
+; Not a C++ memory model, UTF-8 proof, or scheduler proof.
+(set-logic QF_LIA)
+(declare-const limit Int)
+(declare-const used Int)
+(declare-const lastCR Bool)
+(declare-const nextCR Bool)
+(define-fun inv ((n Int) (cr Bool)) Bool
+  (and (<= 0 n) (<= n (+ limit 1)) (=> (= n (+ limit 1)) cr)))
+(assert (and (<= 1 limit) (<= limit 65536)))
+; Base: newly constructed or acknowledged buffer has length zero.
+(push)
+(assert (not (inv 0 false)))
+(check-sat)
+(pop)
+; Accepted non-LF append preserves the inductive invariant and write bound.
+(push)
+(assert (inv used lastCR))
+(assert (and (< used (+ limit 1)) (or (not (= used limit)) nextCR)))
+(assert (or (not (inv (+ used 1) nextCR)) (>= used (+ limit 1))))
+(check-sat)
+(pop)
+; LF emits at most limit bytes, even in the one-byte CR lookahead state.
+(push)
+(assert (inv used lastCR))
+(define-fun len () Int (- used (ite (and (> used 0) lastCR) 1 0)))
+(assert (or (< len 0) (> len limit)))
+(check-sat)
+(pop)
+; EOF can emit only when the extra lookahead slot is not occupied.
+(push)
+(assert (inv used lastCR))
+(assert (and (> used 0) (not (= used (+ limit 1)))))
+(assert (or (< used 1) (> used limit)))
+(check-sat)
+(pop)
+; A second byte beyond the quota cannot be accepted.
+(push)
+(assert (inv used lastCR))
+(assert (= used (+ limit 1)))
+(assert (and (< used (+ limit 1)) (or (not (= used limit)) nextCR)))
+(check-sat)
+(pop)
+; Negative control: weakening the CR-only guard breaks the invariant.
+(push)
+(assert (inv used lastCR))
+(assert (= used limit))
+(assert (not nextCR))
+(assert (not (inv (+ used 1) nextCR)))
+(check-sat)
+(pop)
+; Negative control: omitting CR trimming can publish an oversized LF record.
+(push)
+(assert (inv used lastCR))
+(assert (> used limit))
+(check-sat)
+(pop)

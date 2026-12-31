@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "status": "TARGET_NOT_EXECUTED",
+  "profile": "pair-spread-record-v2",
+  "notes": "New-profile contract targets, not execution evidence. Supersedes conflicting historical Pair call/brace item semantics. Compiler adapters must distinguish unsupported from expected diagnostic.",
+  "vectors": [
+    {
+      "id": "collapse",
+      "kind": "accept",
+      "source": "const r = (:, \"v\" := 5);",
+      "expect": "Record{v:int}; r.v = 5"
+    },
+    {
+      "id": "reflect",
+      "kind": "accept",
+      "source": "const r = .{\"v\" := 5};",
+      "expect": "Record{v:Pair<int>}; r.v.key = v; r.v.value = 5"
+    },
+    {
+      "id": "reflect-plain",
+      "kind": "accept",
+      "source": "const r = {v := 5};",
+      "expect": "Record{v:Pair<int>}"
+    },
+    {
+      "id": "reflect-bars",
+      "kind": "accept",
+      "source": "const r = {|v := 5|};",
+      "expect": "Record{v:Pair<int>}"
+    },
+    {
+      "id": "collapse-empty",
+      "kind": "accept",
+      "source": "const r = (:);",
+      "expect": "empty Record, same identity as .{}"
+    },
+    {
+      "id": "collapse-marker-missing-item",
+      "kind": "reject",
+      "source": "const r = (:,);",
+      "expect": "missing item after comma"
+    },
+    {
+      "id": "capture-not-marker",
+      "kind": "accept",
+      "source": "const v = 5; const r = (:v);",
+      "expect": "Record{v:int}, lexical capture"
+    },
+    {
+      "id": "grouped-pair",
+      "kind": "accept",
+      "source": "const r = (\"v\" := 5);",
+      "expect": "Pair<int>, no Record"
+    },
+    {
+      "id": "tuple-pair",
+      "kind": "accept",
+      "source": "const r = .(\"v\" := 5);",
+      "expect": "Tuple[Pair<int>]"
+    },
+    {
+      "id": "collapse-nested-one-layer",
+      "kind": "accept",
+      "source": "const r = (:, outer := (inner := 5));",
+      "expect": "Record{outer:Pair<int>}; one layer only"
+    },
+    {
+      "id": "reflect-nested",
+      "kind": "accept",
+      "source": "const r = .{outer := (inner := 5)};",
+      "expect": "Record{outer:Pair<Pair<int>>}"
+    },
+    {
+      "id": "collapse-normal-field",
+      "kind": "accept",
+      "source": "const r = (:, v = (\"v\" := 5));",
+      "expect": "Record{v:Pair<int>}; explicit labeled field preserves RHS"
+    },
+    {
+      "id": "collapse-context",
+      "kind": "accept",
+      "source": "const Record r = (v := 5);",
+      "expect": "Record{v:int} from definitive Record context"
+    },
+    {
+      "id": "collapse-duplicate",
+      "kind": "reject",
+      "source": "const r = (:, v := 5, \"v\" := 6);",
+      "expect": "duplicate decoded field"
+    },
+    {
+      "id": "reflect-duplicate",
+      "kind": "reject",
+      "source": "const r = .{v := 5, v = 6};",
+      "expect": "duplicate decoded field"
+    },
+    {
+      "id": "collapse-invalid-label",
+      "kind": "reject",
+      "source": "const r = (:, \"not a field\" := 5);",
+      "expect": "invalid static identifier label"
+    },
+    {
+      "id": "reflect-invalid-label",
+      "kind": "reject",
+      "source": "const r = .{\"not a field\" := 5};",
+      "expect": "invalid static identifier label"
+    },
+    {
+      "id": "tuple-duplicate-keys",
+      "kind": "accept",
+      "source": "const r = .(v := 5, v := 6);",
+      "expect": "Tuple[Pair<int>,Pair<int>]; duplicates permitted"
+    },
+    {
+      "id": "reflect-map-mix",
+      "kind": "reject",
+      "source": "const r = .{v := 5, 6 => 7};",
+      "expect": "explicit Record not Map"
+    },
+    {
+      "id": "collapse-unit-distinction",
+      "kind": "accept",
+      "source": "const r = (|(:), .{}, (||), (.)|);",
+      "expect": "two Records, empty Tuple, Unit; four slots"
+    },
+    {
+      "id": "named-pairs-forward",
+      "kind": "accept",
+      "source": "fnc foo(int m1,bool m2): int { if m2 { return m1; } else { return 0; } fi } pub fnc main(): int { return foo(m1 := 5,m2 := true); }",
+      "expect": "named scalar args; result 5"
+    },
+    {
+      "id": "named-pairs-reverse",
+      "kind": "accept",
+      "source": "fnc foo(int m1,bool m2): int { if m2 { return m1; } else { return 0; } fi } pub fnc main(): int { return foo(m2 := true,m1 := 5); }",
+      "expect": "named scalar args; result 5"
+    },
+    {
+      "id": "named-quoted",
+      "kind": "accept",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(\"v\" := 5); }",
+      "expect": "named scalar slot v; result 5"
+    },
+    {
+      "id": "named-pair-unknown",
+      "kind": "reject",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(x := 5); }",
+      "expect": "unknown parameter; no positional fallback"
+    },
+    {
+      "id": "named-pair-type",
+      "kind": "reject",
+      "source": "fnc f(Pair<int> v): int { return v.value; } pub fnc main(): int { return f(v := 5); }",
+      "expect": "scalar supplied to Pair formal; no fallback"
+    },
+    {
+      "id": "named-pair-grouped",
+      "kind": "accept",
+      "source": "fnc f(Pair<int> v): int { return v.value; } pub fnc main(): int { return f((v := 5)); }",
+      "expect": "whole Pair positional; result 5"
+    },
+    {
+      "id": "named-pair-explicit-label",
+      "kind": "accept",
+      "source": "fnc f(Pair<int> v): int { return v.value; } pub fnc main(): int { return f(v = \"v\" := 5); }",
+      "expect": "whole Pair named; result 5"
+    },
+    {
+      "id": "pair-spread-inline",
+      "kind": "accept",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(...(v := 5)); }",
+      "expect": "explicit one-layer Pair spread; result 5"
+    },
+    {
+      "id": "pair-spread-prebuilt",
+      "kind": "accept",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { const v := 5; return f(...v); }",
+      "expect": "proven static key; result 5"
+    },
+    {
+      "id": "pair-spread-unknown",
+      "kind": "reject",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(...(x := 5)); }",
+      "expect": "unknown slot"
+    },
+    {
+      "id": "pair-spread-duplicate",
+      "kind": "reject",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(v = 1, ...(v := 5)); }",
+      "expect": "duplicate assignment across sources"
+    },
+    {
+      "id": "pair-spread-dynamic",
+      "kind": "reject",
+      "source": "fnc f(int v): int { return v; } fnc g(string k): int { return f(...Pair.of(k,5)); }",
+      "expect": "key not statically proven"
+    },
+    {
+      "id": "collapse-spread",
+      "kind": "accept",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(...(:, v := 5)); }",
+      "expect": "named scalar field; result 5"
+    },
+    {
+      "id": "reflect-spread",
+      "kind": "accept",
+      "source": "fnc f(Pair<int> v): int { return v.value; } pub fnc main(): int { return f(... .{v := 5}); }",
+      "expect": "whole Pair named; result 5"
+    },
+    {
+      "id": "reflect-spread-scalar",
+      "kind": "reject",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(... .{v := 5}); }",
+      "expect": "Pair is not int"
+    },
+    {
+      "id": "tuple-spread-no-name",
+      "kind": "reject",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(... .(v := 5)); }",
+      "expect": "Tuple supplies whole Pair, not scalar"
+    },
+    {
+      "id": "tuple-spread-whole",
+      "kind": "accept",
+      "source": "fnc f(Pair<int> x): int { return x.value; } pub fnc main(): int { return f(... .(v := 5)); }",
+      "expect": "positional Pair ignores key; result 5"
+    },
+    {
+      "id": "positional-after-named",
+      "kind": "reject",
+      "source": "fnc f(int a,int b): int { return a+b; } pub fnc main(): int { return f(b := 5, 4); }",
+      "expect": "positional argument after named"
+    },
+    {
+      "id": "positional-duplicate",
+      "kind": "reject",
+      "source": "fnc f(int a,int b): int { return a+b; } pub fnc main(): int { return f(1, a := 5); }",
+      "expect": "duplicate slot from positional and named"
+    },
+    {
+      "id": "ordinary-intrinsic",
+      "kind": "accept",
+      "source": "const p = Pair.of(\"v\", 5);",
+      "expect": "intrinsic positional arguments unchanged"
+    }
+  ]
+}

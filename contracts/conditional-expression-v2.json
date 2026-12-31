@@ -1,0 +1,488 @@
+{
+  "schema": "attolang.conditional-expression.v2",
+  "status": "TARGET_COMPILER_VERIFICATION_PENDING",
+  "requires_compiled_guest_for_pass": true,
+  "value_conditional_purity": {
+    "applies_to": [
+      "expression_if",
+      "ternary"
+    ],
+    "check_before_pruning": true,
+    "check_predicates_prefixes_results_and_cleanup": true,
+    "reject_unknown_transitive_effects": true,
+    "reject_local_mutation": true,
+    "evaluation": "first_true_only_else_fallback"
+  },
+  "forms": {
+    "statement_if": {
+      "braced": "if bool { statements } [else { statements }]",
+      "terminator": "braced if is self-delimiting; never consumes fi; stray fi rejected",
+      "produces_value": false,
+      "keyword_legacy": "migration only: bare if bool then statements",
+      "keyword_canonical": "if bool do statements [elif bool do statements]* [else [do] statements] fi",
+      "keyword_prefix_canonical": "do if bool then statements [else statements] fi",
+      "keyword_canonical_forms": [
+        "do if bool then statements [else statements] fi",
+        "if bool do statements [elif bool do statements]* [else [do] statements] fi"
+      ]
+    },
+    "expression_if": {
+      "syntax": "if bool then value_sequence [elif bool then value_sequence]* else value_sequence fi",
+      "else_required": true,
+      "produces_value": true,
+      "condition_type": "bool",
+      "max_arms": 128,
+      "value_sequence": {
+        "comma": "left_to_right_last_expression",
+        "semicolon": "left_to_right_lexical_statements_last_expression",
+        "trailing_semicolon": "preserves_final_value"
+      }
+    },
+    "ternary": {
+      "syntax": "bool ? expression_or_arm_block : expression_or_arm_block",
+      "associativity": "right",
+      "produces_value": true,
+      "arm_entry": {
+        "bare_braces": "executable_arm_block_only",
+        "struct_literal": "struct{...}",
+        "record_constructor": "Record.of(...)",
+        "empty_block": "reject_missing_value",
+        "empty_aggregates": "distinct_values_subject_to_type_layout",
+        "fallback": "never_reinterpret_block_as_aggregate",
+        "scope": "direct_ternary_arm_entry_only",
+        "formatter": "preserve_arm_category"
+      }
+    }
+  },
+  "arm_block": {
+    "scope": "lexical_no_closure",
+    "tail": "ternary_requires_explicit_arm_result",
+    "final_return": "return_or_caret_yields_arm_only; optional semicolon",
+    "other_returns": "outside_expression_arm_ordinary_fn_return",
+    "trailing_semicolon": "value_if_preserves_tail; ternary_requires_explicit_result",
+    "empty": "Unit_not_valid_for_value-required_arm",
+    "branch_evaluation": "selected_branch_only",
+    "check_both_types": true,
+    "ownership": "join_after_exclusive_branches",
+    "effects": "checked",
+    "required_value_type": "non_void"
+  },
+  "backend_claims": {
+    "rust_browser": "not_verified_revised_contract",
+    "java": "not_verified_revised_contract",
+    "llvm": "not_verified_revised_contract",
+    "net": "not_verified_revised_contract",
+    "forge": "not_verified_revised_contract",
+    "wasm": "not_verified_revised_contract"
+  },
+  "cases": [
+    {
+      "id": "if_expression_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int v = if true then 5 else 4 fi; return v; }",
+      "expected_result": 5
+    },
+    {
+      "id": "if_expression_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int v = if false then 5 else 4 fi; return v; }",
+      "expected_result": 4
+    },
+    {
+      "id": "if_expression_elif",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { int n = 2; return if n eq 1 then 1 elif n eq 2 then 42 else 0 fi; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_return_arms",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int v = true ? {return 5} : {return 4}; return v; }",
+      "expected_result": 5
+    },
+    {
+      "id": "ternary_block_tail",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int v = true ? { const int x = 40; return x + 2; } : { return 7; }; return v; }",
+      "expected_result": 42
+    },
+    {
+      "id": "braced_statement_no_fi",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if true { return 42; } else { return 1; } }",
+      "expected_result": 42
+    },
+    {
+      "id": "unselected_arm_effects",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { let int n = 0; const int v = true ? { n = n + 1; return 42; } : { n = n + 10; return 7; }; return v + n; }",
+      "expected_diagnostic": "E_IF_EFFECT"
+    },
+    {
+      "id": "if_requires_else",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return if true then 5 fi; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "if_requires_bool",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return if 1 then 5 else 4 fi; }",
+      "expected_diagnostic": "E_TYPE"
+    },
+    {
+      "id": "if_types_join",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return if true then 5 else false fi; }",
+      "expected_diagnostic": "E_TYPE"
+    },
+    {
+      "id": "block_requires_value",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return true ? { let int n = 5; } : { return 4; }; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "block_semi_discards_tail",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return true ? { 5; } : { return 4; }; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "block_scope_is_lexical",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { const int v = true ? { const int secret = 5; return secret; } : { return 4; }; return secret; }",
+      "expected_diagnostic": "E_UNBOUND"
+    },
+    {
+      "id": "reject_mixed_braces_fi",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { if true { return 42; } fi return 0; }",
+      "expected_diagnostic": "E_SYNTAX"
+    },
+    {
+      "id": "nested_brace_preserves_parent_fi",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if true do if true { return 42; } fi return 0; }",
+      "expected_result": 42
+    },
+    {
+      "id": "reject_excessive_elif",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return if false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 elif false then 0 else 42 fi; }",
+      "expected_diagnostic": "E_NESTING"
+    },
+    {
+      "id": "reject_void_ternary_expression",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { true ? stdio.println(\"yes\") : stdio.println(\"no\"); return 42; }",
+      "expected_diagnostic": "E_TYPE"
+    },
+    {
+      "id": "reject_void_if_expression",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { const int impossible = if true then stdio.println(\"yes\") else stdio.println(\"no\") fi; return 42; }",
+      "expected_diagnostic": "E_TYPE"
+    },
+    {
+      "id": "allow_imperative_void_effect",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if true { stdio.println(\"selected\"); } else { stdio.println(\"wrong\"); } return 42; }",
+      "expected_result": 42
+    },
+    {
+      "id": "reject_strict_bare_statement_if",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { if true then return 42; fi return 0; }",
+      "expected_diagnostic": "E_SYNTAX"
+    },
+    {
+      "id": "imperative_suffix_do",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if true do return 42; else return 0; fi }",
+      "expected_result": 42
+    },
+    {
+      "id": "value_if_comma_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val int status = if true then 200, 300 else 500, 400 fi; return status; }",
+      "expected_result": 300
+    },
+    {
+      "id": "value_if_comma_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val int status = if false then 200, 300 else 500, 400 fi; return status; }",
+      "expected_result": 400
+    },
+    {
+      "id": "value_if_semicolon_tail",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val int status = if false then 200; 300; else 500; 400; fi; return status; }",
+      "expected_result": 400
+    },
+    {
+      "id": "ternary_caret_local",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val int status = true ? { 200; ^ 300; } : { 500; ^ 400; }; return status + 1; }",
+      "expected_result": 301
+    },
+    {
+      "id": "value_if_lazy_order",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int x = 0; return if x > 0 then 1 / x elif x eq 0 then const int n = 21; n * 2; else 7 fi; }",
+      "expected_result": 42
+    },
+    {
+      "id": "value_if_declaration_only",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return if true then val int n = 5; else 4 fi; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "ternary_implicit_tail",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { return true ? { 5 } : { return 4; }; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "ternary_struct_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = true ? struct{status: 42} : struct{status: 7}; return v.status; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_struct_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = false ? struct{status: 42} : struct{status: 7}; return v.status; }",
+      "expected_result": 7
+    },
+    {
+      "id": "ternary_record_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = true ? Record.of(status: 42) : Record.of(status: 7); return v.status; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_record_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = false ? Record.of(status: 42) : Record.of(status: 7); return v.status; }",
+      "expected_result": 7
+    },
+    {
+      "id": "ternary_struct_block_return",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = true ? { return struct{status: 42}; } : struct{status: 7}; return v.status; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_record_block_caret",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = false ? Record.of(status: 7) : { ^ Record.of(status: 42); }; return v.status; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_nested_record_field",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = true ? Record.of(status: false ? 7 : 42) : Record.of(status: 0); return v.status; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_empty_struct",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = true ? struct{} : struct{}; return 42; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_empty_record",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { val v = false ? Record.of() : Record.of(); return 42; }",
+      "expected_result": 42
+    },
+    {
+      "id": "ternary_empty_bare_block",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { val v = true ? {} : {}; return 0; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "ternary_bare_record_no_fallback",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { val v = true ? {status: 42} : Record.of(status: 7); return 0; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "ternary_bare_map_no_fallback",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { val v = true ? {\"status\" => 42} : Record.of(status: 7); return 0; }",
+      "expected_diagnostic": "E_VALUE_ARM"
+    },
+    {
+      "id": "canonical_six_keyword_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return if true then 5 else 6 fi; }",
+      "expected_result": 5
+    },
+    {
+      "id": "canonical_six_keyword_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return if false then 5 else 6 fi; }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_six_ternary_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return true ? 5 : 6; }",
+      "expected_result": 5
+    },
+    {
+      "id": "canonical_six_ternary_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return false ? 5 : 6; }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_six_ternary_block_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return true ? { return 5; } : { return 6; }; }",
+      "expected_result": 5
+    },
+    {
+      "id": "canonical_six_ternary_block_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return false ? { return 5; } : { return 6; }; }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_six_prefix_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { do if true then return 5; else return 6; fi }",
+      "expected_result": 5
+    },
+    {
+      "id": "canonical_six_prefix_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { do if false then return 5; else return 6; fi }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_six_suffix_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if true do return 5; else return 6; fi }",
+      "expected_result": 5
+    },
+    {
+      "id": "canonical_six_suffix_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if false do return 5; else return 6; fi }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_six_braced_true",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if true { return 5; } else { return 6; } }",
+      "expected_result": 5
+    },
+    {
+      "id": "canonical_six_braced_false",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if false { return 5; } else { return 6; } }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_prefix_nested_fi",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { do if true then if false { return 99; } fi return 42; }",
+      "expected_result": 42
+    },
+    {
+      "id": "canonical_prefix_elif",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { do if false then return 5; elif true then return 6; else return 7; fi }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_prefix_no_else",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { do if false then return 5; fi return 6; }",
+      "expected_result": 6
+    },
+    {
+      "id": "canonical_prefix_nonbool",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { do if 1 then return 5; else return 6; fi }",
+      "expected_diagnostic": "E_TYPE"
+    },
+    {
+      "id": "canonical_ternary_arm_return_local",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int v = true ? { return 5; } : { return 6; }; return v * 2; }",
+      "expected_result": 10
+    },
+    {
+      "id": "returned_if_tail",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return if true then const int x = 42; x; else 7; fi }",
+      "expected_result": 42
+    },
+    {
+      "id": "returned_if_explicit",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return if true then return 42; else 7; fi }",
+      "expected_result": 42
+    },
+    {
+      "id": "returned_if_caret",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { return if false then 7; else ^ 42; fi }",
+      "expected_result": 42
+    },
+    {
+      "id": "imperative_do_caret",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if false do return 7; else ^ 42; fi }",
+      "expected_result": 42
+    },
+    {
+      "id": "initializer_return_exits",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int x = if true then return 21; else 7; fi; return x * 2; }",
+      "expected_result": 21
+    },
+    {
+      "id": "initializer_implicit_continues",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { const int x = if true then 21; else 7; fi; return x * 2; }",
+      "expected_result": 42
+    },
+    {
+      "id": "reject_arm_mutation",
+      "kind": "reject_compile",
+      "source": "pub fnc main(): int { let int n = 0; val int v = if true then n = n + 1; n = n * 2; 40; else n = 99; 0; fi; return v + n; }",
+      "expected_diagnostic": "E_IF_EFFECT"
+    },
+    {
+      "id": "imperative_else_do",
+      "kind": "accept_execute",
+      "source": "pub fnc main(): int { if false do return 1; elif false do return 2; else do return 42; fi }",
+      "expected_result": 42
+    },
+    {
+      "id": "reject_effect_dead_arm",
+      "kind": "reject_compile",
+      "source": "fnc emit(): int { stdio.println(\"effect\"); return 1; } pub fnc main(): int { const int y = if true then 42 else emit() fi; return y; }",
+      "expected_diagnostic": "E_IF_EFFECT"
+    },
+    {
+      "id": "reject_effect_elif_predicate",
+      "kind": "reject_compile",
+      "source": "fnc emit(): int { stdio.println(\"effect\"); return 1; } pub fnc main(): int { const int y = if true then 42 elif emit() eq 0 then 1 else 0 fi; return y; }",
+      "expected_diagnostic": "E_IF_EFFECT"
+    },
+    {
+      "id": "reject_effect_discarded",
+      "kind": "reject_compile",
+      "source": "fnc emit(): int { stdio.println(\"effect\"); return 1; } pub fnc main(): int { const int y = if true then emit(); 42 else 0 fi; return y; }",
+      "expected_diagnostic": "E_IF_EFFECT"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+# Receive-context stack-local defer/recover environments v1
+
+**Status: proposed normative refinement; no compiled guest or backend parity evidence.**
+Refines [chapter 25](../spec/25-receive-invocation-stacks.md), [chapter 27](../spec/27-actor-heaps-stacks-and-hot-upgrade.md), and [defer/recover](defer-recover-unwind-v1.md). The existing source grammar, lexical scope rules, return semantics, failure precedence, actor concurrency and scheduling policy remain unchanged.
+
+## Context lifecycle
+
+An admitted independent receive invocation gets a fresh logical execution context and disjoint mutable execution stack before its first guest instruction. Enqueue alone does not create one. Independently scheduled child Tasks and supervisor CONTROL handlers have separate contexts; independently dispatched receiver methods need their own disjoint frame storage and execution identity. Nested synchronous calls use the current context. Await, select, cooperative yield and wake retain it. Ordinary actors remain concurrent by default; serial actors retain the one-live-DATA-receive and max-one-carrier rules (other independently admitted work obeys the established scheduling policy). No new receive context on resumption. No per-context OS thread requirement.
+
+Admission is atomic with reservation and the existing mailbox/STOP protocol. Bind stack and cleanup ownership to tenant/domain (where applicable), actor incarnation, invocation identity/generation, and code generation. One authorized carrier lease per context; scheduling affinity is not identity. Running, parked, unwinding and retained frames remain charged. Release only after logical completion, cleanup and physical quiescence of loans/pins/child work; scrub and advance generations before reuse. Hot upgrade drains old contexts under old code.
+
+## Mandatory storage class
+
+A compiler-created defer/recover handler environment, its registration, activation and destruction metadata MUST be eliminated by semantics-preserving open coding or reside in the registering context's logical stack storage. No implicit individually heap-allocated closure object, boxed callable, GC-traced environment, reference-counted environment, generic escaping callback conversion, or promotion upon suspension. This narrows chapters 25/27's physical-placement latitude for cleanup environments: backing memory may be leased from actor-charged native/linear-memory/frame arenas (including an actor allocation domain), but is reserved and managed as stack storage, not allocated and reclaimed as ordinary guest objects. A native carrier slot is permitted only for non-suspending lifetimes or a proven materialization strategy preserving ownership, accounting and capture identity. Managed metadata does not constitute guest closure storage. A separately allocated environment created during factory evaluation as an implicit lowering artifact is also forbidden; construct in destination slots or eliminate it. Explicit source allocation and referenced external objects are separate allocation effects, not forbidden merely because a handler captures a reference.
+
+The strict pre-reserved profile additionally guarantees no backing allocation on registration, suspension, resume, dispatch or unwind; provision the context and bounded unwind scratch before guest entry. A flexible stack profile may acquire bounded stack segments via its declared stack policy, not general closure allocation. Report the profiles separately and never infer strict allocation freedom from stack placement alone. Host GC activity is a separate metric.
+
+Allowed lowerings:
+* open-coded cleanup labels and activation bits;
+* statically laid-out frame-local capture slots;
+* bounded variable-size registration substack within the owning frame/context region, if existing lexical scope rules require multiple simultaneous registrations;
+* bounded segmented frame/cleanup storage with deterministic release.
+
+All representations must have equivalent capture evaluation, ownership, invocation order, exit result and diagnostics. Do not change existing lexical defer scope rules into function-wide accumulation. If the target cannot enforce the storage class or needed lifetime, reject the relevant source/profile before execution. No heap fallback.
+
+## Capture and registration
+
+Use typed destination storage, alignment, checked size/offset arithmetic and compiler-generated entry/drop identities (not guest-supplied function pointers). Reserve storage before moving captures into it; evaluate source expressions once in source order, with any reservation failure ordered consistently with existing observable semantics. Partial initialization uses a checked initialization map and releases only initialized fields; publish activation only after success. Preserve previously committed records on failure. Ownership transfer and partial failure must not duplicate or lose resources; effects of already evaluated source expressions are not rolled back. Borrows must remain live through the handler's last use and capture destruction, including any intervening suspension, defers and recovery search. No escape into persistent actor state, other invocation, child Task, return value, global or mail. Independently permitted references to actor state remain subject to the existing guard/loan rules. No new suspension privileges for handler bodies: initially qualify only non-suspending cleanup bodies consistent with the existing effect contract.
+
+## Two-phase throw and retained frames
+
+Ordinary throw must first search the complete caller chain for a matching catch or trap. Do not run a recover callback before that search finishes. Search metadata references stack-resident records; do not copy them into a heap worklist. Preserve the existing eligible unwind order and finally semantics when executing the selected path. A winning catch/trap suppresses affected recover callbacks; destroy their captures exactly once when no longer needed. Raise skips the ordinary search. Panic, cancellation, stack exhaustion and host fatal never become locally recoverable.
+
+Crucially, logical frame exit is not physical frame reclamation. A recovery capture or typed recovery result target needed after intervening defers must retain its stack allocation and all valid supporting storage until last use. Run required defers and resource guards before that scope's recover callbacks, without destroying a resource still needed by a legally admitted recovery capture. Reject incompatible borrow/drop order statically; retaining bytes alone is not proof of a live value. Represent the search cursor and retained frames with bounded frame-relative offsets, and use separately budgeted unwind scratch for handler calls. No reuse of retained ranges until recovery selection, invocation/skipping, capture destruction and outstanding pins are finished. A typed recovered result returns from its enclosing callable via its valid return target; never resumes the interrupted statement. Preserve the immutable pending-success result invariant. No recovery from panic or cancellation. Handler invocation and capture destruction have separate at-most-once flags. A skipped recovery is destroyed without invocation.
+
+## Bounds and failure
+
+Account for all live frame storage, cleanup environments, alignment/padding, retained ranges, simultaneous materialization and bounded unwind scratch in per-context and aggregate actor reservations. Check additions and alignment before publication. Reserve the existing panic-class overflow handling capacity independently of ordinary stack growth; no recover/catch/trap can swallow exhaustion. Attempt safe eligible cleanup within reserve; report incomplete cleanup when exhausted and retire/quarantine as required. Refund only after physical retirement, once. Tail-call elimination may reclaim a frame only after its cleanup and borrow obligations have ended, or preserve the frame and charge it.
+
+## Proof and qualification gates
+
+MIR verifier: every cleanup environment has owning context/frame, typed capture layout, non-escape proof, activation/drop obligations and stack-only storage classification. Backend verification: no implicit allocation call or managed closure creation on the registration/materialization path, independent allocator instrumentation, target layout and resource bounds. AOT dispatch and stable frame metadata must survive optimization. Index exports compiler-native storage class, capture modes, cross-suspend liveness, dynamic demand and proof status. Profiler reports context stack high-water, retained unwind bytes, reserve use and segment acquisitions separately from ordinary heap allocations.
+
+Required compiled guest positive and negative vectors for rs, java, llvm, forge, wasm, cranelift, net and js:
+1. Two ordinary-actor receives with different captured values suspend/interleave; each unwinds its own context on the correct authorized carrier. Serial actor does not admit a second DATA receive while the first is suspended; allowed method/Task work follows existing policy.
+2. Nested calls, child Tasks, migration and cancellation preserve context identity and captures, including generation-fenced reuse.
+3. Callee recover vs outer catch/trap, unhandled throw, raise, LIFO defers, skipped recovery destruction, typed fallback, immutable normal-return slot, panic/cancellation bypass.
+4. Retained recovery capture survives earlier defers; reject borrow of a resource destroyed by earlier cleanup; reject escapes and illegal cross-context borrows. Nested recursive scopes, conditional and factory registration, failed factory capture, partial move, dynamic bounded records.
+5. Exact-budget and overflow, checked alignment, unwind-reserve exhaustion, tail calls, hot upgrade, quiescent refund; no implicit fallback and no double execution/drop.
+6. Trap ordinary heap allocator after strict reservation (with observable controls that deliberately allocate); verify compiled guest behavior plus allocation counters and generated artifact/IR. Separate host GC/stack-pool events from closure allocations.
+7. Exact source/tree/head and artifact SHA, toolchain, executed nonzero-step positive and negative receipts. Missing runner/steps = NOT_EXECUTED. Source-free models are not guest proof.
+
+Suggested formal obligations: inductive disjoint stack ranges, lifetime and ownership conservation, registration publication/rollback, one-shot invocation and destruction, ordinary catch precedence, retained frame accounting, generation-safe release and no heap-promotion lowering. Separate abstract state proof, concurrent implementation proof and executable backend parity.

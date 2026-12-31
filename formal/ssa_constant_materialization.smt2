@@ -1,0 +1,35 @@
+(set-logic QF_AUFBV)
+(declare-const v (_ BitVec 64))
+(declare-const mem (Array (_ BitVec 3) (_ BitVec 64)))
+(declare-const d (_ BitVec 3))
+(declare-const s (_ BitVec 3))
+(declare-const probe (_ BitVec 3))
+(declare-const boolean Bool)
+(assert (bvult d (_ bv6 3)))
+(assert (bvult s (_ bv6 3)))
+(define-fun temp () (_ BitVec 3) (_ bv6 3))
+(define-fun fits () Bool (and (bvsge v #xffffffff80000000) (bvsle v #x000000007fffffff)))
+(define-fun immediate () (_ BitVec 64) ((_ sign_extend 32) ((_ extract 31 0) v)))
+(assert (=> boolean (or (= v (_ bv0 64)) (= v (_ bv1 64)))))
+(define-fun write ((old (_ BitVec 64)) (payload (_ BitVec 64))) (_ BitVec 64)
+  (ite (and boolean (bvuge d (_ bv2 3))) (concat ((_ extract 63 8) old) ((_ extract 7 0) payload)) payload))
+(define-fun staged () (Array (_ BitVec 3) (_ BitVec 64))
+  (store (store mem temp v) d (write (select mem d) v)))
+(define-fun direct () (Array (_ BitVec 3) (_ BitVec 64))
+  (store mem d (write (select mem d) v)))
+; Signed immediate admission is exactly representability under sign extension.
+(push)(assert fits)(assert (distinct immediate v))(check-sat)(pop)
+(push)(assert (not fits))(assert (= immediate v))(check-sat)(pop)
+; Direct literal writes refine staged writes outside private temp.
+(push)(assert (distinct probe temp))(assert (distinct (select direct probe) (select staged probe)))(check-sat)(pop)
+; A byte write does not overwrite neighboring bytes.
+(push)(assert boolean)(assert (bvuge d (_ bv2 3)))(assert (distinct ((_ extract 63 8) (select direct d)) ((_ extract 63 8) (select mem d))))(check-sat)(pop)
+; Rematerialization is equivalent if the known source payload is exact.
+(push)(assert (distinct s d))(assert (bvuge s (_ bv2 3)))(assert (bvuge d (_ bv2 3)))
+ (assert (= v (ite boolean ((_ zero_extend 56) ((_ extract 7 0) (select mem s))) (select mem s))))
+ (assert (distinct direct (store mem d (write (select mem d) (ite boolean ((_ zero_extend 56) ((_ extract 7 0) (select mem s))) (select mem s))))))(check-sat)(pop)
+; 16-bit chunks reconstruct a full 64-bit AArch64 immediate.
+(push)(assert (distinct v (concat ((_ extract 63 48) v) ((_ extract 47 32) v) ((_ extract 31 16) v) ((_ extract 15 0) v))))(check-sat)(pop)
+; Wrong-width and stale-fact controls.
+(push)(assert (not fits))(assert (distinct immediate v))(check-sat)(pop)
+(push)(assert (not boolean))(assert (distinct s d))(assert (distinct v (select mem s)))(assert (distinct direct (store mem d (select mem s))))(check-sat)(pop)

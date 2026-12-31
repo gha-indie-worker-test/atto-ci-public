@@ -1,0 +1,3 @@
+# Combined charge admission arithmetic
+
+Refines Java ActorBudgetMath.canReserve's short-circuit subtractive guard against an independent 66-bit widened sum of three nonnegative signed 64-bit charges. Four UNSAT safety queries, two SAT controls (unchecked addition overflow and exact fit). Bounded enumeration 83521 inputs, 3876 accepted. This is arithmetic only; not proof of atomicity, charge identity, actual allocator or all backend integration. Hosted solver pending.

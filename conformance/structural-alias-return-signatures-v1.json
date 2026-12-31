@@ -1,0 +1,116 @@
+{
+  "schema": "atto.structural-alias-return-signatures-v1",
+  "status": "TARGET_NOT_EXECUTED",
+  "authority": "https://github.com/atto-lang/atto-spec/issues/327",
+  "notes": "Each vector is an independent complete source. For accepted vectors require actual compiler-produced guest execution; reject vectors must fail compilation before artifact publication, including unused callable definitions. Prefix and suffix pairs must additionally resolve to equivalent typed signatures, with no new nominal wrapper or syntax-specific runtime allocations. Existing ownership and shape policy remains unchanged. Do not count unsupported backends as passing. Inline anonymous return annotation is outside this ratified slice. Missing-field controls must fail for the required field, not an unrelated grammar error. No syntax-specific runtime cost claim until code generation is compared. Nonempty wrong-field literals deliberately isolate structural incompatibility from empty-record grammar. Require typed checker rejection after successfully parsing the negative source except for explicitly malformed header cases.",
+  "vectors": [
+    {
+      "id": "suffix",
+      "kind": "accept",
+      "source": "type x = {foo: string};\nfnc make(): x { return {foo: \"hello\"}; }\nfnc main(): int { const x v = make(); stdio.out.write(v.foo); return 42; }",
+      "expect": "stdout hello; guest returns 42; equivalent resolved signature and ABI"
+    },
+    {
+      "id": "prefix",
+      "kind": "accept",
+      "source": "type x = {foo: string};\nfnc <x> make() { return {foo: \"hello\"}; }\nfnc main(): int { const x v = make(); stdio.out.write(v.foo); return 42; }",
+      "expect": "stdout hello; guest returns 42; equivalent resolved signature and ABI"
+    },
+    {
+      "id": "roundtrip",
+      "kind": "accept",
+      "source": "type x = {foo: string};\nfnc <x> identity(x v) { return v; }\nfnc make(): x { return identity({foo: \"hello\"}); }\nfnc main(): int { const x v = make(); stdio.out.write(v.foo); return 42; }",
+      "expect": "stdout hello; exit/result 42; field read validates result"
+    },
+    {
+      "id": "same-shape",
+      "kind": "accept",
+      "source": "type x = {foo: string};\ntype y = {foo: string};\nfnc <y> convert(x v) { return v; }\nfnc main(): int { const y v = convert({foo: \"hello\"}); stdio.out.write(v.foo); return 42; }",
+      "expect": "stdout hello; result 42"
+    },
+    {
+      "id": "nested",
+      "kind": "accept",
+      "source": "type inner = {foo: string};\ntype outer = {nested: inner};\nfnc <outer> make() { return {nested: {foo: \"hello\"}}; }\nfnc main(): int { const outer v = make(); stdio.out.write(v.nested.foo); return 42; }",
+      "expect": "stdout hello; result 42"
+    },
+    {
+      "id": "suffix-missing-field",
+      "kind": "reject",
+      "source": "type x = {foo: string};\nfnc make(): x { return {bar: \"hello\"}; }\nfnc main(): int { return 0; }",
+      "expect": "required field foo missing; no unrelated empty-record grammar diagnostic"
+    },
+    {
+      "id": "prefix-missing-field",
+      "kind": "reject",
+      "source": "type x = {foo: string};\nfnc <x> make() { return {bar: \"hello\"}; }\nfnc main(): int { return 0; }",
+      "expect": "required field foo missing; no unrelated empty-record grammar diagnostic"
+    },
+    {
+      "id": "suffix-wrong-type",
+      "kind": "reject",
+      "source": "type x = {foo: string};\nfnc make(): x { return {foo: 42}; }\nfnc main(): int { return 0; }",
+      "expect": "field type mismatch"
+    },
+    {
+      "id": "prefix-wrong-type",
+      "kind": "reject",
+      "source": "type x = {foo: string};\nfnc <x> make() { return {foo: 42}; }\nfnc main(): int { return 0; }",
+      "expect": "field type mismatch"
+    },
+    {
+      "id": "suffix-unknown",
+      "kind": "reject",
+      "source": "fnc make(): Missing { return {foo: \"hello\"}; }\nfnc main(): int { return 0; }",
+      "expect": "unknown type alias"
+    },
+    {
+      "id": "prefix-unknown",
+      "kind": "reject",
+      "source": "fnc <Missing> make() { return {foo: \"hello\"}; }\nfnc main(): int { return 0; }",
+      "expect": "unknown type alias"
+    },
+    {
+      "id": "prefix-missing-return",
+      "kind": "reject",
+      "source": "type x = {foo: string};\nfnc <x> make() {}\nfnc main(): int { return 0; }",
+      "expect": "nonvoid missing return"
+    },
+    {
+      "id": "suffix-missing-return",
+      "kind": "reject",
+      "source": "type x = {foo: string};\nfnc make(): x {}\nfnc main(): int { return 0; }",
+      "expect": "nonvoid missing return"
+    },
+    {
+      "id": "conflicting-annotations",
+      "kind": "reject",
+      "source": "type x = {foo: string};\nfnc <x> make(): int { return 42; }\nfnc main(): int { return 0; }",
+      "expect": "conflicting return types"
+    },
+    {
+      "id": "nested-wrong-type",
+      "kind": "reject",
+      "source": "type inner = {foo: string};\ntype outer = {nested: inner};\nfnc <outer> make() { return {nested: {foo: 42}}; }\nfnc main(): int { return 0; }",
+      "expect": "nested field mismatch"
+    },
+    {
+      "id": "scalar-prefix-control",
+      "kind": "accept",
+      "source": "fnc <int> make() { return 42; }\nfnc main(): int { return make(); }",
+      "expect": "guest returns 42; no scalar prefix regression"
+    },
+    {
+      "id": "scalar-suffix-control",
+      "kind": "accept",
+      "source": "fnc make(): int { return 42; }\nfnc main(): int { return make(); }",
+      "expect": "guest returns 42"
+    },
+    {
+      "id": "comparison-control",
+      "kind": "accept",
+      "source": "fnc main(): int { if 1 < 2 { return 42; } else { return 0; } }",
+      "expect": "guest returns 42; ordinary comparison unaffected"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+; Four-node closed call graph, arbitrary edge subsets including recursion.
+; A bit in a reachability mask denotes a possibly reached function.
+; A bit in an effect summary denotes one of four possible effect classes.
+; UNKNOWN is an independent effect bit, not equivalent to an empty summary.
+(set-logic QF_BV)
+(declare-const e0 (_ BitVec 4))
+(declare-const e1 (_ BitVec 4))
+(declare-const e2 (_ BitVec 4))
+(declare-const e3 (_ BitVec 4))
+(declare-const d0 (_ BitVec 4))
+(declare-const d1 (_ BitVec 4))
+(declare-const d2 (_ BitVec 4))
+(declare-const d3 (_ BitVec 4))
+(define-fun expand ((r (_ BitVec 4))) (_ BitVec 4)
+  (bvor r
+        (ite (= (bvand r #x1) #x0) #x0 e0)
+        (ite (= (bvand r #x2) #x0) #x0 e1)
+        (ite (= (bvand r #x4) #x0) #x0 e2)
+        (ite (= (bvand r #x8) #x0) #x0 e3)))
+(define-fun effects ((r (_ BitVec 4))) (_ BitVec 4)
+  (bvor (ite (= (bvand r #x1) #x0) #x0 d0)
+        (ite (= (bvand r #x2) #x0) #x0 d1)
+        (ite (= (bvand r #x4) #x0) #x0 d2)
+        (ite (= (bvand r #x8) #x0) #x0 d3)))
+(define-fun subset ((a (_ BitVec 4)) (b (_ BitVec 4))) Bool
+  (= (bvand a b) a))
+(define-fun r1 () (_ BitVec 4) (expand #x1))
+(define-fun r2 () (_ BitVec 4) (expand r1))
+(define-fun r3 () (_ BitVec 4) (expand r2))
+(declare-const candidate (_ BitVec 4))
+(declare-const ceiling (_ BitVec 4))
+; Closure stabilizes after at most three edge expansions for four nodes.
+(push)
+(assert (not (= (expand r3) r3)))
+(check-sat)
+(pop)
+; The least closure is contained in any closed candidate containing the root.
+(push)
+(assert (subset #x1 candidate))
+(assert (= (expand candidate) candidate))
+(assert (not (subset r3 candidate)))
+(check-sat)
+(pop)
+; Effects over that candidate cannot omit any effect of the least closure.
+(push)
+(assert (subset #x1 candidate))
+(assert (= (expand candidate) candidate))
+(assert (not (subset (effects r3) (effects candidate))))
+(check-sat)
+(pop)
+; Bit 3 is unknown/dynamic effect: a reached unknown must survive the union.
+(push)
+(assert (not (= (bvand (effects r3) #x8) #x0)))
+(assert (subset #x1 candidate))
+(assert (= (expand candidate) candidate))
+(assert (= (bvand (effects candidate) #x8) #x0))
+(check-sat)
+(pop)
+; If a summary has no effect admitted by the ceiling, neither does the least
+; closure, provided the summary overapproximates the entire reachable graph.
+(push)
+(assert (subset #x1 candidate))
+(assert (= (expand candidate) candidate))
+(assert (= (bvand (effects candidate) ceiling) #x0))
+(assert (not (= (bvand (effects r3) ceiling) #x0)))
+(check-sat)
+(pop)
+; Mutant control: one-hop-only analysis can omit a transitive effect.
+(push)
+(assert (not (subset (effects r3) (effects r1))))
+(check-sat)
+(pop)
+; Mutant control: treating unknown as pure is unsound.
+(push)
+(assert (= (bvand (effects r3) #x8) #x8))
+(assert (= (bvand (bvand (effects r3) #x7) #x8) #x0))
+(check-sat)
+(pop)

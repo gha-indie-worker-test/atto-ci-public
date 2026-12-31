@@ -1,0 +1,38 @@
+(set-logic QF_AUFBV)
+; Five distinct physical cells: x/y/z cycle, live-through w, private scratch t.
+(declare-const mem (Array (_ BitVec 8) (_ BitVec 64)))
+(declare-const x (_ BitVec 8))
+(declare-const y (_ BitVec 8))
+(declare-const z (_ BitVec 8))
+(declare-const w (_ BitVec 8))
+(declare-const t (_ BitVec 8))
+(declare-const probe (_ BitVec 8))
+(assert (distinct x y z w t))
+(define-fun save () (Array (_ BitVec 8) (_ BitVec 64)) (store mem t (select mem x)))
+(define-fun step1 () (Array (_ BitVec 8) (_ BitVec 64)) (store save x (select save y)))
+(define-fun step2 () (Array (_ BitVec 8) (_ BitVec 64)) (store step1 y (select step1 z)))
+(define-fun out () (Array (_ BitVec 8) (_ BitVec 64)) (store step2 z (select step2 t)))
+(define-fun snapshot () (Array (_ BitVec 8) (_ BitVec 64)) (store (store (store mem x (select mem y)) y (select mem z)) z (select mem x)))
+; Scratch is private: every other physical cell agrees with simultaneous assignment.
+(push)(assert (distinct probe t))(assert (distinct (select out probe) (select snapshot probe)))(check-sat)(pop)
+(push)(assert (distinct (select out w) (select mem w)))(check-sat)(pop)
+; Reusing scratch for a later independent edge saves the new x, not stale scratch.
+(define-fun save2 () (Array (_ BitVec 8) (_ BitVec 64)) (store out t (select out x)))
+(define-fun a2 () (Array (_ BitVec 8) (_ BitVec 64)) (store save2 x (select save2 y)))
+(define-fun b2 () (Array (_ BitVec 8) (_ BitVec 64)) (store a2 y (select a2 z)))
+(define-fun out2 () (Array (_ BitVec 8) (_ BitVec 64)) (store b2 z (select b2 t)))
+(push)(assert (or (distinct (select out2 x) (select mem z)) (distinct (select out2 y) (select mem x)) (distinct (select out2 z) (select mem y))))(check-sat)(pop)
+; Omitting save is distinguishable when old scratch differs from original x.
+(push)(assert (distinct (select mem t) (select mem x)))(assert (distinct (select (store (store (store mem x (select mem y)) y (select mem z)) z (select mem t)) z) (select snapshot z)))(check-sat)(pop)
+; Sequential overwrite without scratch can lose original x.
+(push)(assert (distinct (select mem x) (select mem y)))(assert (distinct (select (store step2 z (select step2 x)) z) (select snapshot z)))(check-sat)(pop)
+; Scratch cannot alias a live-through cell (dropping distinctness in separate model).
+(reset)
+(set-logic QF_AUFBV)
+(declare-const m (Array (_ BitVec 8) (_ BitVec 64)))
+(declare-const a (_ BitVec 8))
+(declare-const live (_ BitVec 8))
+(assert (distinct a live))
+(assert (distinct (select m a) (select m live)))
+(assert (distinct (select (store m live (select m a)) live) (select m live)))
+(check-sat)

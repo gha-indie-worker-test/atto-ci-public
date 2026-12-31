@@ -1,0 +1,82 @@
+; Abstract proof of the scalar literal-reordering gate in JS PR #1201.
+; Adjacent swaps generate permutations. For a valid injective slot plan,
+; any adjacent pair targets distinct slots. Literal evaluation is modeled
+; as total, immutable, effect-free, and not independently metered.
+; No claim about general expressions, actual emitter, or host allocation.
+(set-logic QF_AUFLIA)
+(declare-const slots (Array Int Int))
+(declare-const a Int)
+(declare-const b Int)
+(declare-const va Int)
+(declare-const vb Int)
+(declare-const state Int)
+(declare-const trace Int)
+(declare-const n Int)
+(declare-const i Int)
+(declare-const j Int)
+(declare-const k Int)
+(declare-const placement (Array Int Int))
+(declare-const inverse (Array Int Int))
+(define-fun ab () (Array Int Int) (store (store slots a va) b vb))
+(define-fun ba () (Array Int Int) (store (store slots b vb) a va))
+; 1. Adjacent independent slot placements commute for the entire array.
+(push)
+(assert (distinct a b))
+(assert (distinct ab ba))
+(check-sat)
+(pop)
+; 2. Neither binding can overwrite the other's value.
+(push)
+(assert (distinct a b))
+(assert (or (distinct (select ab a) va) (distinct (select ab b) vb)))
+(check-sat)
+(pop)
+; 3. An arbitrary unrelated formal slot is unchanged.
+(push)
+(assert (and (distinct a b) (distinct k a) (distinct k b)))
+(assert (distinct (select ab k) (select slots k)))
+(check-sat)
+(pop)
+; 4. A validated left inverse proves injectivity at arbitrary source slots.
+(push)
+(assert (and (<= 0 i) (< i n) (<= 0 j) (< j n) (distinct i j)))
+(assert (= (select inverse (select placement i)) i))
+(assert (= (select inverse (select placement j)) j))
+(assert (= (select placement i) (select placement j)))
+(check-sat)
+(pop)
+; 5. Literal evaluation leaves observable state and trace unchanged;
+; the two source orders therefore produce equal observations. This is
+; conditional on literal purity, not a proof that the compiler implements it.
+(define-fun literal-eval ((v Int) (s Int)) Int s)
+(define-fun literal-event ((v Int) (t Int)) Int t)
+(push)
+(assert (or (distinct (literal-eval vb (literal-eval va state))
+                      (literal-eval va (literal-eval vb state)))
+            (distinct (literal-event vb (literal-event va trace))
+                      (literal-event va (literal-event vb trace)))))
+(check-sat)
+(pop)
+; 6. Negative control: aliasing slots makes reorder observable.
+(push)
+(assert (= a b))
+(assert (distinct va vb))
+(assert (distinct ab ba))
+(check-sat)
+(pop)
+; 7. Negative control: effectful operands do not generally commute.
+(declare-fun effect-a (Int) Int)
+(declare-fun effect-b (Int) Int)
+(push)
+(assert (distinct (effect-b (effect-a state)) (effect-a (effect-b state))))
+(check-sat)
+(pop)
+; 8. Nonvacuity: distinct valid placements can change two formal values.
+(push)
+(assert (= a 0))
+(assert (= b 1))
+(assert (distinct va (select slots a)))
+(assert (distinct vb (select slots b)))
+(assert (distinct ab slots))
+(check-sat)
+(pop)

@@ -1,0 +1,523 @@
+{
+  "schema": "atto.unified-result-clauses-v1",
+  "status": "TARGET_NOT_EXECUTED",
+  "notes": "Design target source and fragments, not executable receipts. Existing profile, binding, select carrier and delimiter rules apply; compile complete guests before marking supported. Proposal rows are tracked separately and must never qualify a backend; existing preserve rows require paired lexical/semantic controls.",
+  "vectors": [
+    {
+      "id": "lambda-inferred",
+      "source": "const f = |int x| -> x + 1;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-colon",
+      "source": "const f = |int x| : int -> x + 1;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-fat",
+      "source": "const f = |int x| => int -> x + 1;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-group-fat",
+      "source": "const f = |int x| (=> int) -> x + 1;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-group-colon",
+      "source": "const f = |int x| (: int) -> x + 1;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-angle",
+      "source": "const f = |int x| -> <int> x + 1;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-group-after",
+      "source": "const f = |int x| -> (int) x + 1;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-postfix",
+      "source": "const f = |int x| -> x + 1 as <int>;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-block",
+      "source": "const f = |int x| -> int { return x + 1; };",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "lambda-postfix-block",
+      "source": "const f = |int x| -> { return x + 1; } as <int>;",
+      "kind": "accept",
+      "expect": "int -> int; f(41) = 42 when admitted by callable profile"
+    },
+    {
+      "id": "nullary-(: int)",
+      "source": "const f = || (: int) -> 42;",
+      "kind": "accept",
+      "expect": "zero arity; int"
+    },
+    {
+      "id": "block-(: int)",
+      "source": "const f = |int x| (: int) -> { return x + 1; };",
+      "kind": "accept",
+      "expect": "int -> int"
+    },
+    {
+      "id": "arm-(: int)",
+      "source": "fnc foo(x: string): int { return match x over on \"foo\" (: int) -> 3, on _ -> 0; }",
+      "kind": "accept",
+      "expect": "foo(\"foo\") = 3"
+    },
+    {
+      "id": "mismatch-(: int)",
+      "source": "const f = || (: int) -> \"hello\";",
+      "kind": "reject",
+      "expect": "result type mismatch"
+    },
+    {
+      "id": "nullary-(=> int)",
+      "source": "const f = || (=> int) -> 42;",
+      "kind": "accept",
+      "expect": "zero arity; int"
+    },
+    {
+      "id": "block-(=> int)",
+      "source": "const f = |int x| (=> int) -> { return x + 1; };",
+      "kind": "accept",
+      "expect": "int -> int"
+    },
+    {
+      "id": "arm-(=> int)",
+      "source": "fnc foo(x: string): int { return match x over on \"foo\" (=> int) -> 3, on _ -> 0; }",
+      "kind": "accept",
+      "expect": "foo(\"foo\") = 3"
+    },
+    {
+      "id": "mismatch-(=> int)",
+      "source": "const f = || (=> int) -> \"hello\";",
+      "kind": "reject",
+      "expect": "result type mismatch"
+    },
+    {
+      "id": "list-postfix",
+      "source": "const f = |int x| -> [x, x * 2] as <List<int>>;",
+      "kind": "accept",
+      "expect": "List<int> result; literal contextual typing"
+    },
+    {
+      "id": "mixed-match",
+      "source": "fnc foo(x: string): int { return match x over on \"foo\" (: int) -> 3, on \"bar\" -> <int> 4, on \"baz\" -> 5 as <int>, on \"quux\" (=> int) -> 6, on _ as y -> Integer.parse(y); }",
+      "kind": "accept",
+      "expect": "all arms int"
+    },
+    {
+      "id": "guarded-match",
+      "source": "fnc foo(int x): int { return match x over on _ as y when y > 0 (: int) -> y, on _ -> 0; }",
+      "kind": "accept",
+      "expect": "guard and result clause separate"
+    },
+    {
+      "id": "nested-generic",
+      "source": "const f = |int x| (=> List<Option<int>>) -> [Some(x)];",
+      "kind": "accept",
+      "expect": "nested generic closers"
+    },
+    {
+      "id": "duplicate",
+      "source": "const f = |int x| (: int) -> <int> x;",
+      "kind": "reject",
+      "expect": "duplicate result declaration"
+    },
+    {
+      "id": "duplicate-postfix",
+      "source": "const f = |int x| (=> int) -> x as <int>;",
+      "kind": "reject",
+      "expect": "duplicate result declaration"
+    },
+    {
+      "id": "mismatch-postfix",
+      "source": "const f = || -> \"hello\" as <int>;",
+      "kind": "reject",
+      "expect": "static mismatch"
+    },
+    {
+      "id": "malformed",
+      "source": "const f = || (: ) -> 42;",
+      "kind": "reject",
+      "expect": "missing result type"
+    },
+    {
+      "id": "malformed-close",
+      "source": "const f = || (=> int -> 42;",
+      "kind": "reject",
+      "expect": "missing close"
+    },
+    {
+      "id": "fallthrough",
+      "source": "const f = |int x| (: int) -> { if (x > 0) { return x; } };",
+      "kind": "reject",
+      "expect": "nonvoid fallthrough"
+    },
+    {
+      "id": "missing-pipes",
+      "source": "const f = (int x) (: int) -> x;",
+      "kind": "reject",
+      "expect": "existing mandatory pipe rule"
+    },
+    {
+      "id": "record-spread-boundary",
+      "source": "val r = (:v);",
+      "kind": "preserve",
+      "expect": "existing record spread; fixture binds v"
+    },
+    {
+      "id": "group-call-boundary",
+      "source": "val f = -> (factory)(42);",
+      "kind": "preserve",
+      "expect": "existing grouped call; fixture binds factory"
+    },
+    {
+      "id": "group-index-boundary",
+      "source": "val f = -> (items)[0];",
+      "kind": "preserve",
+      "expect": "existing grouped index; fixture binds items"
+    },
+    {
+      "id": "select-typed-head",
+      "source": "on channel.receive() as x (: int) -> x",
+      "kind": "target-fragment",
+      "expect": "use actual backend value-select head grammar; result payload int, preserve carrier"
+    },
+    {
+      "id": "select-typed-postfix",
+      "source": "on channel.receive() as x -> x as <int>",
+      "kind": "target-fragment",
+      "expect": "use actual backend value-select head grammar; result payload int"
+    },
+    {
+      "id": "nested-ascription-distinct",
+      "source": "val f = |int x| (: int) -> (x as <int>) + 1;",
+      "kind": "accept",
+      "expect": "inner expression ascription is distinct from signature"
+    },
+    {
+      "id": "postfix-arithmetic-scope",
+      "source": "val f = |int x| -> x + 1 as <int>;",
+      "kind": "accept",
+      "expect": "whole arithmetic body is ascribed"
+    },
+    {
+      "id": "postfix-incompatible-whole",
+      "source": "val f = |int x| -> (x + 1) as <string>;",
+      "kind": "reject",
+      "expect": "static type mismatch, not cast"
+    },
+    {
+      "id": "postfix-block-fallthrough",
+      "source": "val f = |int x| -> { if (x > 0) { return x; } } as <int>;",
+      "kind": "reject",
+      "expect": "nonvoid normal fallthrough"
+    },
+    {
+      "id": "group-colon-nested",
+      "source": "val f = |int x| (: Result<List<int>, Error>) -> Ok([x]);",
+      "kind": "accept",
+      "expect": "nested generic closers in type context"
+    },
+    {
+      "id": "guard-clause-malformed",
+      "source": "on _ as n when n > 0 (=> ) -> n",
+      "kind": "reject",
+      "expect": "selected result clause has no type"
+    },
+    {
+      "id": "record-empty-boundary",
+      "source": "val r = (:);",
+      "kind": "preserve",
+      "expect": "existing empty record grammar, no result clause"
+    },
+    {
+      "id": "unit-boundary",
+      "source": "val u = (.);",
+      "kind": "preserve",
+      "expect": "explicit Unit"
+    },
+    {
+      "id": "tuple-boundary",
+      "source": "val t = (||);",
+      "kind": "preserve",
+      "expect": "empty tuple, not a lambda"
+    },
+    {
+      "id": "boolean-or-boundary",
+      "source": "val b = false || true;",
+      "kind": "preserve",
+      "expect": "infix boolean OR"
+    },
+    {
+      "id": "comparison-boundary",
+      "source": "val b = a < b;",
+      "kind": "preserve",
+      "expect": "comparison, not prefix result type"
+    },
+    {
+      "id": "candidate-named-colon",
+      "source": "fnc double(int x) (: int) { return x * 2; }",
+      "kind": "proposal",
+      "expect": "named callable result clause separate admission"
+    },
+    {
+      "id": "candidate-named-fat",
+      "source": "fnc double(int x) (=> int) { return x * 2; }",
+      "kind": "proposal",
+      "expect": "named callable result clause separate admission"
+    },
+    {
+      "id": "candidate-match-wide",
+      "source": "match x over (: int) on _ -> 42 end",
+      "kind": "proposal",
+      "expect": "whole value dispatch result constraint"
+    },
+    {
+      "id": "candidate-match-pre-over",
+      "source": "match x (=> int) over on _ -> 42 end",
+      "kind": "proposal",
+      "expect": "whole value dispatch result constraint"
+    },
+    {
+      "id": "candidate-select-wide",
+      "source": "select (: int) over on timeout -> 42 end",
+      "kind": "proposal",
+      "expect": "payload annotation, no implicit await"
+    },
+    {
+      "id": "lambda-prefix-angle",
+      "source": "const f = <int> |int x| -> x * 2;",
+      "kind": "accept",
+      "expect": "int -> int; f(21) = 42; owner-approved syntax target"
+    },
+    {
+      "id": "lambda-prefix-bullet",
+      "source": "const f = int • |int x| -> x * 2;",
+      "kind": "accept",
+      "expect": "int -> int; f(21) = 42; owner-approved syntax target"
+    },
+    {
+      "id": "candidate-lambda-prefix-left",
+      "source": "int <- |int x| -> x + 1",
+      "kind": "proposal",
+      "expect": "stream/declaration boundary"
+    },
+    {
+      "id": "candidate-arm-angle",
+      "source": "on _ as n <int> -> n",
+      "kind": "proposal",
+      "expect": "pattern binding ambiguity"
+    },
+    {
+      "id": "candidate-arm-colon",
+      "source": "on _ as n: int -> n",
+      "kind": "proposal",
+      "expect": "do not reinterpret typed pattern binding"
+    },
+    {
+      "id": "candidate-outer-arm-conflict",
+      "source": "match x over (: int) on _ (: string) -> \"x\" end",
+      "kind": "proposal",
+      "expect": "if admitted, incompatible local and outer results must reject"
+    },
+    {
+      "id": "lambda-prefix-angle-block",
+      "source": "const f = <int> |int x| -> { return x * 2; };",
+      "kind": "accept",
+      "expect": "int -> int; all paths return"
+    },
+    {
+      "id": "lambda-prefix-angle-nullary",
+      "source": "const f = <int> || -> 42;",
+      "kind": "accept",
+      "expect": "zero arity; int"
+    },
+    {
+      "id": "lambda-prefix-angle-mismatch",
+      "source": "const f = <int> |int x| -> \"wrong\";",
+      "kind": "reject",
+      "expect": "incompatible result"
+    },
+    {
+      "id": "lambda-prefix-angle-duplicate",
+      "source": "const f = <int> |int x| (: int) -> x;",
+      "kind": "reject",
+      "expect": "duplicate result annotation"
+    },
+    {
+      "id": "lambda-prefix-angle-postfix-duplicate",
+      "source": "const f = <int> |int x| -> x as <int>;",
+      "kind": "reject",
+      "expect": "duplicate result annotation"
+    },
+    {
+      "id": "lambda-prefix-angle-missing-arrow",
+      "source": "const f = <int> |int x| x;",
+      "kind": "reject",
+      "expect": "missing body arrow"
+    },
+    {
+      "id": "lambda-prefix-angle-fallthrough",
+      "source": "const f = <int> |int x| -> { if (x > 0) { return x; } };",
+      "kind": "reject",
+      "expect": "nonvoid fallthrough"
+    },
+    {
+      "id": "lambda-prefix-bullet-block",
+      "source": "const f = int • |int x| -> { return x * 2; };",
+      "kind": "accept",
+      "expect": "int -> int; all paths return"
+    },
+    {
+      "id": "lambda-prefix-bullet-nullary",
+      "source": "const f = int • || -> 42;",
+      "kind": "accept",
+      "expect": "zero arity; int"
+    },
+    {
+      "id": "lambda-prefix-bullet-mismatch",
+      "source": "const f = int • |int x| -> \"wrong\";",
+      "kind": "reject",
+      "expect": "incompatible result"
+    },
+    {
+      "id": "lambda-prefix-bullet-duplicate",
+      "source": "const f = int • |int x| (: int) -> x;",
+      "kind": "reject",
+      "expect": "duplicate result annotation"
+    },
+    {
+      "id": "lambda-prefix-bullet-postfix-duplicate",
+      "source": "const f = int • |int x| -> x as <int>;",
+      "kind": "reject",
+      "expect": "duplicate result annotation"
+    },
+    {
+      "id": "lambda-prefix-bullet-missing-arrow",
+      "source": "const f = int • |int x| x;",
+      "kind": "reject",
+      "expect": "missing body arrow"
+    },
+    {
+      "id": "lambda-prefix-bullet-fallthrough",
+      "source": "const f = int • |int x| -> { if (x > 0) { return x; } };",
+      "kind": "reject",
+      "expect": "nonvoid fallthrough"
+    },
+    {
+      "id": "lambda-prefix-angle-generic",
+      "source": "const f = <List<int>> |int x| -> [x, x * 2];",
+      "kind": "accept",
+      "expect": "nested angle delimiters; List<int>"
+    },
+    {
+      "id": "lambda-prefix-bullet-generic",
+      "source": "const f = List<int> • |int x| -> [x, x * 2];",
+      "kind": "accept",
+      "expect": "generic return type; List<int>"
+    },
+    {
+      "id": "lambda-prefix-angle-unclosed",
+      "source": "const f = <int |int x| -> x;",
+      "kind": "reject",
+      "expect": "unclosed result type"
+    },
+    {
+      "id": "lambda-prefix-bullet-missing-pipes",
+      "source": "const f = int • (int x) -> x;",
+      "kind": "reject",
+      "expect": "mandatory pipe head"
+    },
+    {
+      "id": "cast-boundary-scalar-callable",
+      "source": "const f = <int> (|int x| -> x * 2);",
+      "kind": "proposal",
+      "expect": "if cast admitted: parse cast of whole callable, reject incompatible scalar target; never accept as lambda return declaration"
+    },
+    {
+      "id": "cast-boundary-signature",
+      "source": "const f = <(int) => int> (|int x| -> x * 2);",
+      "kind": "proposal",
+      "expect": "if admitted: callable target, f(21)=42; no result annotation on operand"
+    },
+    {
+      "id": "cast-boundary-fnc-dot",
+      "source": "const f = <Fnc<int,(int).>> (|int x| -> x * 2);",
+      "kind": "proposal",
+      "expect": "proposed return-first alias; dot grammar and canonicalization require independent decision"
+    },
+    {
+      "id": "cast-boundary-fnc-no-dot",
+      "source": "const f = <Fnc<int,(int)>> (|int x| -> x * 2);",
+      "kind": "proposal",
+      "expect": "proposed return-first alias; must not change existing generic order"
+    },
+    {
+      "id": "cast-boundary-nullary",
+      "source": "const f = <() => int> (|| -> 42);",
+      "kind": "proposal",
+      "expect": "if admitted: zero-arity callable target; evaluate f()=42"
+    },
+    {
+      "id": "cast-boundary-multi",
+      "source": "const f = <(int, int) => int> (|int x, int y| -> x + y);",
+      "kind": "proposal",
+      "expect": "if admitted: two-arity callable target; f(20,22)=42"
+    },
+    {
+      "id": "cast-boundary-arity-mismatch",
+      "source": "const f = <(int,int) => int> (|int x| -> x);",
+      "kind": "proposal",
+      "expect": "if admitted: reject arity mismatch without adapter"
+    },
+    {
+      "id": "cast-boundary-result-mismatch",
+      "source": "const f = <(int) => string> (|int x| -> x);",
+      "kind": "proposal",
+      "expect": "if admitted: reject incompatible result unless an independently specified conversion applies"
+    },
+    {
+      "id": "cast-boundary-parameter-mismatch",
+      "source": "const f = <(string) => int> (|int x| -> x);",
+      "kind": "proposal",
+      "expect": "if admitted: reject incompatible parameter contract"
+    },
+    {
+      "id": "cast-boundary-own-result",
+      "source": "const f = <(int) => int> (<int> |int x| -> x * 2);",
+      "kind": "proposal",
+      "expect": "if admitted: two distinct AST nodes, not duplicate result clause"
+    },
+    {
+      "id": "cast-boundary-return-callable",
+      "source": "const f = <(int) => int> |int x| -> |int y| -> x + y;",
+      "kind": "proposal",
+      "expect": "proposed boundary witness: leading pipe means outer result callable; f(20)(22)=42"
+    },
+    {
+      "id": "cast-boundary-evaluate-once",
+      "source": "const f = <(int) => int> (factory());",
+      "kind": "proposal",
+      "expect": "if admitted: operand evaluated once; fixture returns compatible callable; preserve ownership/effects"
+    }
+  ]
+}

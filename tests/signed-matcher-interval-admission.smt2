@@ -1,0 +1,35 @@
+; Reference-only signed-i64 comparison -> widened closed interval refinement.
+; All comparison bounds are 65-bit signed values so strict endpoints may be empty.
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const a (_ BitVec 64))
+(declare-const b (_ BitVec 64))
+(declare-const kind-ok Bool)
+(define-fun X () (_ BitVec 65) ((_ sign_extend 1) x))
+(define-fun A () (_ BitVec 65) ((_ sign_extend 1) a))
+(define-fun B () (_ BitVec 65) ((_ sign_extend 1) b))
+(define-fun MIN () (_ BitVec 65) ((_ sign_extend 1) #x8000000000000000))
+(define-fun MAX () (_ BitVec 65) ((_ sign_extend 1) #x7fffffffffffffff))
+(define-fun inside ((lo (_ BitVec 65)) (hi (_ BitVec 65))) Bool
+ (and kind-ok (bvsle lo X) (bvsle X hi)))
+(define-fun lower () (_ BitVec 65) (bvadd A (_ bv1 65)))
+(define-fun upper () (_ BitVec 65) (bvsub B (_ bv1 65)))
+; Primitive signed comparisons refine closed interval admission.
+(push)(assert (distinct (and kind-ok (bvslt x a)) (inside MIN (bvsub A (_ bv1 65)))))(check-sat)(pop)
+(push)(assert (distinct (and kind-ok (bvsle x a)) (inside MIN A)))(check-sat)(pop)
+(push)(assert (distinct (and kind-ok (bvsgt x a)) (inside lower MAX)))(check-sat)(pop)
+(push)(assert (distinct (and kind-ok (bvsge x a)) (inside A MAX)))(check-sat)(pop)
+(push)(assert (distinct (and kind-ok (= x a)) (inside A A)))(check-sat)(pop)
+(push)(assert (distinct (and kind-ok (distinct x a)) (or (inside MIN (bvsub A (_ bv1 65))) (inside lower MAX))))(check-sat)(pop)
+; Strict range conjunction must preserve empty and endpoint behavior.
+(push)(assert (distinct (and kind-ok (bvsgt x a) (bvslt x b)) (inside lower upper)))(check-sat)(pop)
+(push)(assert (distinct (and kind-ok (bvsge x a) (bvsle x b)) (inside A B)))(check-sat)(pop)
+(push)(assert (= a #x7fffffffffffffff))(assert (inside lower MAX))(check-sat)(pop)
+(push)(assert (= b #x8000000000000000))(assert (inside MIN upper))(check-sat)(pop)
+(push)(assert (bvsgt lower upper))(assert (inside lower upper))(check-sat)(pop)
+(push)(assert (not kind-ok))(assert (inside MIN MAX))(check-sat)(pop)
+; Weakened controls witness wraparound, unsigned comparison, and missing type gate.
+(push)(assert kind-ok)(assert (= a #x7fffffffffffffff))(assert (distinct (bvsgt x a) (bvsge x (bvadd a (_ bv1 64)))))(check-sat)(pop)
+(push)(assert kind-ok)(assert (= b #x8000000000000000))(assert (distinct (bvslt x b) (bvsle x (bvsub b (_ bv1 64)))))(check-sat)(pop)
+(push)(assert kind-ok)(assert (distinct (bvslt x a) (bvult x a)))(check-sat)(pop)
+(push)(assert (not kind-ok))(assert (bvsle A X))(assert (not (inside A MAX)))(check-sat)(pop)

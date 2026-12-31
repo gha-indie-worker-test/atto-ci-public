@@ -1,0 +1,3 @@
+# Candidate phased physical backing lifecycle
+
+Reserve -> allocated -> reclaimed -> refund; null allocation can transition reserved -> reclaimed. The charge remains retained through physical release until its trusted acknowledgement. This is a serialized per-entry accounting model with assumed correct physical free and separate identity fencing; it does not verify an allocator, scheduler, concurrency, or physical RSS. Local finite enumeration: {"cases":99372,"accepted":20748,"denied":78624,"refunds":5096}. Seven UNSAT obligations and two SAT controls expected. Hosted execution pending.

@@ -1,0 +1,27 @@
+; Bounds for domain-separated OAID v1 digest framing; not a SHA-256 proof.
+(set-logic QF_BV)
+(declare-const n (_ BitVec 32))
+(declare-const i (_ BitVec 32))
+(assert (and (bvuge n (_ bv5 32)) (bvule n (_ bv1024 32))))
+(define-fun frame_len () (_ BitVec 32) (bvadd (_ bv20 32) n))
+(push)
+(assert (or (bvult frame_len n) (bvugt frame_len (_ bv1044 32))))
+(check-sat)
+(pop)
+(push)
+(assert (bvult i n))
+(assert (or (bvult (bvadd (_ bv20 32) i) (_ bv20 32))
+            (bvuge (bvadd (_ bv20 32) i) frame_len)))
+(check-sat)
+(pop)
+; Two distinct prefix lengths (with and without NUL) cannot describe the
+; same length for the same canonical input.
+(push)
+(assert (= frame_len (bvadd (_ bv19 32) n)))
+(check-sat)
+(pop)
+; Negative control: a 1024-byte frame cannot hold every permitted identity.
+(push)
+(assert (bvugt frame_len (_ bv1024 32)))
+(check-sat)
+(pop)

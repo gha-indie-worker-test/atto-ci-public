@@ -1,0 +1,57 @@
+; Abstract two-argument scalar delegation: immutable caller frame, fresh callee frame.
+; No parser, actual compiler refinement, resource cleanup or AOT claim.
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const y (_ BitVec 64))
+(declare-const literal (_ BitVec 64))
+(declare-const left (_ BitVec 2))
+(declare-const right (_ BitVec 2))
+(define-fun valid () Bool (and (bvult left #b11) (bvult right #b11)))
+(define-fun select-value ((s (_ BitVec 2)) (a (_ BitVec 64)) (b (_ BitVec 64))) (_ BitVec 64)
+  (ite (= s #b00) a (ite (= s #b01) b literal)))
+(define-fun next-x () (_ BitVec 64) (select-value left x y))
+(define-fun next-y () (_ BitVec 64) (select-value right x y))
+; A callee argument reading the caller's first parameter sees its original value.
+(push)
+(assert (and valid (= right #b00) (distinct next-y x)))
+(check-sat)
+(pop)
+; Repeated argument selection preserves equality, including literal selection.
+(push)
+(assert (and valid (= left right) (distinct next-x next-y)))
+(check-sat)
+(pop)
+; A parameter permutation does not mutate the original frame.
+(push)
+(assert (and valid (= left #b01) (= right #b00)
+  (not (and (= next-x y) (= next-y x)))))
+(check-sat)
+(pop)
+; A literal never reads a caller slot.
+(push)
+(assert (and valid (= right #b10) (distinct next-y literal)))
+(check-sat)
+(pop)
+; Composition of two certified frames preserves a swap followed by a swap.
+(push)
+(assert (and valid (= left #b01) (= right #b00)
+  (not (and (= (select-value #b01 next-x next-y) x)
+            (= (select-value #b00 next-x next-y) y)))))
+(check-sat)
+(pop)
+; Mutant: publish first slot into caller frame before evaluating second.
+(push)
+(assert (and valid (= left #b01) (= right #b00)
+  (distinct (select-value right next-x y) next-y)))
+(check-sat)
+(pop)
+; Mutant: ignore the requested second slot and use first argument instead.
+(push)
+(assert (and valid (= left #b00) (= right #b01) (distinct next-x next-y)))
+(check-sat)
+(pop)
+; Mutant: read stale caller slot in place of the literal.
+(push)
+(assert (and valid (= right #b10) (distinct x next-y)))
+(check-sat)
+(pop)

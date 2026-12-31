@@ -1,0 +1,56 @@
+; Symbolic one-step induction for canonical slot storage.
+; Arbitrary Int indices; no fixed field-count bound.
+; Preconditions: a complete, injective field-to-slot plan; evaluated values
+; are supplied by the source-order evaluator, not by canonical slot order.
+(set-logic AUFLIA)
+(declare-const slot (Array Int Int))
+(declare-const values (Array Int Int))
+(declare-const before (Array Int Int))
+(declare-const i Int)
+(declare-const j Int)
+(declare-const n Int)
+(define-fun after () (Array Int Int) (store before (select slot i) (select values i)))
+(assert (and (<= 0 i) (< i n)))
+; Each initialized earlier source field maps to its own distinct slot.
+(push)
+(assert (and (<= 0 j) (< j i)))
+(assert (distinct (select slot j) (select slot i)))
+(assert (= (select before (select slot j)) (select values j)))
+(assert (not (= (select after (select slot j)) (select values j))))
+(check-sat)
+(pop)
+; New field has its evaluated value at the canonical slot.
+(push)
+(assert (not (= (select after (select slot i)) (select values i))))
+(check-sat)
+(pop)
+; A non-target slot is unchanged, even if not yet initialized.
+(push)
+(assert (distinct j (select slot i)))
+(assert (not (= (select before j) (select after j))))
+(check-sat)
+(pop)
+; At completion, any field j is included in the initialized prefix.
+(push)
+(assert (and (<= 0 j) (< j n)))
+(assert (not (< j n)))
+(check-sat)
+(pop)
+; Negative control: remove the distinct-slot premise; earlier value can change.
+(push)
+(assert (and (<= 0 j) (< j i)))
+(assert (= (select slot j) (select slot i)))
+(assert (= (select before (select slot j)) (select values j)))
+(assert (distinct (select values j) (select values i)))
+(assert (not (= (select after (select slot j)) (select values j))))
+(check-sat)
+(pop)
+; Positive control: nonempty valid plan with distinct slots and unequal values.
+(push)
+(assert (and (<= 0 j) (< j i)))
+(assert (distinct (select slot j) (select slot i)))
+(assert (distinct (select values j) (select values i)))
+(assert (= (select before (select slot j)) (select values j)))
+(check-sat)
+(pop)
+(exit)

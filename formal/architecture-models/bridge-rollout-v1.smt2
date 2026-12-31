@@ -1,0 +1,58 @@
+; Two client versions, two endpoint server versions, one bridge server version.
+; Abstract compatibility matrix, not a codec, scheduler or provider proof.
+(set-option :timeout 10000)
+(set-logic QF_BV)
+(define-fun compatible ((c (_ BitVec 2)) (s (_ BitVec 3))) Bool
+ (and (not (and (= ((_ extract 0 0) c) #b1) (= ((_ extract 1 1) s) #b1)))
+      (not (and (= ((_ extract 1 1) c) #b1) (= ((_ extract 0 0) s) #b1)))))
+(define-fun safe ((c (_ BitVec 2)) (s (_ BitVec 3))) Bool
+ (and (distinct c #b00) (distinct s #b000) (compatible c s)))
+(define-fun single ((c (_ BitVec 2)) (s (_ BitVec 3)) (d (_ BitVec 2)) (t (_ BitVec 3))) Bool
+ (let ((x (concat (bvxor c d) (bvxor s t))))
+  (and (distinct x #b00000) (= (bvand x (bvsub x #b00001)) #b00000))))
+(declare-const c (_ BitVec 2))
+(declare-const s (_ BitVec 3))
+(declare-const d (_ BitVec 2))
+(declare-const t (_ BitVec 3))
+; Without the bridge, all safe states are the isolated old/old and new/new endpoints.
+(push)
+(assert (and (safe c s) (= ((_ extract 2 2) s) #b0)))
+(assert (not (or (and (= c #b01) (= s #b001)) (and (= c #b10) (= s #b010)))))
+(echo "direct-other-safe-state UNSAT")
+(check-sat)
+(pop)
+(push)
+(assert (and (= c #b01) (= s #b001) (safe d t) (= ((_ extract 2 2) t) #b0) (single c s d t)))
+(echo "direct-safe-first-step UNSAT")
+(check-sat)
+(pop)
+; The actual seven-stage bridge path has all safe states and single-membership steps.
+(push)
+(assert (and (safe #b01 #b001) (safe #b01 #b101) (safe #b01 #b100)
+             (safe #b11 #b100) (safe #b10 #b100) (safe #b10 #b110) (safe #b10 #b010)
+             (single #b01 #b001 #b01 #b101) (single #b01 #b101 #b01 #b100)
+             (single #b01 #b100 #b11 #b100) (single #b11 #b100 #b10 #b100)
+             (single #b10 #b100 #b10 #b110) (single #b10 #b110 #b10 #b010)))
+(echo "bridge-sequence-feasible SAT")
+(check-sat)
+(pop)
+; Endpoint-only checks miss a reachable incompatible intermediate stage.
+(push)
+(assert (and (safe #b01 #b001) (safe #b10 #b010) (single #b01 #b001 d t)
+             (= ((_ extract 2 2) t) #b0) (distinct d #b00) (distinct t #b000)
+             (not (safe d t))))
+(echo "endpoint-only-mutant SAT")
+(check-sat)
+(pop)
+; Omitting nonempty cohort availability admits a vacuous compatible stage.
+(push)
+(assert (and (= c #b01) (= s #b001) (= t #b000) (compatible d t) (single c s d t) (not (safe d t))))
+(echo "empty-cohort-mutant SAT")
+(check-sat)
+(pop)
+; Atomic endpoint replacement is not a qualified single-membership operation.
+(push)
+(assert (and (safe #b01 #b001) (safe #b10 #b010) (not (single #b01 #b001 #b10 #b010))))
+(echo "atomic-replacement-mutant SAT")
+(check-sat)
+(pop)

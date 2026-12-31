@@ -1,0 +1,47 @@
+; Abstract backward-only alias expansion with resolved immutable i64 parameter.
+(set-logic QF_LIA)
+(declare-const rank Int)
+(declare-const target Int)
+(declare-const fuel Int)
+(declare-const arg Int)
+(declare-const subject Int)
+(declare-const outer Int)
+(define-fun valid-edge () Bool (and (<= 0 target) (< target rank)))
+; Any valid alias transition strictly lowers a natural rank.
+(push)
+(assert valid-edge)
+(assert (not (< target rank)))
+(check-sat)
+(pop)
+; Fuel >= rank is inductive for any admitted edge.
+(push)
+(assert (and valid-edge (>= fuel rank)))
+(assert (not (and (>= (- fuel 1) target) (>= (- fuel 1) 0))))
+(check-sat)
+(pop)
+; Rank zero has no valid successor.
+(push)
+(assert (= rank 0))
+(assert valid-edge)
+(check-sat)
+(pop)
+; A two-edge cycle contradicts strict rank ordering.
+(push)
+(assert (and valid-edge (< rank target)))
+(check-sat)
+(pop)
+; Exact equality substitution by the resolved input is independent of outer value.
+(push)
+(assert (not (= (= subject arg) (= arg subject))))
+(check-sat)
+(pop)
+; Removing the strict edge requirement admits a self-cycle.
+(push)
+(assert (and (<= 0 target) (<= target rank) (= target rank)))
+(check-sat)
+(pop)
+; Resolving by a captured outer spelling instead of the formal changes matching.
+(push)
+(assert (and (= subject arg) (not (= subject outer))))
+(check-sat)
+(pop)

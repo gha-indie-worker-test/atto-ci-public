@@ -1,0 +1,5 @@
+# Common physical reservation trace corpus
+
+Enumerate caps 0..8 and every length-five word over operations reserve 1, reserve 2, reserve 4, reclaim logical receipt 0, reclaim logical receipt 1. Allocate the first free logical receipt; deny when capacity or slots are exhausted. Empty reclaim is a harness no-op, not an API call. Compare actual aggregate with independent sum after every operation. Expected 28125 traces, 140625 steps, 43613 admissions, 40762 denials, 16651 refunds, 39599 empty skips. Check foreign receipt rejection separately on every admission. Rust affine receipts cannot be replayed through the safe API; other harnesses also check repeated acknowledgement.
+
+The inductive two-slot bit-vector model assumes authorized exact-charge reclaim and serialized transitions; six UNSAT safety queries and three SAT controls. It does not model generations, memory allocation, synchronization, or language-specific token representation.

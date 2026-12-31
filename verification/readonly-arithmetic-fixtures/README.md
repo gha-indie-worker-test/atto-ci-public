@@ -1,0 +1,1 @@
+Shared closed readonly arithmetic fixtures. Ordered and near-max subtraction must return 42. Signed maximum plus one must trap on LLVM/Forge or return status 1 without changing the caller's result slot on Cranelift. No general overflow, allocation or stack certification. QEMU execution is not physical ARM64 hardware qualification.

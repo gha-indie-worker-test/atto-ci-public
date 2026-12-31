@@ -1,0 +1,7 @@
+# Typestate and linear resources v1 (candidate)
+
+Specify nominal state-indexed capabilities independently of grammar. An unforgeable resource identity has one owning capability; each consuming transition invalidates the prior capability and issues its successor only after successful transition. Shared observers cannot call consuming operations. A failed transition must specify whether authority is returned, transferred, or consumed; it cannot duplicate or silently discard ownership.
+
+Affine resources may be discarded through defined cleanup. Linear resources must be discharged on every exit (normal, error, cancellation); terminal disposition may be an explicit rollback or an authorized cleanup, not implicit proof of an external effect. A move to another actor transfers authority once and cannot leave an active mutable loan. Pinned resources prohibit moves while pinned, and borrow scopes cannot outlive owner identity. Runtime boundary checks remain for stale external handles and concurrent operations.
+
+TX-01 begin issues open token; TX-02 execute requires open; TX-03 commit/rollback consumes; TX-04 no repeated settlement; TX-05 rejected transition preserves authority when specified; TX-06 no unaccounted linear exit. Acceptance: static tests of all CFG exits including exceptional joins, generation fences and cleanup; positive/negative guests; exact backend evidence. Coordinate with borrow-checker #52 and protocol #525; finite reference is not a compiler.

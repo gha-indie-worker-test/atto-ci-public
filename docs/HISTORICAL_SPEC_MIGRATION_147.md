@@ -1,0 +1,5 @@
+# Historical legacy-spec exit disposition
+
+The November 8 proposal concerned `ores-truffle-oreslang/oreslang-language-specs.md`, not the current canonical [atto-spec repository](../README.md). Preserve the historical material for traceability. Reconcile new language decisions into atto-spec; do not create a competing normative spec or treat a repository rename as proof of identity transfer. Backend code belongs in its compiler repository and commercial infrastructure belongs under atto-co.
+
+The historical hold on a further transfer or legacy exit is not lifted by this documentation. Any additional transfer, archive or time-bounded exception requires an explicit owner decision and independently authorized migration plan, as summarized in [the migration disposition](https://github.com/atto-lang/atto-spec/blob/c0a082a5bfc0018f42e4fd5a22f360ce772dd739/docs/HISTORICAL_SPEC_MIGRATION_156.md). Retain versioned .ores compatibility; zero-step CI is not execution and structural checks are not guest parity. This document changes no runtime or repository controls.

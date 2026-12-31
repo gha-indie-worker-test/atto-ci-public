@@ -1,0 +1,15 @@
+# Distributed actor choreography research RFC
+
+Status DRAFT / NOT_EXECUTED. Inspired by [Wyzer](https://github.com/Wyzer-Lang/wyzer); investigate choreography and distributed ownership rather than importing syntax or runtime. Depends on [actor protocol typestate](../language/actor-protocol-typestate-v1.md), [mailman delivery](../language/mailman-actor-delivery-v1.md), and issues #271/#541. Coordinate with Par-inspired binary session proposal; no new actor kind.
+
+## Direction
+Represent a finite global protocol as roles and typed interactions, then project to local state graphs. Start with three roles: Order, Payment, Inventory. Order sends Reserve to Inventory, receives Reservation; sends Authorize to Payment, receives Approved/Declined; then either confirms reservation or compensates. A branch choice must be communicated to all participants whose local behavior differs. Reject unprojectable ambiguity; do not choose a surface keyword before owner review. Local actor implementations use existing protocol declarations, actor implements and sealed state.
+
+## Parameters and failure contract
+- Role identity is nominal; concrete actor reference, session identity, incarnation and tenant/domain remain distinct. Sendable is not Serializable. Transfer a session obligation only through an authenticated handoff under existing capability policy; no copying a linear endpoint or wire encoding a local pointer.
+- Start with finite acyclic choreography, bounded participants and queues, one request in flight per role pair, versioned protocol IDs, explicit cancellation. Parameters are design bounds, not language defaults; unsupported profile rejects.
+- Preserve transport failure, timeout, restart and partition as typed uncertainty, not rollback or successful delivery. Model local obligation states (owned, in-flight, accepted, resolved/failed/uncertain) with explicit recovery owner. A timeout cannot restore ownership if the peer may have committed. Retry requires application-level idempotency and durable decision rules, not a claim of exactly-once network delivery.
+- Separate local protocol fidelity and progress under stated assumptions from distributed liveness; no atomic commit or consensus claim. Perceus-style RC is separate Dawn work; do not silently change memory semantics.
+
+## Acceptance
+W01 projected matching local traces; W02 missing branch knowledge rejected; W03 conflicting local order rejected; W04 successful endpoint handoff single owner; W05 duplicate handoff and stale generation rejected; W06 nonserializable nested handle denied; W07 partition before/after remote commit yields uncertainty; W08 retry with explicit idempotency; W09 compensation after decline; W10 bounded capacity pressure/cancellation; W11 old version mismatch; W12 tenant/domain boundary retained. Model finite traces including reordered and delayed transport where applicable. Use existing actor control/data paths, then cross-backend guest tests with deterministic transport model and separate real transport tests. No proof or parity claimed.

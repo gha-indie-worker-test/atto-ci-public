@@ -1,0 +1,12 @@
+# Ergonomic ownership research RFC
+
+Status DRAFT / NOT_EXECUTED. Inspired by [Rue](https://rue-lang.dev/). AttoLang already targets [implicit argument borrowing](../language/implicit-argument-borrow-v1.md), [field-sensitive borrowing](../language/field-sensitive-borrow-effects-v1.md) and [effects/lifetimes](../spec/23-effects-and-lifetimes.md). Extend #274 and conformance #566; no second borrow checker or new ownership spelling.
+
+## Direction
+Make ordinary nonprimitive readonly arguments scoped implicit loans, with same semantics as explicit borrow!. Mutable access requires existing explicit mut/borrow! mut authority, consumption requires take!, sharing and copying remain explicit. Infer shorter last-use lifetimes and safe returned loan origin only when all paths identify compatible input provenance; ambiguous origins require a reviewed explicit contract or rejection. Never infer ownership from a returned borrowed view. Preserve primitive by-value and edition migration: an old owned formal is not silently reinterpreted.
+
+## Parameters and diagnostics
+Use a fast local proof for trivial call-local loans, field-sensitive sparse CFG for nontrivial control flow, conservative effects for external calls and canonical checker fallback on uncertainty. Bound analysis work and report deterministic resource-limit diagnostics; unknown is not success. Present primary span, origin loan span, conflicting use, lifetime cause and a non-mutating suggested correction. Do not offer automatic take!/copy!!/share! fixes that change effects or semantics. Reconcile current E_* diagnostic IDs before assigning new ones. Do not bypass actor isolation, pinned suspension proofs or sealed-state access.
+
+## Acceptance
+R01 implicit and explicit readonly calls equivalent; R02 scalar value passing; R03 explicit mut loan and bare writer negative; R04 returned loan tied to one input; R05 local escape/ambiguous origin rejected; R06 field-disjoint last-use positive and overlapping negative; R07 loops/closures/defer retain live loan; R08 suspension and cancellation proof boundary; R09 dynamic dispatch unknown effects conservative; R10 actor transfer and implicit-share negatives; R11 legacy/current edition paired fixtures; R12 precise stable spans across compilers and diagnostic suggestions preserve semantics. Compare canonical Rust oracle and compiler-local verdict; source-derived MIR, no artifact on semantic negatives, real positive guests across profiles. No timing or proof claim.

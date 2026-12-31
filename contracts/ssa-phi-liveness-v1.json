@@ -1,0 +1,543 @@
+{
+  "version": 1,
+  "scope": "Pure typed scalar SSA; conservative all-phi liveness, not physical allocation or guest execution.",
+  "value_order": "ascending u32 IDs",
+  "point_semantics": "after phi definitions, before each ordinary definition and terminator",
+  "cases": [
+    {
+      "name": "diamond_selected_phi",
+      "values": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "blocks": [
+        {
+          "phis": [],
+          "defs": [
+            {
+              "id": 10,
+              "kind": "bool",
+              "const": true
+            },
+            {
+              "id": 20,
+              "kind": "i64",
+              "const": 1
+            },
+            {
+              "id": 30,
+              "kind": "i64",
+              "const": 2
+            }
+          ],
+          "exit": {
+            "branch": {
+              "condition": 10,
+              "yes": 1,
+              "no": 2
+            }
+          }
+        },
+        {
+          "phis": [],
+          "defs": [],
+          "exit": {
+            "goto": 3
+          }
+        },
+        {
+          "phis": [],
+          "defs": [],
+          "exit": {
+            "goto": 3
+          }
+        },
+        {
+          "phis": [
+            {
+              "id": 40,
+              "kind": "i64",
+              "incoming": [
+                [
+                  1,
+                  20
+                ],
+                [
+                  2,
+                  30
+                ]
+              ]
+            }
+          ],
+          "defs": [],
+          "exit": {
+            "return": 40
+          }
+        }
+      ],
+      "expected": {
+        "live_in": [
+          [],
+          [
+            20
+          ],
+          [
+            30
+          ],
+          []
+        ],
+        "live_out": [
+          [
+            20,
+            30
+          ],
+          [
+            20
+          ],
+          [
+            30
+          ],
+          []
+        ],
+        "before": [
+          [
+            [],
+            [
+              10
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              10,
+              20,
+              30
+            ]
+          ],
+          [
+            [
+              20
+            ]
+          ],
+          [
+            [
+              30
+            ]
+          ],
+          [
+            [
+              40
+            ]
+          ]
+        ],
+        "edges": [
+          [
+            0,
+            1,
+            [
+              20
+            ]
+          ],
+          [
+            0,
+            2,
+            [
+              30
+            ]
+          ],
+          [
+            1,
+            3,
+            [
+              20
+            ]
+          ],
+          [
+            2,
+            3,
+            [
+              30
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "name": "loop_cyclic_phi_and_condition",
+      "values": [
+        10,
+        20,
+        30,
+        40,
+        50,
+        60,
+        70
+      ],
+      "blocks": [
+        {
+          "phis": [],
+          "defs": [
+            {
+              "id": 10,
+              "kind": "bool",
+              "const": true
+            },
+            {
+              "id": 20,
+              "kind": "i64",
+              "const": 1
+            },
+            {
+              "id": 30,
+              "kind": "i64",
+              "const": 2
+            }
+          ],
+          "exit": {
+            "goto": 1
+          }
+        },
+        {
+          "phis": [
+            {
+              "id": 40,
+              "kind": "bool",
+              "incoming": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  1,
+                  50
+                ]
+              ]
+            },
+            {
+              "id": 60,
+              "kind": "i64",
+              "incoming": [
+                [
+                  0,
+                  20
+                ],
+                [
+                  1,
+                  70
+                ]
+              ]
+            },
+            {
+              "id": 70,
+              "kind": "i64",
+              "incoming": [
+                [
+                  0,
+                  30
+                ],
+                [
+                  1,
+                  60
+                ]
+              ]
+            }
+          ],
+          "defs": [
+            {
+              "id": 50,
+              "kind": "bool",
+              "const": false
+            }
+          ],
+          "exit": {
+            "branch": {
+              "condition": 40,
+              "yes": 1,
+              "no": 2
+            }
+          }
+        },
+        {
+          "phis": [],
+          "defs": [],
+          "exit": {
+            "return": 60
+          }
+        }
+      ],
+      "expected": {
+        "live_in": [
+          [],
+          [],
+          [
+            60
+          ]
+        ],
+        "live_out": [
+          [
+            10,
+            20,
+            30
+          ],
+          [
+            50,
+            60,
+            70
+          ],
+          []
+        ],
+        "before": [
+          [
+            [],
+            [
+              10
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              10,
+              20,
+              30
+            ]
+          ],
+          [
+            [
+              40,
+              60,
+              70
+            ],
+            [
+              40,
+              50,
+              60,
+              70
+            ]
+          ],
+          [
+            [
+              60
+            ]
+          ]
+        ],
+        "edges": [
+          [
+            0,
+            1,
+            [
+              10,
+              20,
+              30
+            ]
+          ],
+          [
+            1,
+            1,
+            [
+              50,
+              60,
+              70
+            ]
+          ],
+          [
+            1,
+            2,
+            [
+              60
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "name": "dead_phi_still_copies",
+      "values": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "blocks": [
+        {
+          "phis": [],
+          "defs": [
+            {
+              "id": 1,
+              "kind": "bool",
+              "const": false
+            },
+            {
+              "id": 2,
+              "kind": "i64",
+              "const": 17
+            },
+            {
+              "id": 3,
+              "kind": "i64",
+              "const": 23
+            },
+            {
+              "id": 4,
+              "kind": "i64",
+              "const": 99
+            }
+          ],
+          "exit": {
+            "branch": {
+              "condition": 1,
+              "yes": 1,
+              "no": 2
+            }
+          }
+        },
+        {
+          "phis": [],
+          "defs": [],
+          "exit": {
+            "goto": 3
+          }
+        },
+        {
+          "phis": [],
+          "defs": [],
+          "exit": {
+            "goto": 3
+          }
+        },
+        {
+          "phis": [
+            {
+              "id": 5,
+              "kind": "i64",
+              "incoming": [
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  3
+                ]
+              ]
+            }
+          ],
+          "defs": [],
+          "exit": {
+            "return": 4
+          }
+        }
+      ],
+      "expected": {
+        "live_in": [
+          [],
+          [
+            2,
+            4
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            4
+          ]
+        ],
+        "live_out": [
+          [
+            2,
+            3,
+            4
+          ],
+          [
+            2,
+            4
+          ],
+          [
+            3,
+            4
+          ],
+          []
+        ],
+        "before": [
+          [
+            [],
+            [
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              1,
+              2,
+              3,
+              4
+            ]
+          ],
+          [
+            [
+              2,
+              4
+            ]
+          ],
+          [
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            [
+              4
+            ]
+          ]
+        ],
+        "edges": [
+          [
+            0,
+            1,
+            [
+              2,
+              4
+            ]
+          ],
+          [
+            0,
+            2,
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            1,
+            3,
+            [
+              2,
+              4
+            ]
+          ],
+          [
+            2,
+            3,
+            [
+              3,
+              4
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

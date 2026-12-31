@@ -1,0 +1,12 @@
+# Data-oriented layout optimization research RFC
+
+Status DRAFT / NOT_EXECUTED. Inspired by [Lyric](https://github.com/waywardgeek/lyric). Extends [named-generic collection layouts](../spec/27-collection-layout-named-generics.md) and [DOP / realtime](../spec/10-dop-and-realtime.md); coordinate conformance #157 and Java #362/#370, LLVM #170, Wasm #79. These workstreams already cover explicit layout lowering: do not create competing ABI or change default aos.
+
+## Direction
+Investigate compiler proof-guided layout selection for private, identity-free, fixed-shape aggregates where storage is not observable. Existing `Array<Particle, layout=aos>`, `layout=soa` and `layout=aosoa(16)` are explicit specialization contracts; do not rewrite explicit choices or expose transformed addresses through FFI. An internal layout plan records logical index-to-storage mapping, alias/ownership effects, initialization bitmap, alignment, destructor order and checked extent arithmetic. Transform only if logical values, iteration, mutation, effect order and required failure behavior are preserved. Keep source-visible nominal identity and sealed actor storage authority. An optional auto-layout profile, if wanted, needs separate owner approval; no new layout parameter silently accepted.
+
+## Parameters
+Candidate widths use existing Layout values and target-supported powers of two; default aos remains unchanged. Profile must bound memory, alignment, vector width, tail masking, allocation costs and target capabilities. SIMD requires proven independent lanes and compatible arithmetic/FP behavior; no reassociation that changes specified results. Strict realtime uses explicit budgets and reproducible plans, no runtime profiling/JIT or implicit allocator switches. Separate local representation from serialization/wire format.
+
+## Acceptance
+L01 AoS/SoA/AoSoA same logical trace; L02 explicit layout preserved; L03 zero/odd/tail counts; L04 checked extent overflow; L05 initialized fields/drop on partial failure; L06 field loans and row replacement; L07 alias and address escape blocks transform; L08 FFI and ABI layout fixed; L09 scalar/vector equivalence including overflow/NaN; L10 unsupported layout diagnostic; L11 actor isolation and cancellation cleanup; L12 baseline/optimized differential guest execution and measured allocation/throughput/latency separately. Start LLVM and Rust then Java/.NET/Forge/Wasm/other applicable profiles. No performance or parity claim until measurements and real compiler receipts.

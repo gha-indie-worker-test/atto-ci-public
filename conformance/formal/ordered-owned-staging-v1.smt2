@@ -1,0 +1,73 @@
+; Inductive arithmetic model of ordered operand staging and failure cleanup.
+; Each acquired resource is unique. Counts do not prove pointer identity,
+; aliasing, destructor behavior or concrete compiler refinement.
+(set-logic QF_LIA)
+(declare-const n Int)
+(declare-const cursor Int)
+(declare-const phase Int) ; 0 eval, 1 cleanup, 2 commit, 3 failed, 4 done
+(declare-const acquired Int)
+(declare-const live Int)
+(declare-const dropped Int)
+(declare-const sent Int)
+(declare-const k Int) ; resources acquired by next operand, possibly partial
+(declare-const c2 Int)
+(declare-const p2 Int)
+(declare-const a2 Int)
+(declare-const l2 Int)
+(declare-const d2 Int)
+(declare-const s2 Int)
+(define-fun inv ((c Int) (p Int) (a Int) (l Int) (d Int) (s Int)) Bool
+  (and (<= 0 c n) (<= 0 p 4) (>= a 0) (>= l 0) (>= d 0) (>= s 0)
+       (= a (+ l d s))
+       (=> (= p 0) (and (= d 0) (= s 0)))
+       (=> (= p 1) (= s 0))
+       (=> (= p 2) (and (= c n) (= d 0)))
+       (=> (= p 3) (and (= l 0) (= s 0)))
+       (=> (= p 4) (and (= c n) (= l 0) (= d 0)))))
+(assert (>= n 0))
+(assert (>= k 0))
+(define-fun evaluate () Bool
+ (and (= phase 0) (< cursor n) (= p2 0) (= c2 (+ cursor 1))
+ (= a2 (+ acquired k)) (= l2 (+ live k)) (= d2 dropped) (= s2 sent)))
+(define-fun fail-evaluate () Bool
+ (and (= phase 0) (< cursor n) (= p2 1) (= c2 cursor)
+ (= a2 (+ acquired k)) (= l2 (+ live k)) (= d2 dropped) (= s2 sent)))
+(define-fun begin-commit () Bool
+ (and (= phase 0) (= cursor n) (= p2 2) (= c2 cursor)
+ (= a2 acquired) (= l2 live) (= d2 dropped) (= s2 sent)))
+(define-fun drop-one () Bool
+ (and (= phase 1) (> live 0) (= p2 1) (= c2 cursor)
+ (= a2 acquired) (= l2 (- live 1)) (= d2 (+ dropped 1)) (= s2 sent)))
+(define-fun transfer-one () Bool
+ (and (= phase 2) (> live 0) (= p2 2) (= c2 cursor)
+ (= a2 acquired) (= l2 (- live 1)) (= d2 dropped) (= s2 (+ sent 1))))
+(define-fun finish-fail () Bool
+ (and (= phase 1) (= live 0) (= p2 3) (= c2 cursor)
+ (= a2 acquired) (= l2 live) (= d2 dropped) (= s2 sent)))
+(define-fun finish-ok () Bool
+ (and (= phase 2) (= live 0) (= p2 4) (= c2 cursor)
+ (= a2 acquired) (= l2 live) (= d2 dropped) (= s2 sent)))
+(define-fun step () Bool (or evaluate fail-evaluate begin-commit drop-one transfer-one finish-fail finish-ok))
+(echo "U1 initial state violates invariant")
+(push)(assert (not (inv 0 0 0 0 0 0)))(check-sat)(pop)
+(assert (inv cursor phase acquired live dropped sent))
+(echo "U2 one allowed transition breaks invariant")
+(push)(assert step)(assert (not (inv c2 p2 a2 l2 d2 s2)))(check-sat)(pop)
+(echo "U3 evaluation advances other than exactly once, even with zero resources")
+(push)(assert evaluate)(assert (not (= c2 (+ cursor 1))))(check-sat)(pop)
+(echo "U4 failure or cleanup transfers ownership")
+(push)(assert (or fail-evaluate drop-one finish-fail))(assert (> s2 0))(check-sat)(pop)
+(echo "U5 completed failure leaks resources")
+(push)(assert (= phase 3))(assert (or (not (= acquired dropped)) (> live 0)))(check-sat)(pop)
+(echo "U6 completed success loses resources or skips operands")
+(push)(assert (= phase 4))(assert (or (not (= acquired sent)) (< cursor n)))(check-sat)(pop)
+(echo "U7 cleanup or commit allows further operand evaluation")
+(push)(assert (or (= phase 1) (= phase 2)))(assert step)(assert (not (= c2 cursor)))(check-sat)(pop)
+(echo "U8 live cleanup rank fails to decrease")
+(push)(assert drop-one)(assert (>= l2 live))(check-sat)(pop)
+(echo "P1 zero-resource operand still advances")
+(push)(assert (= n 1))(assert (= cursor 0))(assert (= k 0))(assert evaluate)(check-sat)(pop)
+(echo "P2 partial acquisition failure retains cleanup obligation")
+(push)(assert (= n 2))(assert (= cursor 1))(assert (= k 2))(assert fail-evaluate)(assert (> l2 0))(check-sat)(pop)
+(echo "P3 omitted cleanup mutant breaks conservation")
+(push)(assert (= phase 1))(assert (> live 0))(assert (= l2 0))(assert (= d2 dropped))(assert (= a2 acquired))(assert (= s2 sent))(assert (not (= a2 (+ l2 d2 s2))))(check-sat)(pop)

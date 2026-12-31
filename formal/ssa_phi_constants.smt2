@@ -1,0 +1,25 @@
+(set-logic QF_BV)
+(declare-const ka Bool)
+(declare-const kb Bool)
+(declare-const a (_ BitVec 64))
+(declare-const b (_ BitVec 64))
+(declare-const ra (_ BitVec 64))
+(declare-const rb (_ BitVec 64))
+(declare-const edge Bool)
+(assert (=> ka (= ra a)))
+(assert (=> kb (= rb b)))
+(define-fun known () Bool (and ka kb (= a b)))
+(define-fun selected () (_ BitVec 64) (ite edge rb ra))
+; All incoming facts must agree, regardless of selected predecessor.
+(push)(assert known)(assert (distinct selected a))(check-sat)(pop)
+(push)(assert (not ka))(assert known)(check-sat)(pop)
+(push)(assert (not kb))(assert known)(check-sat)(pop)
+(push)(assert (distinct a b))(assert known)(check-sat)(pop)
+; Substitution into a branch is sound for canonical Boolean facts.
+(push)(assert known)(assert (or (= a (_ bv0 64)) (= a (_ bv1 64))))
+ (assert (distinct (= selected (_ bv1 64)) (= a (_ bv1 64))))(check-sat)(pop)
+; Rematerializing the result of a copy of the phi preserves its exact bits.
+(push)(assert known)(assert (distinct (bvadd selected (_ bv0 64)) a))(check-sat)(pop)
+; First-known incoming is unsound for a disagreeing or unknown alternative.
+(push)(assert ka)(assert kb)(assert (distinct a b))(assert edge)(assert (distinct selected a))(check-sat)(pop)
+(push)(assert ka)(assert (not kb))(assert edge)(assert (distinct selected a))(check-sat)(pop)

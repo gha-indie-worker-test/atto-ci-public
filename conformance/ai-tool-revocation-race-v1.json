@@ -1,0 +1,64 @@
+{
+  "schema": "atto-tool-revocation-race-v1",
+  "status": "REFERENCE_EXECUTION",
+  "scope": "Two clients, one global approval token, global version and policy generation; each client snapshots usage/version/generation/token, then validates at a modeled atomic commit. Revocation increments generation, clears token, and invalidates stale snapshots. BFS explores all reachable schedules in bounded parameter grid. Not TLC output or backend qualification.",
+  "grid": {
+    "capacity": [
+      0,
+      6
+    ],
+    "cost_per_client": [
+      0,
+      6
+    ],
+    "parameter_tuples": 343,
+    "reachable_states": 16471,
+    "transition_edges": 16128,
+    "terminal_schedules": 1575,
+    "stale_snapshot_retries": 4704,
+    "admitted_request_events": 700,
+    "violations": 0
+  },
+  "invariants": [
+    "aggregate_usage_equals_accepted_costs",
+    "usage_never_exceeds_capacity",
+    "at_most_one_single_use_approval_consumption",
+    "revocation_clears_token",
+    "stale_policy_generation_cannot_commit",
+    "rejected_invocation_does_not_mutate_accounting"
+  ],
+  "mutation_witness": {
+    "capacity": 10,
+    "costs": [
+      6,
+      6
+    ],
+    "snapshots": {
+      "both": {
+        "version": 0,
+        "policy_generation": 0,
+        "token": true,
+        "used": 0
+      }
+    },
+    "schedule": [
+      "client A commits with version/generation 0; usage=6, token=false, version=1",
+      "revoke increments policy generation and clears token",
+      "client B stale snapshot fails version/generation check, reloads, observes revoked policy and rejects"
+    ],
+    "unsafe_if_revoke_not_checked_at_commit": {
+      "second_client_admitted_after_revoke": true,
+      "violates": true
+    }
+  },
+  "limits": [
+    "two clients",
+    "single shared approval token",
+    "bounded grid only",
+    "atomic admission and revocation transition assumed",
+    "no TLC execution",
+    "no compiler or guest execution",
+    "no distributed consensus or network partition model",
+    "no external side effects before commit"
+  ]
+}

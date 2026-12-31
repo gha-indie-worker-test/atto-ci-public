@@ -1,0 +1,53 @@
+(set-logic QF_LIA)
+; Nonempty fixed-layout aggregate, with target alignments 1/2/4/8/16.
+; Model one arbitrary aligned element base, not a full array allocator.
+(declare-const extent Int)
+(declare-const alignment Int)
+(declare-const base Int)
+(declare-const fieldEnd Int)
+(define-fun limit () Int 18446744073709551615)
+(define-fun aligned ((x Int)) Bool
+  (ite (= alignment 1) true (ite (= alignment 2) (= (mod x 2) 0)
+    (ite (= alignment 4) (= (mod x 4) 0) (ite (= alignment 8) (= (mod x 8) 0) (= (mod x 16) 0))))))
+(define-fun pad () Int
+  (ite (= alignment 1) 0 (ite (= alignment 2) (mod (- extent) 2)
+    (ite (= alignment 4) (mod (- extent) 4) (ite (= alignment 8) (mod (- extent) 8) (mod (- extent) 16))))))
+(define-fun stride () Int (+ extent pad))
+(define-fun next () Int (+ base stride))
+(assert (and (> extent 0) (<= extent limit) (<= 0 base) (<= base limit)
+  (<= 0 fieldEnd) (<= fieldEnd extent)
+  (or (= alignment 1) (= alignment 2) (= alignment 4) (= alignment 8) (= alignment 16))))
+(define-fun admitted () Bool (and (aligned base) (<= pad (- limit extent)) (<= stride (- limit base))))
+; Every occupied field ends before or at the next element's base; both bases aligned.
+(push)
+(assert admitted)
+(assert (not (and (aligned stride) (aligned next) (<= (+ base fieldEnd) next) (< base next) (<= next limit))))
+(check-sat)
+(pop)
+; The stride is minimal among aligned sizes that cover extent.
+(declare-const alternative Int)
+(push)
+(assert (>= alternative extent))
+(assert (aligned alternative))
+(assert (< alternative stride))
+(check-sat)
+(pop)
+; No negative or excessive trailing padding.
+(push)
+(assert (not (and (<= 0 pad) (< pad alignment))))
+(check-sat)
+(pop)
+; Removing tail padding admits a misaligned next element.
+(push)
+(assert (= alignment 8))
+(assert (aligned base))
+(assert (not (aligned (+ base extent))))
+(assert admitted)
+(check-sat)
+(pop)
+; Omitting the size guard admits overflowing element placement.
+(push)
+(assert (aligned base))
+(assert (> next limit))
+(check-sat)
+(pop)

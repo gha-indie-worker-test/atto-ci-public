@@ -1,0 +1,399 @@
+{
+  "contract": "runtime-labels-arrow-mutation-v1",
+  "status": "TARGET_ONLY_NOT_EXECUTED",
+  "scope": "source witnesses, not complete compilable fixtures; scalar normalized-item model excludes parser, type checker, ownership, effects, formatter and guest execution; both explicit label spellings share normalized items; source spelling is a target witness, not parser evidence",
+  "formals": [
+    "a",
+    "b"
+  ],
+  "cases": [
+    {
+      "id": "CL01",
+      "call": "foo(a: 4, b: 5)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "literal",
+          "value": 4
+        },
+        {
+          "label": "b",
+          "op": "literal",
+          "value": 5
+        }
+      ],
+      "expected": {
+        "args": [
+          4,
+          5
+        ],
+        "x": 5
+      }
+    },
+    {
+      "id": "CL02",
+      "call": "foo(set x <- 4, x)",
+      "initial": 5,
+      "items": [
+        {
+          "op": "set",
+          "value": 4
+        },
+        {
+          "op": "read"
+        }
+      ],
+      "expected": {
+        "args": [
+          4,
+          4
+        ],
+        "x": 4
+      }
+    },
+    {
+      "id": "CL03",
+      "call": "foo(a: set x <- 10, b: set x += 2)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "set",
+          "value": 10
+        },
+        {
+          "label": "b",
+          "op": "add",
+          "value": 2
+        }
+      ],
+      "expected": {
+        "args": [
+          10,
+          12
+        ],
+        "x": 12
+      }
+    },
+    {
+      "id": "CL04",
+      "call": "foo(b: set x <- 10, a: set x += 2)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "b",
+          "op": "set",
+          "value": 10
+        },
+        {
+          "label": "a",
+          "op": "add",
+          "value": 2
+        }
+      ],
+      "expected": {
+        "args": [
+          12,
+          10
+        ],
+        "x": 12
+      }
+    },
+    {
+      "id": "CL05",
+      "call": "foo(a: set x++, b: x)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "postinc"
+        },
+        {
+          "label": "b",
+          "op": "read"
+        }
+      ],
+      "expected": {
+        "args": [
+          5,
+          6
+        ],
+        "x": 6
+      }
+    },
+    {
+      "id": "CL06",
+      "call": "foo(a = 4, b: 5)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "literal",
+          "value": 4
+        },
+        {
+          "label": "b",
+          "op": "literal",
+          "value": 5
+        }
+      ],
+      "expected": {
+        "args": [
+          4,
+          5
+        ],
+        "x": 5
+      }
+    },
+    {
+      "id": "CL07",
+      "call": "foo(set x = 4, x)",
+      "reject": "syntax_equals_mutation"
+    },
+    {
+      "id": "CL08",
+      "call": "foo(x <- 4, x)",
+      "reject": "syntax_missing_set"
+    },
+    {
+      "id": "CL09",
+      "call": "foo(a: set x <- 4, b: x)",
+      "context": "immutable x",
+      "reject": "immutable_place"
+    },
+    {
+      "id": "CL10",
+      "call": "foo(a: set x <- 4, a: 5)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "set",
+          "value": 4
+        },
+        {
+          "label": "a",
+          "op": "literal",
+          "value": 5
+        }
+      ],
+      "reject": "duplicate_label"
+    },
+    {
+      "id": "CL11",
+      "call": "foo(z: set x <- 4, b: 5)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "z",
+          "op": "set",
+          "value": 4
+        },
+        {
+          "label": "b",
+          "op": "literal",
+          "value": 5
+        }
+      ],
+      "reject": "unknown_label"
+    },
+    {
+      "id": "CL12",
+      "call": "foo(a: set x <- 4, x)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "set",
+          "value": 4
+        },
+        {
+          "op": "read"
+        }
+      ],
+      "reject": "positional_after_named"
+    },
+    {
+      "id": "CL13",
+      "call": "generic<T=int>(a: 4)",
+      "expectation": "named generic uses equals; runtime label uses colon"
+    },
+    {
+      "id": "CL14",
+      "call": "foo(a: p)",
+      "context": "p is a nominal Pair and a formal accepts whole Pair",
+      "expectation": "pass whole Pair; no implicit projection"
+    },
+    {
+      "id": "CL15",
+      "call": "consume(set owner <- replacement)",
+      "context": "exclusive owner would be duplicated by returning the stored value",
+      "reject": "exclusive_owner_duplication"
+    },
+    {
+      "id": "CL16",
+      "call": "foo(a: set x <- 10, b: fail())",
+      "context": "second operand raises after first store",
+      "expectation": "x remains 10; callee not invoked; cleanup under ordinary rules"
+    },
+    {
+      "id": "CL17",
+      "call": "foo(set indexed_place() <- rhs(), x)",
+      "expectation": "place and RHS evaluated once each; store precedes result; no allocation implied"
+    },
+    {
+      "id": "CL18",
+      "call": "foo(4, b: 5)",
+      "initial": 5,
+      "items": [
+        {
+          "op": "literal",
+          "value": 4
+        },
+        {
+          "label": "b",
+          "op": "literal",
+          "value": 5
+        }
+      ],
+      "expected": {
+        "args": [
+          4,
+          5
+        ],
+        "x": 5
+      }
+    },
+    {
+      "id": "CL19",
+      "call": "foo(a: set x += 2, b: set ++x)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "add",
+          "value": 2
+        },
+        {
+          "label": "b",
+          "op": "preinc"
+        }
+      ],
+      "expected": {
+        "args": [
+          7,
+          8
+        ],
+        "x": 8
+      }
+    },
+    {
+      "id": "CL20",
+      "call": "foo(4, a: set x <- 10)",
+      "initial": 5,
+      "items": [
+        {
+          "op": "literal",
+          "value": 4
+        },
+        {
+          "label": "a",
+          "op": "set",
+          "value": 10
+        }
+      ],
+      "reject": "duplicate_label"
+    },
+    {
+      "id": "CL21",
+      "call": "foo(b = set x <- 10, a = set x += 2)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "b",
+          "op": "set",
+          "value": 10
+        },
+        {
+          "label": "a",
+          "op": "add",
+          "value": 2
+        }
+      ],
+      "expected": {
+        "args": [
+          12,
+          10
+        ],
+        "x": 12
+      }
+    },
+    {
+      "id": "CL22",
+      "call": "foo(b = set x <- 10, a: set x += 2)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "b",
+          "op": "set",
+          "value": 10
+        },
+        {
+          "label": "a",
+          "op": "add",
+          "value": 2
+        }
+      ],
+      "expected": {
+        "args": [
+          12,
+          10
+        ],
+        "x": 12
+      }
+    },
+    {
+      "id": "CL23",
+      "call": "foo(a: set x <- 4, a = 5)",
+      "initial": 5,
+      "items": [
+        {
+          "label": "a",
+          "op": "set",
+          "value": 4
+        },
+        {
+          "label": "a",
+          "op": "literal",
+          "value": 5
+        }
+      ],
+      "reject": "duplicate_label"
+    },
+    {
+      "id": "CL24",
+      "call": "foo(a = set x = 4, b: x)",
+      "reject": "syntax_equals_mutation"
+    },
+    {
+      "id": "CL25",
+      "call": "foo(a = p)",
+      "context": "p is a nominal Pair and a formal accepts whole Pair",
+      "expectation": "pass whole Pair; no implicit projection"
+    }
+  ],
+  "backend_status": {
+    "java": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "rs": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "hdl": "NOT_EXECUTED",
+    "realtime": "NOT_EXECUTED",
+    "atto": "NOT_EXECUTED"
+  }
+}

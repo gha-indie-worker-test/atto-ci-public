@@ -1,0 +1,43 @@
+(set-logic QF_LIA)
+(declare-const n Int)
+(declare-const p Int)
+(declare-const j Int)
+(declare-const h Int)
+(define-fun admitted () Bool (and (<= 2 n) (<= n 16) (<= 1 p) (< p n) (<= 0 j) (< j (- n p))))
+; Both pair locals lie below the existing scratch local n.
+(push)
+(assert admitted)
+(assert (not (and (<= 0 j) (< j (+ j 1)) (< (+ j 1) n) (<= n 16))))
+(check-sat)
+(pop)
+; Operand stack starts empty. Two loads followed by a signed branch
+; consume both values; both the taken and fallthrough paths start empty.
+(push)
+(assert (= h 0))
+(assert (not (and (<= (+ h 1) 2) (<= (+ h 2) 2) (= (- (+ h 2) 2) 0))))
+(check-sat)
+(pop)
+; Each load/store pair on the fallthrough path is balanced.
+(push)
+(assert (= h 0))
+(assert (not (and (<= (+ h 1) 2) (= (- (+ h 1) 1) h))))
+(check-sat)
+(pop)
+; Both paths therefore meet at height zero.
+(push)
+(assert (= h 0))
+(assert (distinct (- (+ h 2) 2) (- (+ (- (+ h 2) 2) 3) 3)))
+(check-sat)
+(pop)
+; Negative control: third consecutive load violates maxStack=2.
+(push)
+(assert (= h 0))
+(assert (> (+ h 3) 2))
+(check-sat)
+(pop)
+; Negative control: right local as scratch is not disjoint.
+(push)
+(assert admitted)
+(assert (= (+ j 1) (+ j 1)))
+(check-sat)
+(pop)

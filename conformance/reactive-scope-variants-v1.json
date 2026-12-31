@@ -1,0 +1,205 @@
+{
+  "fixture": "reactive-scope.atto",
+  "cases": [
+    {
+      "id": "sibling-live",
+      "replace": [
+        [
+          "return result.get();",
+          "return other.get();"
+        ]
+      ],
+      "result": 12
+    },
+    {
+      "id": "ancestor-cancels",
+      "replace": [
+        [
+          "child.dispose();",
+          "parent.dispose();"
+        ],
+        [
+          "return result.get();",
+          "return other.get();"
+        ]
+      ],
+      "result": 4
+    },
+    {
+      "id": "unrelated-child",
+      "replace": [
+        [
+          "child.dispose();",
+          "sibling.dispose();"
+        ]
+      ],
+      "result": 12
+    },
+    {
+      "id": "initial",
+      "replace": [
+        [
+          "result.set(42);",
+          ""
+        ]
+      ],
+      "result": 4
+    },
+    {
+      "id": "without-dispose",
+      "replace": [
+        [
+          "child.dispose();",
+          ""
+        ]
+      ],
+      "result": 12
+    },
+    {
+      "id": "idempotent",
+      "replace": [
+        [
+          "child.dispose();",
+          "child.dispose(); leaf.dispose(); sync.dispose(); child.dispose();"
+        ]
+      ],
+      "result": 42
+    },
+    {
+      "id": "queued-sibling",
+      "replace": [
+        [
+          "count.set(6);",
+          ""
+        ],
+        [
+          "return result.get();",
+          "return other.get();"
+        ]
+      ],
+      "result": 10
+    },
+    {
+      "id": "dead-overflow",
+      "replace": [
+        [
+          "child.dispose();",
+          "parent.dispose();"
+        ],
+        [
+          "count.set(6);",
+          "count.set(9223372036854775807);"
+        ]
+      ],
+      "result": 42
+    },
+    {
+      "id": "unowned-survives",
+      "replace": [
+        [
+          "sibling.effect(",
+          "Effect("
+        ],
+        [
+          "child.dispose();",
+          "parent.dispose();"
+        ],
+        [
+          "return result.get();",
+          "return other.get();"
+        ]
+      ],
+      "result": 12
+    },
+    {
+      "id": "root-closed",
+      "replace": [
+        [
+          "return result.get();",
+          "parent.dispose(); const bad = parent.child(); return result.get();"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "descendant-closed",
+      "replace": [
+        [
+          "return result.get();",
+          "const bad = leaf.child(); return result.get();"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "late-effect",
+      "replace": [
+        [
+          "return result.get();",
+          "const bad = leaf.effect(|| -> { result.set(doubled.get()); }); return result.get();"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "scope-as-effect",
+      "replace": [
+        [
+          "parent: ReactiveScope",
+          "parent: Effect"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "effect-as-scope",
+      "replace": [
+        [
+          "sync: Effect",
+          "sync: ReactiveScope"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "not-owner",
+      "replace": [
+        [
+          "parent.child();\n    const leaf",
+          "count.child();\n    const leaf"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "wrong-arity",
+      "replace": [
+        [
+          "child.dispose();",
+          "child.dispose(1);"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "escape",
+      "replace": [
+        [
+          "return result.get();",
+          "return child.get();"
+        ]
+      ],
+      "reject": true
+    },
+    {
+      "id": "pure",
+      "replace": [
+        [
+          "count.get() * 2",
+          "parent.dispose()"
+        ]
+      ],
+      "reject": true
+    }
+  ]
+}

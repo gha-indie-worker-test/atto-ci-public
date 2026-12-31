@@ -1,0 +1,51 @@
+import { normalizeSchema, canonicalSchema, reconcileSchema } from "../reference/schema-ir-scalar-v1.mjs";
+
+function testScalarProfile(normalizeSchema,canonicalSchema,reconcileSchema){
+  const field=(id,name=id,required=true,nullable=false,type="string")=>({id,name,required,nullable,type});
+  const obj=(id,fields=[],name=id,kind="table")=>({id,name,kind,fields});
+  const schema=(objects,profile="sqlite")=>({schema:"atto.schema-ir.scalar.v1",profile,objects});
+  const copy=x=>JSON.parse(JSON.stringify(x));
+  const base=schema([obj("users",[field("email"),field("id")])]);
+  const tests=[];
+  const eq=(x,y)=>{if(JSON.stringify(x)!==JSON.stringify(y))throw new Error("not equal")};
+  const reject=fn=>{let bad=false;try{fn()}catch{bad=true}if(!bad)throw new Error("expected rejection")};
+  const run=(name,fn)=>{fn();tests.push(name)};
+  run("canonical field permutation",()=>{const x=copy(base);x.objects[0].fields.reverse();eq(canonicalSchema(x),canonicalSchema(base))});
+  run("canonical object permutation",()=>{const x=schema([obj("b"),obj("a")]);const y=copy(x);y.objects.reverse();eq(canonicalSchema(x),canonicalSchema(y))});
+  run("idempotent normalization",()=>eq(canonicalSchema(normalizeSchema(base)),canonicalSchema(base)));
+  run("no input mutation",()=>{const x=copy(base);normalizeSchema(x);eq(x,base)});
+  run("duplicate field id",()=>reject(()=>normalizeSchema(schema([obj("a",[field("x"),field("x","y")])]))));
+  run("duplicate field name",()=>reject(()=>normalizeSchema(schema([obj("a",[field("x"),field("y","x")])]))));
+  run("duplicate object id",()=>reject(()=>normalizeSchema(schema([obj("a"),obj("a",[],"b")]))));
+  run("duplicate object name",()=>reject(()=>normalizeSchema(schema([obj("a"),obj("b",[],"a")]))));
+  run("unknown keys fail closed",()=>reject(()=>normalizeSchema({...base,contracts:[]})));
+  run("unknown scalar",()=>reject(()=>normalizeSchema(schema([obj("a",[field("x","x",true,false,"unknown")])]))));
+  run("unknown provider",()=>reject(()=>normalizeSchema(schema([],"mysql"))));
+  run("wrong object kind",()=>reject(()=>normalizeSchema(schema([obj("x",[],"x","collection")]))));
+  run("nonboolean presence",()=>reject(()=>normalizeSchema(schema([obj("a",[field("x","x",1)])]))));
+  run("SQL absent column",()=>reject(()=>normalizeSchema(schema([obj("a",[field("x","x",false)])]))));
+  run("bad identifiers",()=>reject(()=>normalizeSchema(schema([obj("a-b")]))));
+  run("field count limit",()=>reject(()=>normalizeSchema(schema([obj("a",Array.from({length:257},(_,i)=>field("a"+i)))]))));
+  run("aggregate field limit",()=>reject(()=>normalizeSchema(schema(Array.from({length:17},(_,i)=>obj("a"+i,Array.from({length:256},(_,j)=>field("b"+j))))))));
+  run("identity diff",()=>eq(reconcileSchema(base,base,base).operations,[]));
+  run("stable rename",()=>{const x=copy(base);x.objects[0].fields[0].name="address";eq(reconcileSchema(base,base,x).operations,[{kind:"rename_field",object_id:"users",id:"email",from:"email",to:"address"}])});
+  run("nullable add",()=>{const x=copy(base);x.objects[0].fields.push(field("age","age",true,true,"i64"));eq(reconcileSchema(base,base,x).operations.map(o=>o.kind),["add_field"])});
+  run("required add rejects",()=>{const x=copy(base);x.objects[0].fields.push(field("age"));reject(()=>reconcileSchema(base,base,x))});
+  run("object create",()=>{const x=copy(base);x.objects.push(obj("orders"));eq(reconcileSchema(base,base,x).operations.map(o=>o.kind),["create_object"])});
+  run("object drop rejects",()=>reject(()=>reconcileSchema(base,base,schema([]))));
+  run("field drop rejects",()=>{const x=copy(base);x.objects[0].fields.pop();reject(()=>reconcileSchema(base,base,x))});
+  run("type change rejects",()=>{const x=copy(base);x.objects[0].fields[0].type="i64";reject(()=>reconcileSchema(base,base,x))});
+  run("nullability change rejects",()=>{const x=copy(base);x.objects[0].fields[0].nullable=true;reject(()=>reconcileSchema(base,base,x))});
+  run("unapproved drift rejects even if desired equals actual",()=>{const x=copy(base);x.objects[0].name="other";reject(()=>reconcileSchema(base,x,x))});
+  run("rename swap rejects",()=>{const x=copy(base);x.objects[0].fields[0].name="id";x.objects[0].fields[1].name="email";reject(()=>reconcileSchema(base,base,x))});
+  run("identity replacement rejects",()=>{const x=copy(base);x.objects[0].fields[0].id="new_email";reject(()=>reconcileSchema(base,base,x))});
+  run("provider mismatch",()=>reject(()=>reconcileSchema(base,base,{...base,profile:"postgres"})));
+  run("document presence distinct from nullable",()=>{const x=schema([obj("users",[field("x","x",false,false)],"users","collection")],"mongodb");const y=copy(x);y.objects[0].fields[0].required=true;y.objects[0].fields[0].nullable=true;if(canonicalSchema(x)===canonicalSchema(y))throw Error("collapsed presence")});
+  run("document optional add",()=>{const x=schema([obj("users",[],"users","collection")],"mongodb");const y=copy(x);y.objects[0].fields.push(field("x","x",false));eq(reconcileSchema(x,x,y).operations.map(o=>o.kind),["add_field"])});
+  run("document required add rejects",()=>{const x=schema([obj("users",[],"users","collection")],"mongodb");const y=copy(x);y.objects[0].fields.push(field("x"));reject(()=>reconcileSchema(x,x,y))});
+  run("deterministic abstract plan",()=>{const x=copy(base);x.objects[0].fields.push(field("z","z",true,true),field("a","a",true,true));const y=copy(x);y.objects[0].fields.reverse();eq(reconcileSchema(base,base,x),reconcileSchema(base,base,y))});
+  return tests;
+}
+
+const passed = testScalarProfile(normalizeSchema, canonicalSchema, reconcileSchema);
+console.log(`${passed.length} scalar profile host checks passed`);

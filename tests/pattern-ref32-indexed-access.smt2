@@ -1,0 +1,31 @@
+; Abstract descriptor-table access: fixed 16-byte records, unsigned Ref32 byte offset.
+; Spatial checks compose with independent authenticated lifetime premises.
+; Model only: does not prescribe actual Pattern ABI or generation reuse policy.
+(set-logic QF_BV)
+(declare-const base (_ BitVec 32))
+(declare-const index (_ BitVec 32))
+(declare-const count (_ BitVec 32))
+(declare-const capacity (_ BitVec 33))
+(declare-const generation (_ BitVec 32))
+(declare-const current-generation (_ BitVec 32))
+(declare-const live Bool)
+(declare-const domain-ok Bool)
+(declare-const pin Bool)
+(define-fun base-wide () (_ BitVec 37) ((_ zero_extend 5) base))
+(define-fun offset () (_ BitVec 37) (bvadd base-wide (bvshl ((_ zero_extend 5) index) (_ bv4 37))))
+(define-fun finish () (_ BitVec 37) (bvadd offset (_ bv16 37)))
+(define-fun table-end () (_ BitVec 37) (bvadd base-wide (bvshl ((_ zero_extend 5) count) (_ bv4 37))))
+(define-fun limit () (_ BitVec 37) ((_ zero_extend 4) capacity))
+(define-fun spatial () Bool (and (bvule capacity (_ bv4294967296 33)) (= ((_ extract 3 0) base) #x0) (bvult index count) (bvule table-end limit)))
+(define-fun auth () Bool (and live domain-ok pin (= generation current-generation)))
+(define-fun admit () Bool (and spatial auth))
+; Accepted record and table fit, with exclusive end permitted at 2^32.
+(push)(assert admit)(assert (bvugt finish limit))(check-sat)(pop)
+(push)(assert admit)(assert (bvuge offset (_ bv4294967296 37)))(check-sat)(pop)
+(push)(assert admit)(assert (distinct ((_ extract 3 0) offset) #x0))(check-sat)(pop)
+(push)(assert admit)(assert (not (bvult offset finish)))(check-sat)(pop)
+(push)(assert admit)(assert (or (not live) (not domain-ok) (not pin) (distinct generation current-generation)))(check-sat)(pop)
+; Witnesses for an omitted lifetime gate, off-by-one, and narrow offset arithmetic.
+(push)(assert spatial)(assert live)(assert domain-ok)(assert pin)(assert (distinct generation current-generation))(assert (not admit))(check-sat)(pop)
+(push)(assert (bvule capacity (_ bv4294967296 33)))(assert (= index count))(assert (= ((_ extract 3 0) base) #x0))(assert (= table-end limit))(assert auth)(assert (bvugt finish limit))(check-sat)(pop)
+(push)(assert (= base #x00000000))(assert (= index #x10000000))(assert (= count #x10000001))(assert (= capacity (_ bv64 33)))(assert auth)(assert (bvule (bvadd (bvadd base (bvshl index (_ bv4 32))) (_ bv16 32)) #x00000040))(assert (not spatial))(check-sat)(pop)

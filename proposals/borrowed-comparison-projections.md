@@ -1,0 +1,5 @@
+# Borrowed comparison projections
+
+DRAFT / NOT_EXECUTED. Companion to #962. Inspired by https://lnkd.in/p/eSx3DVMD and visible comments on std::tie. Proposed semantics, not ratified grammar.
+
+Distinguish owned tuples from borrowed projections. Lexicographic comparison short-circuits on the first unequal component; define partial/unordered comparisons and require a consistent strict weak or total ordering for sorting. Mixed ascending/descending keys and stable sorting are explicit policies. Borrowed keys retain source loans, cannot outlive sources, cannot permit conflicting mutation or move, and cannot cross actor/TenantVM boundaries without admission. No payload copy or allocation guarantee unless proved within a declared cost boundary. Key extraction effects and evaluation frequency must be specified; optimization preserves observable behavior. Test noncopyable comparable fields, equal prefixes, dangling keys, mutation conflicts, NaN policy, comparator laws and AOT backend parity. Reconcile existing tuple, ordering, borrow and structural typing proposals before ratification. AI attribution: OpenAI GPT-6.2 Sol.

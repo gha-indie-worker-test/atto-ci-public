@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "status": "TARGET_NOT_EXECUTED",
+  "profile": "aggregate-factory-v3",
+  "notes": "Contract targets, not compiler receipts. New constructor profile. Rejections require appropriate diagnostics, not arbitrary unsupported errors. Dynamic duplicate failure API and implicit unit-field key remain unresolved.",
+  "vectors": [
+    {
+      "id": "explicit-unit",
+      "kind": "accept",
+      "source": "const v = (.);",
+      "expect": "Unit"
+    },
+    {
+      "id": "default-unit",
+      "kind": "accept",
+      "source": "const v = ();",
+      "expect": "Unit by default"
+    },
+    {
+      "id": "empty-colon-record",
+      "kind": "accept",
+      "source": "const Record r = (:);",
+      "expect": "empty Record"
+    },
+    {
+      "id": "empty-brace-record",
+      "kind": "accept",
+      "source": "const Record r = {};",
+      "expect": "same empty Record under definitive context"
+    },
+    {
+      "id": "unlabeled-unit-record",
+      "kind": "reject",
+      "source": "const r = (:,.);",
+      "expect": "missing field name; no implicit key assigned"
+    },
+    {
+      "id": "named-unit-record",
+      "kind": "accept",
+      "source": "const r = (:, signal := (.));",
+      "expect": "Record{signal:Unit}; one field"
+    },
+    {
+      "id": "brace-arbitrary-key",
+      "kind": "accept",
+      "source": "const r = .{\"first name\" = 5};",
+      "expect": "Record with exact field first name"
+    },
+    {
+      "id": "brace-arbitrary-pair-key",
+      "kind": "accept",
+      "source": "const r = .{\"Content-Type\" := \"json\"};",
+      "expect": "Record with field Content-Type:Pair<string>"
+    },
+    {
+      "id": "paren-arbitrary-key",
+      "kind": "reject",
+      "source": "const r = (:, \"first name\" := 5);",
+      "expect": "parenthesized Record requires identifier-compatible label"
+    },
+    {
+      "id": "brace-distinct-keys",
+      "kind": "accept",
+      "source": "const r = .{\"foo\" = 5, \"Foo\" = 6, \"foo \" = 7};",
+      "expect": "three exact distinct decoded field names"
+    },
+    {
+      "id": "brace-duplicate",
+      "kind": "reject",
+      "source": "const r = .{foo = 5, \"foo\" := 6};",
+      "expect": "duplicate field despite different notation"
+    },
+    {
+      "id": "brace-key-bracket",
+      "kind": "accept",
+      "source": "const r = .{\"user-id\" = 42}; const v = r[\"user-id\"];",
+      "expect": "static exact-key access; v=42"
+    },
+    {
+      "id": "record-of-direct",
+      "kind": "accept",
+      "source": "const Record r = Record.of(\"foo\" = 5, \"bar\" := 5,);",
+      "expect": "fields foo:int and bar:int"
+    },
+    {
+      "id": "record-of-brace",
+      "kind": "accept",
+      "source": "const Record r = Record.of({\"foo\" = 5, \"bar\" := 5,});",
+      "expect": "foo:int and bar:Pair<int>"
+    },
+    {
+      "id": "record-of-copy-shape",
+      "kind": "accept",
+      "source": "const r = .{\"bar\" := 5}; const s = Record.of(r);",
+      "expect": "complete Record fields retained, no implicit ownership copy"
+    },
+    {
+      "id": "record-of-pair-only",
+      "kind": "accept",
+      "source": "const r = Record.of(\"bar\" := 5);",
+      "expect": "bar:int; intrinsic Pair operand"
+    },
+    {
+      "id": "record-of-unknown-map",
+      "kind": "reject",
+      "source": "const r = Record.of({\"foo\" => 5});",
+      "expect": "Map is not Record input"
+    },
+    {
+      "id": "record-of-mixed",
+      "kind": "reject",
+      "source": "const r = Record.of({\"foo\" = 5}, \"bar\" := 6);",
+      "expect": "single Record argument form cannot mix with association items"
+    },
+    {
+      "id": "map-of-direct",
+      "kind": "accept",
+      "source": "const Map r = Map.of(\"foo\" => 5, \"bar\" := 5,);",
+      "expect": "Map<string,int> both payloads"
+    },
+    {
+      "id": "map-of-brace",
+      "kind": "accept",
+      "source": "const Map r = Map.of({\"foo\" => 5, \"bar\" := 5,});",
+      "expect": "Map<string,int> both payloads"
+    },
+    {
+      "id": "map-of-slim",
+      "kind": "accept",
+      "source": "const Map r = Map.of(\"foo\" -> 5, \"bar\" := 5);",
+      "expect": "same associations"
+    },
+    {
+      "id": "map-of-pair-only-context",
+      "kind": "accept",
+      "source": "const Map r = Map.of({\"bar\" := 5});",
+      "expect": "definitive intrinsic Map context; bar maps to int"
+    },
+    {
+      "id": "map-of-record-reject",
+      "kind": "reject",
+      "source": "const r = Map.of(.{\"foo\" := 5});",
+      "expect": "explicit Record requires Map.from_record"
+    },
+    {
+      "id": "anonymous-pair-brace",
+      "kind": "accept",
+      "source": "const r = {\"foo\" := 5};",
+      "expect": "reflective Record"
+    },
+    {
+      "id": "anonymous-mixed-map",
+      "kind": "accept",
+      "source": "const r = {\"foo\" => 5, \"bar\" := 6};",
+      "expect": "Map<string,int>"
+    },
+    {
+      "id": "anonymous-mixed-record-map",
+      "kind": "reject",
+      "source": "const r = {foo = 5, \"bar\" => 6};",
+      "expect": "mixed named fields and Entry arrows"
+    },
+    {
+      "id": "explicit-record-entry",
+      "kind": "reject",
+      "source": "const r = .{\"foo\" => 5, \"bar\" := 6};",
+      "expect": "explicit Record cannot be Map"
+    },
+    {
+      "id": "typed-map-pair-only",
+      "kind": "accept",
+      "source": "const Map<string,int> r = {\"foo\" := 5};",
+      "expect": "definitive Map context consumes Pair"
+    },
+    {
+      "id": "typed-record-entry",
+      "kind": "reject",
+      "source": "const Record r = {\"foo\" => 5};",
+      "expect": "incompatible kind; context does not override Entry"
+    },
+    {
+      "id": "mixed-map-duplicates",
+      "kind": "reject",
+      "source": "const r = Map.of(\"foo\" => 5, \"foo\" := 6);",
+      "expect": "duplicate exact key"
+    },
+    {
+      "id": "map-from-list-pairs",
+      "kind": "accept",
+      "source": "const r = Map.from_list([\"foo\" := 5, \"bar\" := 10]);",
+      "expect": "Map<string,int>"
+    },
+    {
+      "id": "map-from-list-entries",
+      "kind": "accept",
+      "source": "const r = Map.from_list([10 => \"ten\", 20 => \"twenty\"]);",
+      "expect": "Map<int,string>"
+    },
+    {
+      "id": "map-from-list-duplicates",
+      "kind": "reject",
+      "source": "const r = Map.from_list([\"foo\" := 5, \"foo\" := 6]);",
+      "expect": "statically duplicate key"
+    },
+    {
+      "id": "map-from-list-scalars",
+      "kind": "reject",
+      "source": "const r = Map.from_list([1,2]);",
+      "expect": "nonassociation element type"
+    },
+    {
+      "id": "map-from-record-scalar",
+      "kind": "accept",
+      "source": "const r = Map.from_record(.{\"foo\" = 5});",
+      "expect": "Map<string,int>"
+    },
+    {
+      "id": "map-from-record-reflective",
+      "kind": "accept",
+      "source": "const r = Map.from_record(.{\"foo\" := 5});",
+      "expect": "Map<string,Pair<int>>; preserve entire value"
+    },
+    {
+      "id": "map-from-record-arbitrary-key",
+      "kind": "accept",
+      "source": "const r = Map.from_record(.{\"foo bar\" = 5});",
+      "expect": "exact string key preserved"
+    },
+    {
+      "id": "map-from-record-nested",
+      "kind": "accept",
+      "source": "const r = Map.from_record((:, outer := (inner := 5)));",
+      "expect": "Map<string,Pair<int>>; only original constructor collapsed one layer"
+    },
+    {
+      "id": "spread-arbitrary-key",
+      "kind": "reject",
+      "source": "fnc f(int v): int { return v; } pub fnc main(): int { return f(... .{\"not a parameter\" = 5}); }",
+      "expect": "Record valid but incompatible named spread"
+    },
+    {
+      "id": "map-from-record-tuple",
+      "kind": "reject",
+      "source": "const r = Map.from_record(.(\"foo\" := 5));",
+      "expect": "Tuple is not Record"
+    }
+  ]
+}

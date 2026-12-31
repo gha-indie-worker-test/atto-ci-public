@@ -1,0 +1,30 @@
+; Concrete unsigned 64-bit identity arithmetic, abstract atomic operations.
+(set-logic QF_BV)
+(define-fun zero () (_ BitVec 64) #x0000000000000000)
+(define-fun one () (_ BitVec 64) #x0000000000000001)
+(define-fun max-id () (_ BitVec 64) #xffffffffffffffff)
+(define-fun alloc ((n (_ BitVec 64)) (m (_ BitVec 64))) Bool
+  (and (distinct n max-id) (= m (bvadd n one))))
+(define-fun matches ((a (_ BitVec 64)) (e (_ BitVec 64)) (n (_ BitVec 64)) (b (_ BitVec 64)) (f (_ BitVec 64)) (m (_ BitVec 64))) Bool
+  (and (= a b) (= e f) (= n m) (distinct n zero) (distinct e zero)))
+(declare-const a (_ BitVec 64))
+(declare-const b (_ BitVec 64))
+(declare-const e (_ BitVec 64))
+(declare-const f (_ BitVec 64))
+(declare-const n (_ BitVec 64))
+(declare-const m (_ BitVec 64))
+(declare-const k (_ BitVec 64))
+; 8 safety counterexample queries.
+(push)(assert (and (alloc n m) (bvule m n)))(check-sat)(pop)
+(push)(assert (and (alloc n m) (= m zero)))(check-sat)(pop)
+(push)(assert (and (= n max-id) (alloc n m)))(check-sat)(pop)
+(push)(assert (and (alloc n m) (alloc m k) (bvule k n)))(check-sat)(pop)
+(push)(assert (and (alloc e f) (matches a e n a f n)))(check-sat)(pop)
+(push)(assert (and (alloc n m) (matches a e n a e m)))(check-sat)(pop)
+(push)(assert (and (distinct a b) (matches a e n b e n)))(check-sat)(pop)
+(push)(assert (and (or (= e zero) (= n zero)) (matches a e n a e n)))(check-sat)(pop)
+; 4 satisfiable feasibility/mutation controls.
+(push)(assert (and (= n (bvsub max-id one)) (alloc n max-id)))(check-sat)(pop)
+(push)(assert (matches a one one a one one))(check-sat)(pop)
+(push)(assert (and (= n max-id) (= m (bvadd n one)) (= m zero)))(check-sat)(pop)
+(push)(assert (and (distinct e f) (distinct n zero) (not (matches a e n a f n))))(check-sat)(pop)

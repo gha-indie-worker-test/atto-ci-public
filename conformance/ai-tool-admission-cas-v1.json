@@ -1,0 +1,73 @@
+{
+  "schema": "atto-tool-admission-cas-v1",
+  "status": "REFERENCE_EXECUTION",
+  "scope": "Two contenders, load/version snapshot followed by compare-and-swap commit; stale version forces retry. Finite reference state-space exploration, not TLC output or compiler/guest certification.",
+  "grid": {
+    "capacity": [
+      0,
+      12
+    ],
+    "cost_per_contender": [
+      0,
+      12
+    ],
+    "request_pairs": 2197,
+    "reachable_states": 23179,
+    "transition_edges": 28392,
+    "stale_read_retries": 2028,
+    "violations": 0,
+    "distinct_terminal_states": 3575,
+    "edge_count_definition": "All enabled non-stuttering transitions from reachable states, including previously discovered destinations.",
+    "invariant_check": "Every reachable state"
+  },
+  "invariants": [
+    "accepted_cost_sum_equals_used",
+    "used_never_exceeds_capacity",
+    "stale_snapshot_never_commits",
+    "rejected_request_does_not_mutate"
+  ],
+  "mutation_witness": {
+    "capacity": 10,
+    "costA": 6,
+    "costB": 6,
+    "schedule": [
+      "A loads used=0 version=0",
+      "B loads used=0 version=0",
+      "A CAS succeeds: used=6 version=1",
+      "B stale CAS must fail and reload; new capacity check rejects"
+    ],
+    "correct": {
+      "granted": [
+        "A"
+      ],
+      "used": 6,
+      "total_granted_cost": 6
+    },
+    "missing_version_check": {
+      "granted": [
+        "A",
+        "B"
+      ],
+      "stored_used": 6,
+      "total_granted_cost": 12,
+      "violates_capacity": true
+    }
+  },
+  "limits": [
+    "two contenders only",
+    "serialized atomic CAS linearization point",
+    "no ABA or counter wrap model",
+    "no revocation interleaving",
+    "no cancellation or partial side effects",
+    "no backend guest execution"
+  ],
+  "executed_mutation_control": {
+    "detected": true,
+    "scope": "omitted stale-version guard",
+    "capacity": 10,
+    "costs": [
+      6,
+      6
+    ]
+  }
+}

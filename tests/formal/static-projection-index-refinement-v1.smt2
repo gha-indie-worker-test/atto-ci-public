@@ -1,0 +1,47 @@
+; Abstract two-dimensional projection, fixed maximum width 64.
+; This is a proof of index admission and linearized slot identity, not compiler extraction.
+(set-logic QF_BV)
+(declare-const w (_ BitVec 64))
+(declare-const h (_ BitVec 64))
+(declare-const r (_ BitVec 64))
+(declare-const c (_ BitVec 64))
+(declare-const r2 (_ BitVec 64))
+(declare-const c2 (_ BitVec 64))
+(define-fun bounded ((r (_ BitVec 64)) (c (_ BitVec 64))) Bool
+  (and (bvult r h) (bvult c w)))
+(define-fun slot ((r (_ BitVec 64)) (c (_ BitVec 64))) (_ BitVec 64)
+  (bvadd (bvmul r w) c))
+(assert (and (bvuge w (_ bv1 64)) (bvule w (_ bv64 64))
+             (bvuge h (_ bv1 64)) (bvule h (_ bv64 64))))
+; Legal path never reaches outside the logical row-major product.
+(push)
+(assert (bounded r c))
+(assert (bvuge (slot r c) (bvmul h w)))
+(check-sat)
+(pop)
+; No narrowing loss for an admitted path or its offset (12-bit slot).
+(push)
+(assert (bounded r c))
+(assert (distinct (slot r c) ((_ zero_extend 52) ((_ extract 11 0) (slot r c)))))
+(check-sat)
+(pop)
+; Distinct admitted paths cannot designate the same logical slot.
+(push)
+(assert (and (bounded r c) (bounded r2 c2)))
+(assert (or (distinct r r2) (distinct c c2)))
+(assert (= (slot r c) (slot r2 c2)))
+(check-sat)
+(pop)
+; Negative control: narrowing to six bits before admission aliases an invalid row.
+(push)
+(assert (not (bounded r c)))
+(assert (bounded ((_ zero_extend 58) ((_ extract 5 0) r)) c))
+(check-sat)
+(pop)
+; Negative control: omitting the column bound aliases two logical paths.
+(push)
+(assert (and (bvult r h) (bounded r2 c2)))
+(assert (bvuge c w))
+(assert (= (slot r c) (slot r2 c2)))
+(check-sat)
+(pop)

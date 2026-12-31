@@ -1,0 +1,11 @@
+# Portable layouts and measurements
+
+Candidate H1 companion. Preserve logical field order and type identity across ordinary records (AoS), inverted field columns (SoA) and fixed-width blocks of columns (AoSoA). For logical row i and width W > 0 use block i div W and lane i mod W. Inactive tail lanes never participate in iteration, equality or serialization. Validate lengths, power-of-two alignment, stride and every size product before pointer formation. Packed fields require unaligned value loads or a copy to aligned storage. Refuse references to underaligned fields. Conversions own their allocated result. A view cannot outlive its backing allocation or cross a write or actor-transfer boundary.
+
+Use low bit first within each byte and zero unused tail bits. Distinct writable bit views may still alias the same storage word. Require disjoint backing words or explicit atomic access. A square simple CSR graph of n vertices has n+1 monotone offsets starting at zero and ending at edge count. Require strictly increasing in-range columns within each row. Sparse numeric values follow column order. Reject ambiguous duplicate reduction.
+
+Represent units by dimension exponent vectors and checked rational scales. Multiplication adds exponents, division subtracts, addition and order require equal dimensions and exact normalization. Reject scale overflow and implicit affine conversion. Industrial assignments conserve job identity and require load in time units ≤ machine availability. Rank feasible candidates by minimum maximum load and stable assignment ID. Keep solver claims separate from independently checked feasibility.
+
+## Durable provider policy
+
+Bind the allowed signing suite, key identity, trust policy version, source revision, toolchain and artifact digest in one authenticated manifest. Verify against an independently configured key and minimum policy. For rotation, verify old records under the retained read policy, write new envelopes under the active policy and atomically replace only after verification. Unknown or retired write suites fail closed. Do not persist private keys in checkpoints. Signing, key establishment and authenticated storage are distinct provider capabilities. Reproducibility compares two independent build outputs before signing.

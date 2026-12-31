@@ -1,0 +1,70 @@
+; Abstract one arbitrary array owner in a transactional native return.
+; A failure shadow is cleanup authority for a local owner, not another owner.
+; Atomic transfer is an explicit assumption; no runtime implementation proof.
+(set-logic QF_LIA)
+(declare-const src Int)
+(declare-const dst Int)
+(declare-const shadow Int)
+(declare-const drops Int)
+(declare-const phase Int)
+(declare-const src2 Int)
+(declare-const dst2 Int)
+(declare-const shadow2 Int)
+(declare-const drops2 Int)
+(declare-const phase2 Int)
+; phase 0 local, 1 committed, 2 failed, 3 failed-cleaned.
+(define-fun inv ((s Int) (d Int) (h Int) (k Int) (p Int)) Bool
+  (and (<= 0 s 1) (<= 0 d 1) (<= 0 h 1) (<= 0 k 1)
+       (<= 0 p 3) (= (+ s d k) 1) (= h s)
+       (=> (or (= p 0) (= p 2)) (and (= s 1) (= d 0) (= k 0)))
+       (=> (= p 1) (and (= s 0) (= d 1) (= k 0)))
+       (=> (= p 3) (and (= s 0) (= d 0) (= k 1)))))
+(define-fun step () Bool
+  (or (and (= phase 0) (= phase2 1) (= src2 0) (= dst2 1) (= shadow2 0) (= drops2 drops))
+      (and (= phase 0) (= phase2 2) (= src2 src) (= dst2 dst) (= shadow2 shadow) (= drops2 drops))
+      (and (= phase 2) (= phase2 3) (= src2 0) (= dst2 0) (= shadow2 0) (= drops2 (+ drops 1)))))
+; Initial owner is local and shadow is armed.
+(push)
+(assert (not (inv 1 0 1 0 0)))
+(check-sat)
+(pop)
+; Every modeled transition preserves ownership and cleanup authority.
+(push)
+(assert (inv src dst shadow drops phase))
+(assert step)
+(assert (not (inv src2 dst2 shadow2 drops2 phase2)))
+(check-sat)
+(pop)
+; A committed result cannot retain local cleanup authority.
+(push)
+(assert (inv src dst shadow drops phase))
+(assert (and (= phase 1) (or (= src 1) (= shadow 1) (= drops 1))))
+(check-sat)
+(pop)
+; Failed transfer preserves the original owner until cleanup.
+(push)
+(assert (inv src dst shadow drops phase))
+(assert (and (= phase 2) (or (= src 0) (= shadow 0) (= dst 1))))
+(check-sat)
+(pop)
+; Mutant: committed transfer leaves a live cleanup shadow.
+(push)
+(assert (inv src dst shadow drops phase))
+(assert (and (= phase 0) (= phase2 1) (= src2 0) (= dst2 1) (= shadow2 1) (= drops2 0)))
+(assert (not (inv src2 dst2 shadow2 drops2 phase2)))
+(check-sat)
+(pop)
+; Mutant: failed transfer clears the original source before publication.
+(push)
+(assert (inv src dst shadow drops phase))
+(assert (and (= phase 0) (= phase2 2) (= src2 0) (= dst2 0) (= shadow2 0) (= drops2 0)))
+(assert (not (inv src2 dst2 shadow2 drops2 phase2)))
+(check-sat)
+(pop)
+; Mutant: failure cleanup consumes the same owner twice.
+(push)
+(assert (inv src dst shadow drops phase))
+(assert (and (= phase 3) (= phase2 3) (= src2 0) (= dst2 0) (= shadow2 0) (= drops2 (+ drops 1))))
+(assert (not (inv src2 dst2 shadow2 drops2 phase2)))
+(check-sat)
+(pop)

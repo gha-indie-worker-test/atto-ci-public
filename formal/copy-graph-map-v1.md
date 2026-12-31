@@ -1,0 +1,3 @@
+# Copy graph refinement (model-only)
+Every labelled three-node graph with two nullable slots and every root: 4^6 × 3 = 12,288 cases. Independent transitive closure determines reachability. Verify clone identity, aliases/cycles, scalar isolation, shallow edge identity, symmetric denial and write recovery. No compiler or concurrent allocator proof.
+The SMT lemma assumes dense source indices [0,n), fresh destination interval [n,2n), exact edge remapping and unbounded integer arithmetic. Seven UNSAT obligations and three SAT weakened-map witnesses. It is not a proof of actual allocation, rollback or compiler graph lowering. Persistent CI also reruns holder-count induction.

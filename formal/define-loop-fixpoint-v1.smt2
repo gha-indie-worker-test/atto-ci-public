@@ -1,0 +1,30 @@
+; Two-slot finite must/may lattice. Gen-only abstract transfer, including seal bit.
+(set-logic QF_BV)
+(declare-const must0 (_ BitVec 3))
+(declare-const may0 (_ BitVec 3))
+(declare-const must1 (_ BitVec 3))
+(declare-const may1 (_ BitVec 3))
+(declare-const gen (_ BitVec 3))
+(declare-const incoming (_ BitVec 3))
+(define-fun subset ((a (_ BitVec 3)) (b (_ BitVec 3))) Bool (= (bvand a b) a))
+(define-fun m0 () (_ BitVec 3) (bvor must0 gen))
+(define-fun p0 () (_ BitVec 3) (bvor may0 gen))
+(define-fun m1 () (_ BitVec 3) (bvor must1 gen))
+(define-fun p1 () (_ BitVec 3) (bvor may1 gen))
+(assert (and (subset must0 may0) (subset must1 may1) (subset must1 must0) (subset may0 may1)))
+; 8 safety counterexamples
+(push)(assert (not (subset m1 m0)))(check-sat)(pop)
+(push)(assert (not (subset p0 p1)))(check-sat)(pop)
+(push)(assert (not (subset m1 p1)))(check-sat)(pop)
+(push)(assert (distinct (bvor (bvand must0 incoming) gen) (bvand m0 (bvor incoming gen))))(check-sat)(pop)
+(push)(assert (distinct (bvor (bvor may0 incoming) gen) (bvor p0 (bvor incoming gen))))(check-sat)(pop)
+(push)(assert (not (subset gen p0)))(check-sat)(pop)
+; Empty entry path stays part of entry join, even on backedge.
+(push)(assert (distinct (bvand #b000 m0) #b000))(check-sat)(pop)
+; A generated bit on a self-loop must be possibly set at a fixed point.
+(push)(assert (= may0 p0))(assert (not (subset gen may0)))(check-sat)(pop)
+; 4 controls: shrinking must, growing may, backedge repeat, entry join distinction.
+(push)(assert (distinct m1 m0))(check-sat)(pop)
+(push)(assert (distinct p0 p1))(check-sat)(pop)
+(push)(assert (= gen #b001))(assert (= may0 p0))(assert (subset gen may0))(check-sat)(pop)
+(push)(assert (distinct m0 #b000))(check-sat)(pop)

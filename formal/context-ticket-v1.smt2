@@ -1,0 +1,108 @@
+; Abstract single-slot issuance identity. Ints represent checked unsigned values.
+; A generation changes only on quiescent retirement; ticket resets then.
+; No wrap, saturation-to-reuse, or fallback. This is not runtime refinement.
+(set-logic QF_LIA)
+(declare-const M Int)
+(declare-const g Int)
+(declare-const t Int)
+(declare-const live Bool)
+(declare-const opened Bool)
+(declare-const g2 Int)
+(declare-const t2 Int)
+(declare-const live2 Bool)
+(declare-const opened2 Bool)
+(declare-const action Int)
+(define-fun valid ((a Int) (b Int) (l Bool) (o Bool)) Bool
+  (and (<= 0 a) (<= a M) (<= 0 b) (<= b M) (=> l (and o (> b 0)))))
+(define-fun lt-id ((a Int) (b Int) (c Int) (d Int)) Bool
+  (or (< a c) (and (= a c) (< b d))))
+(define-fun same-id () Bool (and (= g2 g) (= t2 t)))
+(assert (>= M 2))
+(assert (valid g t live opened))
+; 0 reserve, 1 release, 2 retire, 3 reopen, 4 stutter
+(define-fun reserve () Bool
+  (and opened (not live) (< t M) (= g2 g) (= t2 (+ t 1)) live2 opened2))
+(define-fun release () Bool
+  (and live same-id (not live2) (= opened2 opened)))
+(define-fun retire () Bool
+  (and opened (not live) (< g M) (= g2 (+ g 1)) (= t2 0) (not live2) (not opened2)))
+(define-fun reopen () Bool
+  (and (not opened) (not live) same-id (not live2) opened2))
+(define-fun stutter () Bool
+  (and same-id (= live2 live) (= opened2 opened)))
+(define-fun trans () Bool
+  (or (and (= action 0) reserve) (and (= action 1) release)
+      (and (= action 2) retire) (and (= action 3) reopen) (and (= action 4) stutter)))
+; 1 inductive validity (no postcondition assumed)
+(push)
+(assert trans)
+(assert (not (valid g2 t2 live2 opened2)))
+(check-sat)
+(pop)
+; 2 identity never decreases
+(push)
+(assert trans)
+(assert (lt-id g2 t2 g t))
+(check-sat)
+(pop)
+; 3 every new issuance strictly increases identity
+(push)
+(assert reserve)
+(assert (not (lt-id g t g2 t2)))
+(check-sat)
+(pop)
+; 4 older token stays older after all transitions
+(declare-const oldg Int)
+(declare-const oldt Int)
+(push)
+(assert trans)
+(assert (lt-id oldg oldt g t))
+(assert (not (lt-id oldg oldt g2 t2)))
+(check-sat)
+(pop)
+; 5 release denies reuse of the current token until a new issuance
+(push)
+(assert release)
+(assert (and live2 (= g2 g) (= t2 t)))
+(check-sat)
+(pop)
+; 6 no new issuance at exhausted ticket
+(push)
+(assert reserve)
+(assert (= t M))
+(check-sat)
+(pop)
+; 7 no generation wrap/retirement at exhaustion
+(push)
+(assert retire)
+(assert (= g M))
+(check-sat)
+(pop)
+; SAT control: valid reserve and later identity are attainable
+(push)
+(assert reserve)
+(assert (= M 3))
+(assert (= g 0))
+(assert (= t 0))
+(check-sat)
+(pop)
+; SAT mutation: wrapping exhausted ticket decreases identity
+(push)
+(assert opened)
+(assert (not live))
+(assert (= t M))
+(assert (= g2 g))
+(assert (= t2 1))
+(assert (lt-id g2 t2 g t))
+(check-sat)
+(pop)
+; SAT mutation: reusing ticket on reserve admits prior token (ABA)
+(push)
+(assert opened)
+(assert (not live))
+(assert (> t 0))
+(assert same-id)
+(assert live2)
+(assert opened2)
+(check-sat)
+(pop)

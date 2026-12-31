@@ -1,0 +1,14 @@
+# Cross-backend semantics and reference-count optimization research RFC
+
+Status DRAFT / NOT_EXECUTED. Inspiration: [Dawn](https://dawn-lang.dawnop.com/). Investigate immutable data, inferred ownership and backend equivalence; AttoLang remains actor-first and explicitly owned. Extend [shared ownership and guards](../language/shared-ownership-and-guards-v1.md), [ownership vocabulary](../language/ownership-vocabulary-v1.md), [numeric semantics](../language/numeric-semantics-v1.md), issue #274 and conformance #158/#552. No change to implicit borrow or actor arena policy.
+
+## Proposed contract
+Specify observable equivalence by normalized traces: values, ordered effects, typed failures, committed actor messages, cleanup order where specified and wire representation. Concurrent schedules compare allowed trace sets (not arbitrary identical interleavings); pin deterministic virtual scheduler for reproducible tests. Unspecified collection order is not made deterministic accidentally. Numeric rounding, Unicode, NaN/signed-zero, iteration and serialization follow current spec, not host defaults.
+
+Ownership-aware IR annotates owned/borrowed/frozen/shared state and explicit retain/release; eliminate balanced retain/release only when proof establishes the same lifetime, destructor effects, error/cancellation paths, uniqueness and no concurrent weak-upgrade observation. Reuse allocation for identity-free immutable values only with uniqueness, no loans or observers, no visible identity or changed allocation-failure contract. Compiler-local inference remains fast; independent shared oracle can check hard cases. Ordinary call borrows never create hidden RC. Actor-local arenas remain independent from shared RC; explicit cycle policy remains reject/weak edges/verified reclamation. Do not claim reference counting collects cycles or guarantees process zero-GC.
+
+## Parameters
+Compare baseline and optimized modes, named backend/profile and target widths, bounded count overflow, deterministic schedule seed, explicit budgets. No optimization required for semantic parity; separate throughput/allocations/peak bytes from correctness. Strict real-time profile may decline an optimization or shared RC entirely; no hidden JIT in sealed AOT.
+
+## Acceptance
+D01 scalar/Unicode/wire golden trace; D02 same-byte source across backends; D03 implicit borrow with no retain; D04 explicit share retains; D05 balanced elision positive; D06 exceptional/defer cleanup exact; D07 shared alias prevents reuse; D08 weak upgrade/final drop; D09 cycles and overflow policy; D10 cancellation and actor retirement; D11 optimized/unoptimized differential; D12 negative target/profile mismatch. Compare actual compiled guest outputs, exact source and toolchain receipts; host reference models are separate. Start Rust/LLVM/Java, extend to all applicable targets.

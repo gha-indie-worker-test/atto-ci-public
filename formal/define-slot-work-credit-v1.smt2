@@ -1,0 +1,26 @@
+; Integer model with explicit unsigned 64-bit range. No wrapping arithmetic.
+; One processed node, k nonempty children scheduled; scans are not modeled.
+(set-logic QF_LIA)
+(declare-const cap Int)
+(declare-const processed Int)
+(declare-const pending Int)
+(declare-const credit Int)
+(declare-const k Int)
+(define-fun inv () Bool (and (<= 0 cap 18446744073709551615) (<= 0 processed) (<= 0 pending) (<= 0 credit) (= (+ processed pending credit) cap)))
+(define-fun admit () Bool (and (> pending 0) (<= k credit)))
+(define-fun p2 () Int (ite admit (+ processed 1) processed))
+(define-fun q2 () Int (ite admit (+ (- pending 1) k) pending))
+(define-fun c2 () Int (ite admit (- credit k) credit))
+(assert inv)
+(assert (<= 0 k 128))
+; six safety counterexamples
+(push)(assert (distinct (+ p2 q2 c2) cap))(check-sat)(pop)
+(push)(assert (and admit (<= p2 processed)))(check-sat)(pop)
+(push)(assert (not (and (<= 0 p2 cap) (<= 0 q2 cap) (<= 0 c2 cap))))(check-sat)(pop)
+(push)(assert (and (not admit) (or (distinct p2 processed) (distinct q2 pending) (distinct c2 credit))))(check-sat)(pop)
+(push)(assert (and admit (> c2 credit)))(check-sat)(pop)
+(push)(assert (and admit (> (+ p2 q2) cap)))(check-sat)(pop)
+; three witnesses: exact credit, missing precharge guard, missing decrement.
+(push)(assert (and admit (= k credit) (= c2 0)))(check-sat)(pop)
+(push)(assert (and (> pending 0) (> k credit) (< (- credit k) 0)))(check-sat)(pop)
+(push)(assert (and admit (> k 0) (> (+ p2 q2 credit) cap)))(check-sat)(pop)

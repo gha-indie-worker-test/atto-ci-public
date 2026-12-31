@@ -1,0 +1,3 @@
+# Monotonic domain CAS refinement candidate
+
+Model two atomic weak compare-and-exchange attempts with nondecreasing observed snapshots and arbitrary spurious failures. Zero and the all-ones unsigned value are reserved. Seven UNSAT safety queries and three SAT controls expected. Reduced 4-bit model: 4988 cases, 238 first successes, 209 second successes, 13 both successes, 958 final exhausted cases. No progress/fairness proof; atomic semantics are assumed, not a memory-model proof of C++ or an unbounded retry-loop proof. Aligns LLVM and Forge monotonic domain substrate. Hosted solver execution pending.

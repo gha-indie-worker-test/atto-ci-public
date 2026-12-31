@@ -1,0 +1,32 @@
+; MODEL_ONLY: 10-bit known FunctionEffects vocabulary, 32-bit storage.
+; Contract is closed to unknown rows. No physical lock, lifetime or guest proof.
+(set-logic QF_BV)
+(declare-const row (_ BitVec 32))
+(declare-const smaller (_ BitVec 32))
+(declare-const ro Bool)
+(define-fun valid ((x (_ BitVec 32))) Bool (= (bvand x #xfffffc00) #x00000000))
+(define-fun admit ((x (_ BitVec 32)) (r Bool)) Bool
+ (and (valid x) (= (bvand x (ite r #x0000006e #x0000006c)) #x00000000)))
+; Independent per-effect predicates: all known, no suspend/io/block/ffi; read forbids write.
+(define-fun reference () Bool
+ (and (= ((_ extract 31 10) row) (_ bv0 22))
+ (= ((_ extract 2 2) row) #b0) (= ((_ extract 3 3) row) #b0)
+ (= ((_ extract 5 5) row) #b0) (= ((_ extract 6 6) row) #b0)
+ (or (not ro) (= ((_ extract 1 1) row) #b0))))
+(echo "mask_refines_reference")
+(push)(assert (distinct (admit row ro) reference))(check-sat)(pop)
+(echo "read_implies_write_admission")
+(push)(assert (and (admit row true) (not (admit row false))))(check-sat)(pop)
+(echo "subset_preserves_admission")
+(push)(assert (and (admit row ro) (= (bvand smaller row) smaller) (not (admit smaller ro))))(check-sat)(pop)
+(echo "unknown_rejected")
+(push)(assert (and (not (valid row)) (admit row ro)))(check-sat)(pop)
+(echo "io_rejected")
+(push)(assert (and (= ((_ extract 3 3) row) #b1) (admit row ro)))(check-sat)(pop)
+(echo "write_only_control")
+(push)(assert (and (admit row false) (not (admit row true))))(check-sat)(pop)
+(echo "missing_io_mask_mutant")
+(push)(assert (and (valid row) (= (bvand row (ite ro #x00000066 #x00000064)) #x00000000) (not (admit row ro))))(check-sat)(pop)
+(echo "unknown_mask_mutant")
+(push)(assert (and (not (valid row)) (= (bvand row (ite ro #x0000006e #x0000006c)) #x00000000)))(check-sat)(pop)
+(exit)
