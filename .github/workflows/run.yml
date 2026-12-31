@@ -1,0 +1,52 @@
+name: shared-library-pin
+on: push
+permissions: { contents: read }
+jobs:
+  guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: main, ref: e8bbc8053 }
+          - { side: pin, ref: 36b37f642617b41031270d3863e4ffd833db5cd8 }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: main, fetch-depth: 0, persist-credentials: false }
+      - run: |
+          git fetch -q origin chore/pin-shared-library-5eea9d73; git checkout -q ${{ matrix.ref }}; git rev-parse HEAD
+          sudo apt-get update -qq && sudo apt-get install -y clang llvm-dev cmake ninja-build >/dev/null
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc oreslang-no-gc-ir-audit-build --parallel 4 2>&1 | tail -2
+      - run: |
+          C="$PWD/build/oreslang-llvmc"; mkdir -p out
+          guest() { "$C" --target=host "$1" > out/$2.ll && for o in 0 2; do clang -O$o -x ir out/$2.ll -o out/$2-$o && out/$2-$o || return 1; done; }
+          export -f guest; export C
+          t() { local n=$1; shift; if timeout 600 "$@" > out/$n.log 2>&1; then echo "PASS $n"; else echo "FAIL $n"; tail -15 out/$n.log | sed 's/^/    /'; fi; }
+          {
+          t std-guest bash tests/stdlib/native_guest_llvm.sh "$C" clang
+          t core-types bash tests/core-types-native-guest.sh "$C" clang tests/fixtures/core-types-v1
+          t alloc-imports python3 tests/alloc_library_imports.py --compiler "$C" --clang "$(command -v clang)"
+          t alloc-guest python3 -I tests/atto_alloc_guest.py --compiler "$C" --clang "$(command -v clang)"
+          t multiowner cmake -DROOT="$PWD" -DBUILD="$PWD/build" -DCLANG="$(command -v clang)" -P tests/actor_region_v2_multiowner_guest.cmake
+          t collections ctest --test-dir build --output-on-failure -R '^native_alloc_collections_real_guest$' --no-tests=error
+          t path-telemetry-sync bash -c 'guest tests/fixtures/stdlib_path_telemetry_sync_v1.atto a'
+          t policy-134 bash -c 'guest tests/fixtures/stdlib_pure_policy_parity_v1.atto b'
+          t alias bash -c 'guest tests/fixtures/stdlib_alias_identity_v1.atto c'
+          t embed cargo run -q --locked --manifest-path tools/atto-library-embed/Cargo.toml -- --check
+          t arena cargo test -q --manifest-path tools/repo-policy/Cargo.toml
+          for f in $(git ls-files core stdlib | grep '\.atto$'); do "$C" --target=host $f >/dev/null 2>&1 && echo "UNIT_OK $f"; done
+          } | tee summary.txt
+          echo "units compiled: $(grep -c UNIT_OK summary.txt); $(grep -c '^PASS' summary.txt) pass, $(grep -c '^FAIL' summary.txt) fail"
+  nominal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: chore/pin-shared-library-5eea9d73, persist-credentials: false }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          node --test tests/*source*.test.mjs tests/stdlib/*.test.mjs tests/std*.test.mjs tests/perf*.test.mjs tests/core*.test.mjs 2>&1 | grep -E '^. (tests|pass|fail|skipped)|^✖'
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -1
+          node tests/general_actor_upgrade_v1.mjs --compiler $PWD/nominal-compiler/target/release/atto-llvm
