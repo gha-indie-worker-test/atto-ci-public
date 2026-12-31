@@ -1,43 +1,10 @@
-name: LLVM and .NET receivers 3c77232b c0dc7ecb
+name: .NET landing branch 46219bd4
 on:
   push:
-    branches: ['mirror/receivers-llvm-net']
+    branches: ['mirror/net-landed']
 permissions:
   contents: read
 jobs:
-  llvm:
-    name: llvm ${{ matrix.side }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {side: head, revision: 3c77232b6069dbb7aa127234137c2e83f7fee3c7}
-          - {side: base, revision: 0170a41f5ea13a0a3778b1880d16ef7560ab5b94}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.llvm
-          ref: ${{ matrix.revision }}
-          submodules: recursive
-          persist-credentials: false
-      - run: |
-          rustup toolchain install 1.97.0 --profile minimal --no-self-update
-          sudo apt-get update && sudo apt-get install -y clang
-      - name: Check the files copied from Cranelift
-        run: |
-          python3 frontend/nominal_shared/tools/check_upstream_delta.py
-          python3 tests/test_nominal_upstream_delta.py
-      - if: ${{ !cancelled() }}
-        run: cargo +1.97.0 test --locked --no-fail-fast --manifest-path frontend/nominal_shared/Cargo.toml
-      - if: ${{ !cancelled() }}
-        run: |
-          set -e
-          cargo +1.97.0 build --locked --manifest-path nominal-compiler/Cargo.toml --bins
-          cargo +1.97.0 test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
-      - if: ${{ !cancelled() }}
-        run: python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm
   net:
     name: net ${{ matrix.side }}
     runs-on: ubuntu-24.04
@@ -46,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: head, revision: c0dc7ecbb7ec5d75bdd741f70fef5fd574563fe0}
-          - {side: base, revision: c3a35dfc4dd9f12ccfde0dc5d0d1e7edd0065c1f}
+          - {side: head, revision: 46219bd43bc02a320fe3ee10575ba93c0980031e}
+          - {side: base, revision: 241a6b3d30526643dd7b5e64e18cb733c444e32c}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
