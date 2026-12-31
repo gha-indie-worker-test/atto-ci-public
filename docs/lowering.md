@@ -1,0 +1,1 @@
+Host object generation for v0–v3. Checked calls require a writable aligned i32 output. v3 uses a separate zeroed stack region and an unsigned bounds check before guest address formation. The offset is then masked to the region, so a mispredicted check cannot reach other host memory. No TenantVM qualification.
