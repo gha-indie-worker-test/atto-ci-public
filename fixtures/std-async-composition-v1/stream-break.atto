@@ -1,0 +1,19 @@
+// Leaving the loop releases the lease and does not close or drain the borrowed channel.
+pub susp fnc main(): void {
+  val Channel<int> ch = Channel.new<int>(4);
+  writech ch, 1;
+  writech ch, 2;
+  writech ch, 3;
+  val s = Stream.from_ch(ch);
+  val it = s.async_iter();
+  for await const v of it {
+    stdio.stdout.write(v);
+    if v == 2; do break; fi
+  }
+  stdio.stdout.write("|open=");
+  stdio.stdout.write(!ch.is_closed());
+  val rest = s.async_iter();
+  val step = await rest.next();
+  stdio.stdout.write("|next=");
+  stdio.stdout.write(step.value);
+}

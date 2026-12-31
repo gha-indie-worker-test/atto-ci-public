@@ -1,0 +1,26 @@
+name: External receipt serial retirement reference
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-external-receipt-serial-retirement.mjs'
+      - '.github/workflows/external-receipt-serial-retirement.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact-head bounded receipt model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/verify-external-receipt-serial-retirement.mjs)" = 12b51e2ba8e505a91fe7e2cdb5ea8e9ac3d41a46
+          node formal/verify-external-receipt-serial-retirement.mjs | tee "$RUNNER_TEMP/result"
+          echo '{"profiles":[{"cap":1,"lim":2,"states":2304,"edges":41472,"accepted":5280,"denied":36192},{"cap":1,"lim":3,"states":65536,"edges":1703936,"accepted":155136,"denied":1548800},{"cap":2,"lim":3,"states":102400,"edges":2662400,"accepted":286080,"denied":2376320}],"controls":{"ignore-serial":"stale or foreign completion","ignore-ledger":"stale or foreign completion","ignore-generation":"stale or foreign completion","early-retire":"destroy with debt"}}' | diff - "$RUNNER_TEMP/result"

@@ -1,0 +1,563 @@
+{
+  "schema": "atto-incremental-zset-int-batch-v1",
+  "status": "CANDIDATE_NOT_EXECUTED",
+  "source": "atto-lang/atto-common-source@07bc5c969d7e577f3a93d1909d5f80314d7b0450:stdlib/std/incremental/zset_int.atto",
+  "fn": "zset_int.apply_batch",
+  "scope": "canonical consolidated integer key and signed i64 weight pairs; reference cases only, no guest qualification",
+  "encoding": "decimal strings in alternating key,weight order",
+  "vector_count": 26,
+  "generated_boundary_count": 3,
+  "vectors": [
+    {
+      "id": "empty",
+      "args": [
+        [],
+        [],
+        0
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": []
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "insert",
+      "args": [
+        [],
+        [
+          "1",
+          "2"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "1",
+          "2"
+        ]
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "negative-weight",
+      "args": [
+        [],
+        [
+          "1",
+          "-2"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "1",
+          "-2"
+        ]
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "retract-to-zero",
+      "args": [
+        [
+          "1",
+          "2"
+        ],
+        [
+          "1",
+          "-2"
+        ],
+        0
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": []
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "negative-retraction",
+      "args": [
+        [
+          "1",
+          "-2"
+        ],
+        [
+          "1",
+          "2"
+        ],
+        0
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": []
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "interleaved",
+      "args": [
+        [
+          "-5",
+          "1",
+          "3",
+          "2"
+        ],
+        [
+          "0",
+          "-1",
+          "4",
+          "3"
+        ],
+        4
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "-5",
+          "1",
+          "0",
+          "-1",
+          "3",
+          "2",
+          "4",
+          "3"
+        ]
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "same-key",
+      "args": [
+        [
+          "1",
+          "2"
+        ],
+        [
+          "1",
+          "3"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "1",
+          "5"
+        ]
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "remaining-negative",
+      "args": [
+        [
+          "1",
+          "2"
+        ],
+        [
+          "1",
+          "-4"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "1",
+          "-2"
+        ]
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "int-endpoints",
+      "args": [
+        [
+          "-9223372036854775808",
+          "9223372036854775807"
+        ],
+        [
+          "9223372036854775807",
+          "-9223372036854775808"
+        ],
+        2
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "-9223372036854775808",
+          "9223372036854775807",
+          "9223372036854775807",
+          "-9223372036854775808"
+        ]
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "positive-overflow",
+      "args": [
+        [
+          "0",
+          "9223372036854775807"
+        ],
+        [
+          "0",
+          "1"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset weight overflow"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "negative-overflow",
+      "args": [
+        [
+          "0",
+          "-9223372036854775808"
+        ],
+        [
+          "0",
+          "-1"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset weight overflow"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "negative-plus-max",
+      "args": [
+        [
+          "0",
+          "-9223372036854775808"
+        ],
+        [
+          "0",
+          "9223372036854775807"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "0",
+          "-1"
+        ]
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "late-overflow",
+      "args": [
+        [
+          "0",
+          "2",
+          "1",
+          "9223372036854775807"
+        ],
+        [
+          "1",
+          "1"
+        ],
+        2
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset weight overflow"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "late-budget",
+      "args": [
+        [
+          "0",
+          "1",
+          "2",
+          "1"
+        ],
+        [
+          "1",
+          "1"
+        ],
+        2
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset output exceeds key budget"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "output-budget-zero",
+      "args": [
+        [
+          "0",
+          "1"
+        ],
+        [],
+        0
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset output exceeds key budget"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "invalid-budget-negative",
+      "args": [
+        [],
+        [],
+        -1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset invalid output key budget"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "invalid-budget-above-max",
+      "args": [
+        [],
+        [],
+        4097
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset invalid output key budget"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "malformed-base",
+      "args": [
+        [
+          "1"
+        ],
+        [],
+        1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset malformed key weight pairs"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "malformed-delta",
+      "args": [
+        [],
+        [
+          "1"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset malformed key weight pairs"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "zero-base",
+      "args": [
+        [
+          "1",
+          "0"
+        ],
+        [],
+        1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset zero input weight"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "zero-delta",
+      "args": [
+        [],
+        [
+          "1",
+          "0"
+        ],
+        1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset zero input weight"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "duplicate-base",
+      "args": [
+        [
+          "1",
+          "1",
+          "1",
+          "-1"
+        ],
+        [],
+        1
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset input keys not strictly increasing"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "duplicate-delta",
+      "args": [
+        [],
+        [
+          "1",
+          "1",
+          "1",
+          "2"
+        ],
+        2
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset input keys not strictly increasing"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "unsorted-base",
+      "args": [
+        [
+          "2",
+          "1",
+          "1",
+          "1"
+        ],
+        [],
+        2
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset input keys not strictly increasing"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "unsorted-delta",
+      "args": [
+        [],
+        [
+          "2",
+          "1",
+          "1",
+          "1"
+        ],
+        2
+      ],
+      "expected": {
+        "tag": "Err",
+        "value": "zset input keys not strictly increasing"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "cancel-and-insert",
+      "args": [
+        [
+          "1",
+          "5",
+          "2",
+          "4"
+        ],
+        [
+          "1",
+          "-5",
+          "3",
+          "9"
+        ],
+        2
+      ],
+      "expected": {
+        "tag": "Ok",
+        "value": [
+          "2",
+          "4",
+          "3",
+          "9"
+        ]
+      },
+      "require_inputs_unchanged": true
+    }
+  ],
+  "generated_boundaries": [
+    {
+      "id": "4096-key-input",
+      "basePairCount": 4096,
+      "deltaPairCount": 0,
+      "max_keys": 4096,
+      "baseWeight": "1",
+      "deltaWeight": "-1",
+      "keys": "consecutive from 0",
+      "expected": {
+        "tag": "Ok",
+        "outputPairCount": 4096
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "4097-key-input",
+      "basePairCount": 4097,
+      "deltaPairCount": 0,
+      "max_keys": 4096,
+      "baseWeight": "1",
+      "deltaWeight": "-1",
+      "keys": "consecutive from 0",
+      "expected": {
+        "tag": "Err",
+        "value": "zset input exceeds key budget"
+      },
+      "require_inputs_unchanged": true
+    },
+    {
+      "id": "all-cancel-at-zero-budget",
+      "basePairCount": 4096,
+      "deltaPairCount": 4096,
+      "max_keys": 0,
+      "baseWeight": "1",
+      "deltaWeight": "-1",
+      "keys": "consecutive from 0",
+      "expected": {
+        "tag": "Ok",
+        "outputPairCount": 0
+      },
+      "require_inputs_unchanged": true
+    }
+  ],
+  "required_guest_observations": [
+    "compile and link actual pinned Atto source via AOT",
+    "exact output tag and values or exact error",
+    "base and delta unchanged after success and failure",
+    "no partial output publication on failure",
+    "local allocations reclaimed on error, returned array reclaimed at scope exit",
+    "backend target and exact artifact identity"
+  ],
+  "evidence": {
+    "guestExecuted": false,
+    "backendParity": false
+  }
+}

@@ -1,0 +1,29 @@
+name: Virtual actor idle migration finite host model
+on:
+  pull_request:
+    paths:
+      - 'models/virtual-actor-idle-migration-v1.mjs'
+      - 'docs/VIRTUAL_ACTOR_IDLE_MIGRATION_V1.md'
+      - '.github/workflows/virtual-actor-idle-migration-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run exact-head finite model (not guest conformance)
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD^{tree}
+          git hash-object models/virtual-actor-idle-migration-v1.mjs
+          node --version
+          node models/virtual-actor-idle-migration-v1.mjs

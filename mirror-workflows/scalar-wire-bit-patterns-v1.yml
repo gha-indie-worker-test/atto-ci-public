@@ -1,0 +1,28 @@
+name: Abstract scalar wire bit-pattern proof
+on:
+  pull_request:
+    paths: ['formal/scalar-wire-bit-patterns-v1.smt2','formal/verify-scalar-wire-bit-patterns.mjs','.github/workflows/scalar-wire-bit-patterns-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute abstract model and formula mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/verify-scalar-wire-bit-patterns.mjs)" = 9d9e30f401fbf57a355d30b4edba0b11e19ab0e6
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node formal/verify-scalar-wire-bit-patterns.mjs
+          git diff --exit-code HEAD --

@@ -1,0 +1,25 @@
+name: Protocol mailbox composition (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/protocol-mailbox-composition.mjs, .github/workflows/protocol-mailbox-composition.yml]
+  push:
+    branches: [main]
+    paths: [verification/protocol-mailbox-composition.mjs, .github/workflows/protocol-mailbox-composition.yml]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact model and transcript
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters verification/protocol-mailbox-composition.mjs)" = b943d21ff600c8953372b92d90dda80422a34718
+          node verification/protocol-mailbox-composition.mjs > "$RUNNER_TEMP/model-output"
+          cat "$RUNNER_TEMP/model-output"
+          test "$(cat "$RUNNER_TEMP/model-output")" = '{"baseline":[{"states":2165,"edges":5441,"denied":33529,"ready":560},{"states":2310,"edges":6684,"denied":34896,"ready":475}],"mutants":{"early_refund":{"why":"physical debt conservation","trace":["open","submit:0","poll","stop"]},"run_cancelled":{"why":"cancelled operation executed","trace":["open","submit:0","cancel:0","poll"]},"reply_cancelled":{"why":"STOP retained owned session authority","trace":["open","submit:0","poll","stop","return_ok"]},"accept_wrong":{"why":"invalid successor","trace":["open","submit:0","poll","return_wrong"]},"refund_issuance":{"why":"issuance conservation","trace":["open","open","submit:0","submit:1"]},"cancel_refund":{"why":"physical debt conservation","trace":["open","submit:0","cancel:0"]},"retain_owned_on_stop":{"why":"STOP retained owned session authority","trace":["open","stop"]}}}'

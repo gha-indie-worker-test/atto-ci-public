@@ -1,0 +1,40 @@
+name: Quarantine ticket map reachable-state proof
+on:
+  pull_request:
+    paths: ['formal/quarantine-ticket-map-reachability.mjs', '.github/workflows/quarantine-ticket-map-reachability.yml']
+  push:
+    branches: [main, 'formal/quarantine-reservation-debt-20261204']
+    paths: ['formal/quarantine-ticket-map-reachability.mjs', '.github/workflows/quarantine-ticket-map-reachability.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay reachable states and mutation counterexamples
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/quarantine-ticket-map-reachability.mjs)" = 425eb3b9a05dba7bd1a8c0c94945d93cfaadf952
+          node --version
+          timeout 60s node formal/quarantine-ticket-map-reachability.mjs > "$RUNNER_TEMP/quarantine-reachability.json"
+          node --input-type=module - "$RUNNER_TEMP/quarantine-reachability.json" <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const x=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual(x.summary,{states:384,attempts:395904,edges:1208,witness:{twoActive:true,quarantineAndFlight:true,epochOne:true,exhausted:true},mutants:10,replay:'PASS'});
+          assert.equal(x.counterexamples.length,10);
+          assert.equal(new Set(x.counterexamples.map(v=>v.mutant)).size,10);
+          for(const c of x.counterexamples) assert.ok(c.trace.length>0 && c.error);
+          console.log('QUARANTINE_REACHABILITY_PASS 384 STATES 395904 ATTEMPTS 1208 EDGES 10 MUTANTS REPLAY_PASS ABSTRACT_ONLY');
+          JS
+          git diff --exit-code HEAD --

@@ -1,0 +1,21 @@
+// Cancelling leaves no reader that could take later items.
+pub susp fnc main(): void {
+  val Channel<int> a = Channel.new<int>(8);
+  val Channel<int> b = Channel.new<int>(8);
+  let Future<void> t = task {
+    defer stdio.stdout.write("d");
+    val n = await Stream.merge([Stream.from_ch(a).map(|int x| -> x), Stream.from_ch(b)]).fold(0, |int s, int x| -> s + x);
+    return;
+  };
+  let mut int i = 0;
+  while i < 300 {
+    rt cooperate;
+    i = i + 1;
+  }
+  t.cancel();
+  stdio.stdout.write(await t.get_done());
+  writech a, 1;
+  writech b, 2;
+  stdio.stdout.write(readch a);
+  stdio.stdout.write(readch b);
+}

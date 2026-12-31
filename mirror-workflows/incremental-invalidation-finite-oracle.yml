@@ -1,0 +1,39 @@
+name: Incremental invalidation finite oracle
+on:
+  pull_request:
+    paths:
+      - 'formal/incremental_invalidation_finite_oracle.mjs'
+      - 'formal/incremental_topology_finite_oracle.mjs'
+      - 'formal/incremental_publication_finite_oracle.mjs'
+      - 'formal/scalar_call_slot_permutation_oracle.mjs'
+      - 'formal/scalar_call_slot_relocation.smt2'
+      - '.github/workflows/incremental-invalidation-finite-oracle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact head and execute finite reference model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node formal/incremental_invalidation_finite_oracle.mjs
+          node formal/incremental_topology_finite_oracle.mjs
+          node formal/incremental_publication_finite_oracle.mjs
+          node formal/scalar_call_slot_permutation_oracle.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/scalar_call_slot_relocation.smt2 > "$RUNNER_TEMP/slot-proof.out"
+          printf '%s\n' old_binding unsat new_binding unsat permutation_equivalence unsat swapped_binding unsat order_observable_for_distinct_arguments unsat stale_slots_mutant_witness sat swapped_arguments_mutant_witness sat > "$RUNNER_TEMP/slot-proof.expected"
+          diff -u "$RUNNER_TEMP/slot-proof.expected" "$RUNNER_TEMP/slot-proof.out"

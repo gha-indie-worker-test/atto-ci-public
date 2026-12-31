@@ -1,0 +1,32 @@
+name: Primitive ticket namespace bitvector proof
+on:
+  pull_request:
+    paths: ['formal/physical-ticket-namespace-v1.smt2','.github/workflows/physical-ticket-namespace-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/physical-ticket-namespace-v1.smt2','.github/workflows/physical-ticket-namespace-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Exact proof transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters formal/physical-ticket-namespace-v1.smt2)" = ccb1480683ea1d830d77b7d52c75751b8a858279
+          timeout 30 z3 -smt2 formal/physical-ticket-namespace-v1.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          cat "$RUNNER_TEMP/proof.out"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'

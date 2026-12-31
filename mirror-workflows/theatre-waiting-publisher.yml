@@ -1,0 +1,33 @@
+name: "Theatre waiting publisher FIFO and close (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreWaitingPublisher.cpp'
+      - 'formal/TheatreWaitingPublisherReference.mjs'
+      - '.github/workflows/theatre-waiting-publisher.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreWaitingPublisher.cpp'
+      - 'formal/TheatreWaitingPublisherReference.mjs'
+      - '.github/workflows/theatre-waiting-publisher.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute waiting FIFO and close model
+        run: node formal/TheatreWaitingPublisherReference.mjs
+      - name: Execute native witness
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreWaitingPublisher.cpp -o "$RUNNER_TEMP/witness"
+            timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -E '^rounds=2000 active_on_close=[0-9]+ drained=2000$' "$RUNNER_TEMP/receipt"
+          done

@@ -1,0 +1,35 @@
+name: Weighted checkpoint certificate reference (not guest parity)
+on:
+  pull_request:
+    paths: ['formal/weighted-checkpoint-certificate-v1/**', '.github/workflows/weighted-checkpoint-certificate-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/weighted-checkpoint-certificate-v1/**', '.github/workflows/weighted-checkpoint-certificate-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact checked-out reference and formal model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git hash-object formal/weighted-checkpoint-certificate-v1/model.smt2 formal/weighted-checkpoint-certificate-v1/checker.mjs formal/weighted-checkpoint-certificate-v1/test.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/weighted-checkpoint-certificate-v1/model.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          { for i in {1..5}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+          cat "$RUNNER_TEMP/proof.out"
+          node formal/weighted-checkpoint-certificate-v1/test.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'

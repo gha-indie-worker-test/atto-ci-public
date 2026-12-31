@@ -1,0 +1,7 @@
+# Two-ledger receipt slot conservation
+
+The abstract model covers two independent live ledger instances, two slots each and two pools. It uses mathematical integers bounded to u64, explicit used counters and per-slot charges, live state and nonwrapping generations. Reserve nondeterministically selects a free eligible slot; the implementation's first-free selection is a permitted choice. Selected zero amounts may reserve a slot. Nonempty selection is modeled as an input flag, not a proof of front-end Option decoding.
+
+Run `z3 -smt2 formal/ReceiptSlotConservation.smt2`; expected 14 UNSAT then 5 SAT. Inductive preservation, denial stutter, foreign and stale receipt rejection, inactive receipt rejection, peer frame, generation advancement, non-reuse of exhausted slot, exact debit/refund, and zero/empty selection semantics. Five SAT controls exercise weakened admission/update predicates; they are not implementation mutants. The stale-reuse property combines the proved ACK generation advance and reservation generation preservation.
+
+The model abstracts one serialized operation, immutable live ledger identity, trusted receipts, and physical reclamation established outside the model. No claim of code refinement, memory model correctness, crash persistence, or arbitrary pool counts. Actual eight-backend host differential evidence is separate: https://github.com/zed-pkg-test/rust-app/actions/runs/48232166379 and https://github.com/zed-pkg-test/rust-app/actions/runs/48232001347.

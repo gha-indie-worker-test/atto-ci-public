@@ -1,0 +1,31 @@
+name: Abstract ranked lock chain and finite-state reference
+on:
+  pull_request:
+    paths: ['tests/ranked-lock-cycle-reference.test.mjs','formal/ranked-lock-chain-induction.smt2','formal/verify_ranked_lock_chain.py','.github/workflows/ranked-lock-chain-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact abstract reference and proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/ranked-lock-cycle-reference.test.mjs)" = 60c10e23af8ef0fe14b9ed1f9f35e02cd7f4a7e8
+          test "$(git hash-object formal/ranked-lock-chain-induction.smt2)" = a669a93fa3f942e6a67b29f12aa9eb9b42172000
+          test "$(git hash-object formal/verify_ranked_lock_chain.py)" = 165e08669437ee6ddcc0f4a913c85425f4e33b92
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node --test tests/ranked-lock-cycle-reference.test.mjs
+          python3 formal/verify_ranked_lock_chain.py
+          git diff --exit-code HEAD --

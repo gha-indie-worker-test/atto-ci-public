@@ -1,0 +1,31 @@
+name: Ensemble shared backing u64 proof (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/EnsembleSharedBackingU64.smt2'
+      - '.github/workflows/ensemble-shared-backing-u64.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact modular accounting obligations
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object formal/EnsembleSharedBackingU64.smt2)" = 72ff3e2422ad1330e36f48dc6eac46383072466e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/EnsembleSharedBackingU64.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          echo 'HOST_ACCOUNTING_ONLY; guest NOT_EXECUTED'

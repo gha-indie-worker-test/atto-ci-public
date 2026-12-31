@@ -1,0 +1,37 @@
+name: Canonical formal forwarding LLVM-derived wasm32
+on:
+  pull_request:
+    paths:
+      - 'tests/canonical-formal-forwarding-wasm32.sh'
+      - 'fixtures/implicit-borrow/**'
+      - '.github/workflows/canonical-formal-forwarding-wasm32.yml'
+permissions:
+  contents: read
+jobs:
+  wasm32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Fetch pinned public LLVM source
+        run: |
+          set -euo pipefail
+          git log -1 --format='CORPUS_HEAD_TREE %H %T'
+          git init "$RUNNER_TEMP/llvm"
+          git -C "$RUNNER_TEMP/llvm" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5c6a2c9a613a9a60fd845c0af43987391290499b
+          git -C "$RUNNER_TEMP/llvm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/llvm" rev-parse HEAD)" = 5c6a2c9a613a9a60fd845c0af43987391290499b
+          test "$(git -C "$RUNNER_TEMP/llvm" rev-parse 'HEAD^{tree}')" = 29030d0fc6d34c6d8641a63a0afa7596cf5ca685
+      - name: Build actual compiler and run isolated Wasm
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19-dev lld-19 cmake ninja-build
+          cmake -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+          bash tests/canonical-formal-forwarding-wasm32.sh "$RUNNER_TEMP/build/oreslang-llvmc" /usr/bin/clang-19
+          git diff --exit-code HEAD

@@ -1,0 +1,115 @@
+name: AOT continuation capacity reference
+on:
+  pull_request:
+    paths:
+      - 'bin/aot-continuation-capacity-v1.mjs'
+      - 'bin/continuation-admission-contention-v1.mjs'
+      - 'bin/continuation-identity-exhaustion-v1.mjs'
+      - 'bin/continuation-execution-ownership-v1.mjs'
+      - 'bin/continuation-external-credit-retirement-v1.mjs'
+      - 'bin/continuation-external-lease-identity-v1.mjs'
+      - 'bin/continuation-generation-status-v1.mjs'
+      - 'bin/continuation-restart-fencing-v1.mjs'
+      - 'bin/continuation-allocator-lifetime-v1.mjs'
+      - 'bin/continuation-split-heap-metadata-lifetime-v1.mjs'
+      - 'bin/control-loop-wait-lifecycle-v1.mjs'
+      - 'bin/nio-await-handoff-retirement-v1.mjs'
+      - 'bin/aot-continuation-resource-drain-v1.mjs'
+      - 'bin/aot-frame-layout-v1.c'
+      - 'bin/aot-frame-layout-4g-v1.c'
+      - 'verification/formal/frame-layout-domain.smt2'
+      - 'verification/formal/continuation-admission-credit.smt2'
+      - 'verification/formal/external_lease_accounting.smt2'
+      - 'verification/formal/replay_external_lease_accounting.py'
+      - 'verification/formal/scalar-call-frame-bounds.smt2'
+      - 'verification/formal/split-retirement-inductive.smt2'
+      - 'verification/formal/carrier-retirement-ack.smt2'
+      - 'verification/formal/control-loop-credit-v1.smt2'
+      - 'contracts/aot-continuation-capacity-v1.json'
+      - '.github/workflows/aot-continuation-capacity-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Run bounded reference model only
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          node bin/aot-continuation-capacity-v1.mjs
+          node bin/continuation-admission-contention-v1.mjs
+          test "$(git hash-object bin/continuation-identity-exhaustion-v1.mjs)" = "ffe7b192210899ced6f88dd1e8d18fb785765747"
+          node bin/continuation-identity-exhaustion-v1.mjs
+          test "$(git hash-object bin/continuation-execution-ownership-v1.mjs)" = "e34a753243cd9690b56d772b8a2016c162206bf1"
+          node bin/continuation-execution-ownership-v1.mjs
+          node bin/continuation-external-credit-retirement-v1.mjs
+          node bin/continuation-external-lease-identity-v1.mjs
+          node bin/continuation-generation-status-v1.mjs
+          test "$(git hash-object bin/continuation-restart-fencing-v1.mjs)" = 6668d812089a2f832e650dce3039a9d88de2e541
+          node bin/continuation-restart-fencing-v1.mjs
+          node bin/continuation-allocator-lifetime-v1.mjs
+          node bin/continuation-split-heap-metadata-lifetime-v1.mjs
+          test "$(git hash-object bin/control-loop-wait-lifecycle-v1.mjs)" = "578011549225a3051479e4cc61c729c83449a23a"
+          node bin/control-loop-wait-lifecycle-v1.mjs
+          test "$(git hash-object bin/nio-await-handoff-retirement-v1.mjs)" = "47c786698e35d7d21ff37e842a528a1635c5b08c"
+          node bin/nio-await-handoff-retirement-v1.mjs
+          node bin/aot-continuation-resource-drain-v1.mjs
+      - name: Native C reference arithmetic only
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic bin/aot-frame-layout-v1.c -o "$RUNNER_TEMP/frame-layout"
+          "$RUNNER_TEMP/frame-layout"
+          clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -pedantic bin/aot-frame-layout-v1.c -o "$RUNNER_TEMP/frame-layout-sanitized"
+          "$RUNNER_TEMP/frame-layout-sanitized"
+      - name: Full 32-bit address-domain reference
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic bin/aot-frame-layout-4g-v1.c -o "$RUNNER_TEMP/frame-layout-4g"
+          "$RUNNER_TEMP/frame-layout-4g"
+          clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -pedantic bin/aot-frame-layout-4g-v1.c -o "$RUNNER_TEMP/frame-layout-4g-sanitized"
+          "$RUNNER_TEMP/frame-layout-4g-sanitized"
+      - name: Check integer arithmetic lemmas
+        run: |
+          set -euo pipefail
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y z3
+          fi
+          z3 --version
+          z3 verification/formal/frame-layout-domain.smt2 > "$RUNNER_TEMP/frame-proof.actual"
+          printf '%s\n' unsat unsat unsat unsat sat > "$RUNNER_TEMP/frame-proof.expected"
+          diff -u "$RUNNER_TEMP/frame-proof.expected" "$RUNNER_TEMP/frame-proof.actual"
+          z3 verification/formal/continuation-admission-credit.smt2 > "$RUNNER_TEMP/admission-proof.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/admission-proof.expected"
+          diff -u "$RUNNER_TEMP/admission-proof.expected" "$RUNNER_TEMP/admission-proof.actual"
+          test "$(git hash-object verification/formal/scalar-call-frame-bounds.smt2)" = "17c3f61db6313deb4c7f1844a6d34186e37b031f"
+          z3 verification/formal/scalar-call-frame-bounds.smt2 > "$RUNNER_TEMP/scalar-frame-proof.actual"
+          printf '%s\n' unsat unsat unsat sat sat unsat unsat > "$RUNNER_TEMP/scalar-frame-proof.expected"
+          diff -u "$RUNNER_TEMP/scalar-frame-proof.expected" "$RUNNER_TEMP/scalar-frame-proof.actual"
+          test "$(git hash-object verification/formal/split-retirement-inductive.smt2)" = "aa52ac66c8207c618447de972bb7dc02621fc2f1"
+          z3 verification/formal/split-retirement-inductive.smt2 > "$RUNNER_TEMP/retirement-proof.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/retirement-proof.expected"
+          diff -u "$RUNNER_TEMP/retirement-proof.expected" "$RUNNER_TEMP/retirement-proof.actual"
+          test "$(git hash-object verification/formal/carrier-retirement-ack.smt2)" = "c725fc3053e9de2833a60a22221c20f79f21fbf1"
+          z3 verification/formal/carrier-retirement-ack.smt2 > "$RUNNER_TEMP/carrier-retirement.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/carrier-retirement.expected"
+          diff -u "$RUNNER_TEMP/carrier-retirement.expected" "$RUNNER_TEMP/carrier-retirement.actual"
+          test "$(git hash-object verification/formal/control-loop-credit-v1.smt2)" = "408787c6b42a01a1a822b61d0fd271dc926e69ff"
+          z3 verification/formal/control-loop-credit-v1.smt2 > "$RUNNER_TEMP/control-loop-credit.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/control-loop-credit.expected"
+          diff -u "$RUNNER_TEMP/control-loop-credit.expected" "$RUNNER_TEMP/control-loop-credit.actual"
+          test "$(git hash-object verification/formal/external_lease_accounting.smt2)" = f95e64784987e3679a013ed77512ba9d8e1d7e38
+          python3 verification/formal/replay_external_lease_accounting.py

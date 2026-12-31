@@ -1,0 +1,28 @@
+name: Spin callback corpus identity only
+on:
+  pull_request:
+    paths:
+      - 'contracts/spin-callback-loan-v1/**'
+      - '.github/workflows/spin-callback-corpus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and immutable corpus (not guest execution)
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git rev-parse HEAD HEAD^{tree}
+          node contracts/spin-callback-loan-v1/verify-inventory.mjs
+          node contracts/spin-callback-loan-v1/test-observation-classifier.mjs

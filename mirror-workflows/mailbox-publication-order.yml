@@ -1,0 +1,52 @@
+name: Mailbox publication event order (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/mailbox-publication-order.smt2, .github/workflows/mailbox-publication-order.yml]
+  push:
+    branches: [main]
+    paths: [verification/mailbox-publication-order.smt2, .github/workflows/mailbox-publication-order.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and named proof transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/mailbox-publication-order.smt2)" = b15eb271258d886cd53d407f2457725a548e2619
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-publication-order.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          observed-publication-initialized
+          unsat
+          stop-fences-new-claims
+          unsat
+          foreign-generation-cannot-claim
+          unsat
+          reclaim-after-admitted-completion
+          unsat
+          reclaim-after-pin-release
+          unsat
+          reclaim-after-stop
+          unsat
+          control-missing-stop-fence
+          sat
+          control-missing-pin-fence
+          sat
+          control-missing-generation-check
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

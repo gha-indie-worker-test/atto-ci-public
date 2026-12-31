@@ -1,0 +1,59 @@
+name: Design pattern Java linked guest probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/design-pattern-guests-v1/**'
+      - 'tests/design-pattern-java.mjs'
+      - '.github/workflows/design-pattern-java.yml'
+permissions:
+  contents: read
+jobs:
+  java-linked-guest:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [jvm, native-image-launcher]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Reject external PR source
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+            test "$HEAD_ID" = "$REPO_ID"
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+          github-token: ''
+      - name: Fetch public pinned Java source without credentials
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/atto-lang/atto-source.java.git "$RUNNER_TEMP/pattern-java"
+          git -C "$RUNNER_TEMP/pattern-java" checkout --detach f1698af42b908058d1ae09957e2c4bf3fe370f8d
+          test "$(git -C "$RUNNER_TEMP/pattern-java" rev-parse HEAD^{tree})" = 052811b8ea1fe98879e09f90842113bd623dac02
+      - name: Execute source-linked Java guests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          node --test tests/design-pattern-guests-v1-source.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/pattern-java" node tests/design-pattern-java.mjs "$MODE"

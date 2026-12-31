@@ -1,0 +1,53 @@
+; Raw unsigned 32-bit byte-offset spatial admission (e.g. wasm32).
+; Not the scaled canonical Ref32 word encoding: see ref32-scaled-growth.smt2.
+; Exclusive ends and arena capacity are 33-bit, allowing 2^32.
+; Generation, domain, ownership and loan checks are separate prerequisites.
+(set-logic QF_BV)
+(declare-const base (_ BitVec 32))
+(declare-const size (_ BitVec 32))
+(declare-const off (_ BitVec 32))
+(declare-const width (_ BitVec 32))
+(declare-const cap (_ BitVec 33))
+(define-fun ubase () (_ BitVec 33) ((_ zero_extend 1) base))
+(define-fun usize () (_ BitVec 33) ((_ zero_extend 1) size))
+(define-fun uoff () (_ BitVec 33) ((_ zero_extend 1) off))
+(define-fun uwidth () (_ BitVec 33) ((_ zero_extend 1) width))
+(define-fun ae () (_ BitVec 33) (bvadd ubase usize))
+(define-fun re () (_ BitVec 33) (bvadd uoff uwidth))
+(define-fun valid () Bool (and (distinct base #x00000000) (distinct size #x00000000) (distinct off #x00000000) (distinct width #x00000000) (bvule cap (_ bv4294967296 33)) (bvule ae cap) (bvuge off base)))
+(define-fun wide () Bool (and valid (bvule re ae)))
+(define-fun residual () Bool (and valid (bvule (bvsub uoff ubase) usize) (bvule uwidth (bvsub usize (bvsub uoff ubase)))))
+; O1: subtraction-based range guard equivalent to widened end comparison.
+(push 1)
+(assert (distinct wide residual))
+(check-sat)
+(pop 1)
+; O2: admitted accesses cannot wrap the address space or overrun cap.
+(push 1)
+(assert wide)
+(assert (or (bvule re uoff) (bvugt re cap) (bvugt re (_ bv4294967296 33))))
+(check-sat)
+(pop 1)
+; O3: an exclusive end of 2^32 remains legal.
+(push 1)
+(assert wide)
+(assert (= off #xffffffff))
+(assert (= width #x00000001))
+(assert (= re (_ bv4294967296 33)))
+(check-sat)
+(pop 1)
+; M1: narrow 32-bit wrapped end can falsely admit an access.
+(push 1)
+(assert valid)
+(assert (bvule (bvadd off width) (bvadd base size)))
+(assert (not wide))
+(check-sat)
+(pop 1)
+; M2: unchecked residual subtraction permits an offset beyond allocation end.
+(push 1)
+(assert valid)
+(assert (bvugt (bvsub uoff ubase) usize))
+(assert (bvule uwidth (bvsub usize (bvsub uoff ubase))))
+(assert (not wide))
+(check-sat)
+(pop 1)

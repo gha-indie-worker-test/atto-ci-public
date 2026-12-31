@@ -1,0 +1,32 @@
+name: Owner monitor wake predicate proof
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-owner-monitor-wake.mjs'
+      - 'formal/owner-monitor-wake.smt2'
+      - '.github/workflows/owner-monitor-wake.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact bounded and parametric references
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node formal/verify-owner-monitor-wake.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_OWNER_MONITOR_WAKE_PASS mutants=4' "$RUNNER_TEMP/model"
+          z3 -smt2 formal/owner-monitor-wake.smt2 | tee "$RUNNER_TEMP/smt"
+          printf '%s\n' unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/smt"
+          git diff --exit-code HEAD --

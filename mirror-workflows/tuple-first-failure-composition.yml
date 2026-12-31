@@ -1,0 +1,27 @@
+name: Ordered tuple first-failure composition proof
+on:
+  pull_request:
+    paths: ['formal/TupleFirstFailureCompositionV1.smt2','.github/workflows/tuple-first-failure-composition.yml']
+  push:
+    branches: [main]
+    paths: ['formal/TupleFirstFailureCompositionV1.smt2','.github/workflows/tuple-first-failure-composition.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object formal/TupleFirstFailureCompositionV1.smt2)" = 9fe1fdfcc27d9b313ff18e7db6d2cf9e56e493e0
+          z3 -version
+          timeout 60 z3 -smt2 formal/TupleFirstFailureCompositionV1.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt

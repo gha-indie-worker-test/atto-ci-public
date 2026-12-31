@@ -1,0 +1,24 @@
+name: Generic lifetime closure SMT proof
+on:
+  pull_request:
+    paths:
+      - 'formal/GenericLifetimeClosure.smt2'
+      - '.github/workflows/generic-lifetime-closure.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object formal/GenericLifetimeClosure.smt2)" = 'e29a3b51a5cd0a12812f4b99b6a3f65efac8045b'
+          actual="$(timeout 30s z3 -smt2 formal/GenericLifetimeClosure.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"

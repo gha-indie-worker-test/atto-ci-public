@@ -1,0 +1,29 @@
+name: Future-first select registry
+on:
+  pull_request:
+    paths: ['contracts/future-first-select-v1.json','tests/future-first-select-registry-v1.test.mjs','tests/future-first-select-v1.test.mjs','contracts/dispatch-arm-targets-v1.json','.github/workflows/future-first-select-registry-v1.yml']
+  push:
+    branches: [main]
+    paths: ['contracts/future-first-select-v1.json','tests/future-first-select-registry-v1.test.mjs','tests/future-first-select-v1.test.mjs','contracts/dispatch-arm-targets-v1.json','.github/workflows/future-first-select-registry-v1.yml']
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute non-promoting registry checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code HEAD --
+          for f in contracts/future-first-select-v1.json contracts/dispatch-arm-targets-v1.json tests/future-first-select-registry-v1.test.mjs tests/future-first-select-v1.test.mjs; do
+            test "$(git hash-object --no-filters "$f")" = "$(git rev-parse "HEAD:$f")"
+          done
+          node --test tests/future-first-select-registry-v1.test.mjs tests/future-first-select-v1.test.mjs

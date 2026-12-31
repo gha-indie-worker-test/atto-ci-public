@@ -1,0 +1,24 @@
+name: Owner completion pump reference model
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-owner-completion-pump.mjs'
+      - '.github/workflows/owner-completion-pump-model.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay bounded pump safety and negative controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node formal/verify-owner-completion-pump.mjs

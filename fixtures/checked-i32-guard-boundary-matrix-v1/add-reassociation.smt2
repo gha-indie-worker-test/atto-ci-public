@@ -1,0 +1,53 @@
+; Checked signed i32 addition: reassociation preserves intermediate traps
+; only when both evaluation trees admit the same inputs.
+; Pure mathematical operands, no effects or evaluation-order claim.
+; Expected: unsat unsat unsat unsat sat sat sat sat.
+(set-logic QF_LIA)
+(declare-const x Int)
+(declare-const y Int)
+(declare-const z Int)
+(define-fun fits ((v Int)) Bool (and (<= (- 2147483648) v) (<= v 2147483647)))
+(assert (and (fits x) (fits y) (fits z)))
+(define-fun left-value () Int (+ (+ x y) z))
+(define-fun right-value () Int (+ x (+ y z)))
+(define-fun left-ok () Bool (and (fits (+ x y)) (fits left-value)))
+(define-fun right-ok () Bool (and (fits (+ y z)) (fits right-value)))
+; Identical mathematical values when both trees succeed.
+(push)
+(assert (and left-ok right-ok (distinct left-value right-value)))
+(check-sat)
+(pop)
+; Guarded rewrite: both intermediate sums fit, hence identical outcomes.
+(push)
+(assert (and (fits (+ x y)) (fits (+ y z)) (distinct left-ok right-ok)))
+(check-sat)
+(pop)
+; Sufficient monotone profiles: if the final sum fits, intermediates fit.
+(push)
+(assert (and (>= x 0) (>= y 0) (>= z 0) (fits left-value)
+             (not (and left-ok right-ok))))
+(check-sat)
+(pop)
+(push)
+(assert (and (<= x 0) (<= y 0) (<= z 0) (fits left-value)
+             (not (and left-ok right-ok))))
+(check-sat)
+(pop)
+; Negative controls: both possible directions of trap-changing reassociation.
+(push)
+(assert (and left-ok (not right-ok)))
+(check-sat)
+(pop)
+(push)
+(assert (and right-ok (not left-ok)))
+(check-sat)
+(pop)
+; Final-result-only overflow tests miss positive and negative intermediates.
+(push)
+(assert (and (fits left-value) (> (+ x y) 2147483647) (not left-ok)))
+(check-sat)
+(pop)
+(push)
+(assert (and (fits left-value) (< (+ x y) (- 2147483648)) (not left-ok)))
+(check-sat)
+(pop)

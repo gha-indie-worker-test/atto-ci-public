@@ -1,0 +1,46 @@
+name: Checked i64 addition reassociation (reference only)
+on:
+  pull_request:
+    paths:
+      - 'formal/checked-i64-add-reassociation.smt2'
+      - 'formal/checked-i64-stage-times-ten.smt2'
+      - 'tests/checked-i64-add-reassociation.test.mjs'
+      - 'src/checked-i64-oracle.mjs'
+      - '.github/workflows/checked-i64-add-reassociation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact reference and proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          test "$(git hash-object formal/checked-i64-add-reassociation.smt2)" = f41b598dfab2dbd80979ac97c796cd2a0bbf35f2
+          test "$(git hash-object tests/checked-i64-add-reassociation.test.mjs)" = 9863c0c5a8154bb83575d893a888b1a5b1deb528
+          test "$(git hash-object src/checked-i64-oracle.mjs)" = 7f64e9ff7db738e86a216e4242e64ea28bb0a6bd
+          node --test tests/checked-i64-add-reassociation.test.mjs
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          result="$(timeout 60s z3 -smt2 formal/checked-i64-add-reassociation.smt2)"
+          printf '%s\n' "$result"
+          test "$result" = "$(printf '%s\n' unsat unsat unsat unsat sat sat)"
+          test "$(git hash-object formal/checked-i64-stage-times-ten.smt2)" = addd730684f3f5c52aca87c1ddb847b356fab489
+          stage="$(timeout 60s z3 -smt2 formal/checked-i64-stage-times-ten.smt2)"
+          printf '%s\n' "$stage"
+          test "$stage" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat)"
+          echo PURE_ARITHMETIC_MODEL_ONLY_NOT_OPTIMIZER_REFINEMENT

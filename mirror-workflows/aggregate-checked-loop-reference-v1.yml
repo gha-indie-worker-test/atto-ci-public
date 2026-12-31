@@ -1,0 +1,52 @@
+name: Shared aggregate and checked-loop verification v1
+on:
+  pull_request:
+    paths: ['formal/aggregate-lifetime-v1/**','formal/checked-loop-allocation-v1/**','.github/workflows/aggregate-checked-loop-reference-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/aggregate-lifetime-v1/**','formal/checked-loop-allocation-v1/**','.github/workflows/aggregate-checked-loop-reference-v1.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact model identities and execute both finite references
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/checked-loop-allocation-v1/CheckedLoopInputPartition.mjs)" = 8d42ab9fa777204ece3552228e1695715bf2993a
+          test "$(git hash-object formal/checked-loop-allocation-v1/CheckedLoopAllocationBounds.smt2)" = 6a432e1f82b7584f05b86e1575b7803d07124942
+          test "$(git hash-object formal/aggregate-lifetime-v1/AggregateCfgLifetimeReference.mjs)" = 953ff0738582e8a83adf4b34efea2cbb40697f13
+          test "$(git hash-object formal/aggregate-lifetime-v1/AggregateEscapeEvidence.smt2)" = 7bf0799d08cfb18308d3b8cfdad04e0afea28879
+          node --version
+          node formal/checked-loop-allocation-v1/CheckedLoopInputPartition.mjs | tee "$RUNNER_TEMP/loop.log"
+          grep -Fx 'checked-loop input partition: 128 classes; 65544 vectors; range=1024..5056; checksum=1073741824..5301600256; mutant mismatches=63,31,32' "$RUNNER_TEMP/loop.log"
+          node formal/aggregate-lifetime-v1/AggregateCfgLifetimeReference.mjs | tee "$RUNNER_TEMP/cfg.log"
+          grep -Fx 'AGGREGATE_CFG_REFERENCE_PASS {"graphs":21,"cases":172032,"admitted":904,"denied":171128,"killed":{"skipExceptional":1208,"skipCleanup":6568,"allowSuspendedLoan":1,"minimumJoin":272},"directed":2}' "$RUNNER_TEMP/cfg.log"
+      - name: Require exact solver transcripts and unchanged models
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          z3 formal/checked-loop-allocation-v1/CheckedLoopAllocationBounds.smt2 | tee "$RUNNER_TEMP/loop-smt.log"
+          printf '%s\n' unsat unsat unsat sat sat sat > "$RUNNER_TEMP/loop-expected.log"
+          diff -u "$RUNNER_TEMP/loop-expected.log" "$RUNNER_TEMP/loop-smt.log"
+          z3 formal/aggregate-lifetime-v1/AggregateEscapeEvidence.smt2 | tee "$RUNNER_TEMP/escape-smt.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/escape-expected.log"
+          diff -u "$RUNNER_TEMP/escape-expected.log" "$RUNNER_TEMP/escape-smt.log"
+          test "$(git hash-object formal/checked-loop-allocation-v1/CheckedLoopInputPartition.mjs)" = 8d42ab9fa777204ece3552228e1695715bf2993a
+          test "$(git hash-object formal/checked-loop-allocation-v1/CheckedLoopAllocationBounds.smt2)" = 6a432e1f82b7584f05b86e1575b7803d07124942
+          test "$(git hash-object formal/aggregate-lifetime-v1/AggregateCfgLifetimeReference.mjs)" = 953ff0738582e8a83adf4b34efea2cbb40697f13
+          test "$(git hash-object formal/aggregate-lifetime-v1/AggregateEscapeEvidence.smt2)" = 7bf0799d08cfb18308d3b8cfdad04e0afea28879
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

@@ -1,0 +1,37 @@
+name: Inline Tuple bounded model (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'tests/inline-tuple-call-v*-model.mjs'
+      - 'tests/inline-tuple-call-v2-bounded-model.mjs'
+      - 'tests/inline-tuple-call-v3-smt.mjs'
+      - 'tests/inline-tuple-call-v4-layout.smt2'
+      - 'tests/verify-inline-tuple-smt.sh'
+      - 'conformance/inline-tuple-call-v1.json'
+      - '.github/workflows/inline-tuple-bounded-model.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact head and bounded reference models (not guest execution)
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='%H %T'
+          node tests/inline-tuple-call-v1-model.mjs
+          node tests/inline-tuple-call-v2-bounded-model.mjs
+      - name: Verify symbolic binding and flattened layout (HOST_ONLY)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          bash tests/verify-inline-tuple-smt.sh

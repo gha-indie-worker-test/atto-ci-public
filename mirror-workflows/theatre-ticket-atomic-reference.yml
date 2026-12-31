@@ -1,0 +1,35 @@
+name: "Theatre atomic CAS history reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreTicketAtomicReference.cpp'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - '.github/workflows/theatre-ticket-atomic-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreTicketAtomicReference.cpp'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - '.github/workflows/theatre-ticket-atomic-reference.yml'
+permissions:
+  contents: read
+jobs:
+  atomic-host-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Atomic transition parity and six-operation histories
+        run: |
+          set -euo pipefail
+          node formal/theatre-ticket-transition-replay.mjs > "$RUNNER_TEMP/js.tsv"
+          for flags in '-O2' '-O1 -fsanitize=undefined,address -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreTicketAtomicReference.cpp -o "$RUNNER_TEMP/ticket"
+            "$RUNNER_TEMP/ticket" --differential > "$RUNNER_TEMP/cpp.tsv"
+            cmp "$RUNNER_TEMP/js.tsv" "$RUNNER_TEMP/cpp.tsv"
+            test "$(wc -l < "$RUNNER_TEMP/cpp.tsv")" -eq 8362
+            "$RUNNER_TEMP/ticket" | tee "$RUNNER_TEMP/history"
+            grep -Fx 'lock_free_word=1 profiles=3 histories=6000 operations=36000' "$RUNNER_TEMP/history"
+          done

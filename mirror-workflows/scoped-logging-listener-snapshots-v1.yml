@@ -1,0 +1,27 @@
+name: Scoped logging listener snapshot model
+on:
+  pull_request:
+    paths:
+      - 'formal/ScopedLoggingListenerSnapshotsV1.mjs'
+      - '.github/workflows/scoped-logging-listener-snapshots-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Explore all reachable snapshot states
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          git hash-object formal/ScopedLoggingListenerSnapshotsV1.mjs
+          node formal/ScopedLoggingListenerSnapshotsV1.mjs

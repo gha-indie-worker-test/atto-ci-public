@@ -1,0 +1,3 @@
+# Rust and LLVM sequence-index corpus probes
+
+The same 12 pinned source files as #903/#913 are compiled without rewriting them. Rust uses actual attoc -> Wasm -> Node WebAssembly; LLVM uses actual atto-llvm -> native ELF -> subprocess. Both emit per-case artifact digests, stdout, and diagnostic evidence. Compile rejection is distinct from runtime rejection. The latter remains unclassified until a reviewed backend-specific index error mapping is available. Generic traps and crashes are not a passing result. The gate fails on any unqualified case, and no manifest backend status is promoted. This is a gap-discovery adapter, not a claim of full support or zero-GC.

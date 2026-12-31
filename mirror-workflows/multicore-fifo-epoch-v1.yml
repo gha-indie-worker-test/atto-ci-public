@@ -1,0 +1,34 @@
+name: Multicore FIFO epoch model (source-free)
+on:
+  pull_request:
+    paths:
+      - 'formal/multicore-fifo-epoch-v1/**'
+      - '.github/workflows/multicore-fifo-epoch-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bounded-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require same-repository head
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute bounded model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/multicore-fifo-epoch-v1/verify.mjs)" = c4d1bf49b6355e7f5425a8745209cab74aad7c2b
+          node formal/multicore-fifo-epoch-v1/verify.mjs
+          test "$(git hash-object formal/multicore-fifo-epoch-v1/verify-interleavings.mjs)" = fea3f0d825ea0f86514e8c383c62fbd3c2f523a8
+          node formal/multicore-fifo-epoch-v1/verify-interleavings.mjs
+          echo 'SOURCE_FREE_BOUNDED_MODEL_ONLY; no production refinement or latency certification'

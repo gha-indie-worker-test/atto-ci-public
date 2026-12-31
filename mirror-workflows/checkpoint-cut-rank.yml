@@ -1,0 +1,28 @@
+name: Checkpoint cut rank induction
+on:
+  pull_request:
+    paths:
+      - 'formal/checkpoint-cut-rank-v1/rank.smt2'
+      - '.github/workflows/checkpoint-cut-rank.yml'
+permissions:
+  contents: read
+jobs:
+  rank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Execute exact proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/checkpoint-cut-rank-v1/rank.smt2)" = 4e8207f358ed690f1cf984d5ac970040746741c2
+          z3 formal/checkpoint-cut-rank-v1/rank.smt2 | tee /tmp/rank.out
+          test "$(grep -E '^(sat|unsat|unknown)$' /tmp/rank.out | paste -sd ' ' -)" = 'unsat unsat unsat unsat sat sat'

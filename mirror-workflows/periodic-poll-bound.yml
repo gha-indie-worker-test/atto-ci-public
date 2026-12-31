@@ -1,0 +1,30 @@
+name: Periodic poll arithmetic (source-free)
+on:
+  pull_request:
+    paths:
+      - 'formal/periodic-poll-bound-v1/quantum-bound.smt2'
+      - '.github/workflows/periodic-poll-bound.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install packaged Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact independent arithmetic proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/periodic-poll-bound-v1/quantum-bound.smt2)" = c2f23e3da4d3ff8437d47e1832ac81134fd4bef6
+          z3 formal/periodic-poll-bound-v1/quantum-bound.smt2 | tee /tmp/periodic-poll.out
+          test "$(grep -E '^(sat|unsat|unknown)$' /tmp/periodic-poll.out | paste -sd ' ' -)" = 'unsat unsat unsat unsat sat sat'
+          echo SOURCE_FREE_ARITHMETIC_ONLY

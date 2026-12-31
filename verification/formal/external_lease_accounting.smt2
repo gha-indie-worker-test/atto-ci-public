@@ -1,0 +1,46 @@
+; MODEL_ONLY: aggregate continuation admission and physical lease accounting.
+; Assumes a serialized transition and authenticated ticket/lease validity.
+; No mutex linearizability, identity, allocator or scheduler proof.
+(set-logic QF_LIA)
+(declare-const cap Int)
+(declare-const p Int)
+(declare-const e Int)
+(declare-const g Int)
+(declare-const expected Int)
+(declare-const closed Bool)
+(declare-const op Int)
+(declare-const ticket Bool)
+(declare-const lease Bool)
+(define-fun maxgen () Int 18446744073709551615)
+(define-fun inv ((np Int) (ne Int) (ng Int) (nc Bool)) Bool
+  (and (<= 0 np) (<= 0 ne) (<= (+ np ne) cap)
+       (<= 1 ng) (<= ng maxgen) (=> nc (= np 0))))
+(assert (and (<= 1 cap) (<= cap maxgen) (inv p e g closed)))
+; 0 register; 1 claim; 2 external retain; 3 release; 4 cancel;
+; 5 advance; 6 close. Authentication is an explicit premise.
+(define-fun reg () Bool (and (= op 0) (not closed) (= expected g) (< (+ p e) cap)))
+(define-fun claim () Bool (and (= op 1) (not closed) (= expected g) ticket (> p 0)))
+(define-fun retain () Bool (and (= op 2) (not closed) (= expected g) (< (+ p e) cap)))
+(define-fun release () Bool (and (= op 3) lease (> e 0)))
+(define-fun cancel () Bool (and (= op 4) ticket (> p 0)))
+(define-fun advance () Bool (and (= op 5) (not closed) (= expected g) (= e 0) (< g maxgen)))
+(define-fun stop () Bool (and (= op 6) (not closed)))
+(define-fun np () Int (ite (or advance stop) 0 (ite reg (+ p 1) (ite (or claim cancel) (- p 1) p))))
+(define-fun ne () Int (ite (or claim retain) (+ e 1) (ite release (- e 1) e)))
+(define-fun ng () Int (ite advance (+ g 1) g))
+(define-fun nc () Bool (or closed stop))
+(define-fun denied () Bool (not (or reg claim retain release cancel advance stop)))
+; 1-8: induction and operation-level safety properties.
+(push)(assert (not (inv np ne ng nc)))(check-sat)(pop)
+(push)(assert stop)(assert (or (distinct np 0) (distinct ne e) (not nc)))(check-sat)(pop)
+(push)(assert (> e 0))(assert (distinct ng g))(check-sat)(pop)
+(push)(assert (and (or (= op 0) (= op 1) (= op 2) (= op 5)) (distinct expected g)))(assert (or (distinct np p) (distinct ne e) (distinct ng g) (distinct nc closed)))(check-sat)(pop)
+(push)(assert (= (+ p e) cap))(assert (or reg retain))(check-sat)(pop)
+(push)(assert claim)(assert (distinct (+ np ne) (+ p e)))(check-sat)(pop)
+(push)(assert release)(assert (or (distinct ne (- e 1)) (distinct np p)))(check-sat)(pop)
+(push)(assert denied)(assert (or (distinct np p) (distinct ne e) (distinct ng g) (distinct nc closed)))(check-sat)(pop)
+; 9-12: nonvacuity for shared cap, drain, exhaustion, and admission.
+(push)(assert claim)(assert (= (+ p e) cap))(check-sat)(pop)
+(push)(assert closed)(assert release)(assert (= e 1))(assert (= ne 0))(check-sat)(pop)
+(push)(assert (= g maxgen))(assert (= op 5))(assert (= expected g))(assert (not closed))(assert (= e 0))(assert (not advance))(check-sat)(pop)
+(push)(assert retain)(assert (= (+ np ne) cap))(check-sat)(pop)

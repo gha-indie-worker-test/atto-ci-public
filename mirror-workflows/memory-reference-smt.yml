@@ -1,0 +1,56 @@
+name: Memory reference SMT proof gate
+on:
+  pull_request:
+    paths:
+      - 'formal/PromotionSettlementV1.smt2'
+      - 'formal/Handle32ReleaseTransitionV1.smt2'
+      - 'formal/EscapeRetentionV1.smt2'
+      - 'formal/SharedReturnRegionSafetyV1.smt2'
+      - 'formal/TemporalCleanupObligationInduction.smt2'
+      - 'formal/ActorLocalMailboxQuota.smt2'
+      - 'formal/SharedReturnOriginMaskV1.smt2'
+      - 'formal/PhysicalReplacementU64Refinement.smt2'
+      - 'formal/BytePromotionPublicationV1.smt2'
+      - 'formal/EscapePlacementAdmissionV1.smt2'
+      - 'formal/PromotionStopLinearizationV1.smt2'
+      - 'tools/check-memory-smt.sh'
+      - '.github/workflows/memory-reference-smt.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/PromotionSettlementV1.smt2'
+      - 'formal/Handle32ReleaseTransitionV1.smt2'
+      - 'formal/EscapeRetentionV1.smt2'
+      - 'formal/SharedReturnRegionSafetyV1.smt2'
+      - 'formal/TemporalCleanupObligationInduction.smt2'
+      - 'formal/ActorLocalMailboxQuota.smt2'
+      - 'formal/SharedReturnOriginMaskV1.smt2'
+      - 'formal/PhysicalReplacementU64Refinement.smt2'
+      - 'formal/BytePromotionPublicationV1.smt2'
+      - 'formal/EscapePlacementAdmissionV1.smt2'
+      - 'formal/PromotionStopLinearizationV1.smt2'
+      - 'tools/check-memory-smt.sh'
+      - '.github/workflows/memory-reference-smt.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source and solver outcomes
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -version
+          bash tools/check-memory-smt.sh
+          git diff --exit-code HEAD --

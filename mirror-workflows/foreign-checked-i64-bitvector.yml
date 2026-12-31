@@ -1,0 +1,41 @@
+name: Foreign checked i64 bitvector proof
+on:
+  pull_request:
+    paths:
+      - 'verification/foreign-checked-i64/checked_i64_bv.smt2'
+      - 'verification/foreign-checked-i64/expected-bv.txt'
+      - 'verification/foreign-checked-i64/checked_i64_guard_refinement.smt2'
+      - 'verification/foreign-checked-i64/expected-guard-refinement.txt'
+      - '.github/workflows/foreign-checked-i64-bitvector.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Execute exact proof
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          z3 --version
+          cd verification/foreign-checked-i64
+          test "$(git hash-object checked_i64_bv.smt2)" = 3b8f2a49a67823f1ef8a350ed783cbc7434d63ee
+          actual="$(mktemp)"
+          trap 'rm -f -- "$actual"' EXIT
+          z3 -smt2 checked_i64_bv.smt2 > "$actual"
+          cat "$actual"
+          diff -u expected-bv.txt "$actual"
+          test "$(git hash-object checked_i64_guard_refinement.smt2)" = a9f4501ceea39ab8d2390b74e3ce5a0d5acc43cd
+          z3 -smt2 checked_i64_guard_refinement.smt2 > "$actual"
+          cat "$actual"
+          diff -u expected-guard-refinement.txt "$actual"

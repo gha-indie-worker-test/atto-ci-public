@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 1,
+  "contract": "actor-scalar-signature-witness-v1",
+  "status": "candidate-unattested",
+  "extends": "namespace-actor-receiver-v1",
+  "scope": "Static scalar signature metadata only; not authenticated package membership, method body safety, executable admission or runtime dispatch. The source spelling of actor contract members is staged and must be reconciled with the parent corpus before promotion.",
+  "canonicalActorHeader": "declare [pub | private] actor Name [implements Contract];",
+  "backendTargets": [
+    "java",
+    "llvm",
+    "net",
+    "wasm",
+    "forge",
+    "rs",
+    "cranelift",
+    "js",
+    "hdl",
+    "realtime",
+    "atto"
+  ],
+  "verifiedBackends": [],
+  "qualificationRequires": [
+    "exact compiler commit and root tree",
+    "exact per-unit fixture blob identities",
+    "nonzero executed compiler steps",
+    "case-specific actual results and diagnostics",
+    "reject no output artifacts",
+    "distinguish static metadata from executable admission",
+    "unsupported backends explicitly fail closed"
+  ],
+  "cases": [
+    {
+      "id": "signature.exact",
+      "stage": "static_signature",
+      "expect": "accept_metadata_only",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Exact nominal actor, local actor-only contract, scalar parameter and return.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.zero_arity",
+      "stage": "static_signature",
+      "expect": "accept_metadata_only",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(): int { return 1; }\n"
+      },
+      "reason": "Empty parameter list must not make the witness vacuous.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.wrong_parameter",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(bool y): int { return 1; }\n"
+      },
+      "reason": "Exact scalar parameter mismatch.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.wrong_return",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): bool { return true; }\n"
+      },
+      "reason": "Exact return type mismatch.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.mutable_mismatch",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int mut x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Parameter mutability is part of the checked signature.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.consuming",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(take! int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Consuming payload requires ownership proof, outside this scalar lane.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.private_contract",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Public actor cannot leak a private contract.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.missing_method",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) other(int y): int { return y; }\n"
+      },
+      "reason": "Missing required slot.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.private_method",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\ndefine private mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Required method must be public.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.foreign_namespace",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace foreign;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Textual short-name match must not cross namespace.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.ordinary_interface",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub interface WorkerApi as fnc ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Ordinary interface is not actor-only authority.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.generic_payload",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(List<int> x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "No unsupported generic ownership proof.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.reserved_hook",
+      "stage": "parser",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd receive(int x): void; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Runtime-owned ingress is not an ordinary contract method.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.duplicate_slot",
+      "stage": "static_signature",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi, OtherApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n",
+        "src/other.atto": "namespace billing;\ndefine pub contract OtherApi for actor as mtd ping(int x): int; end\n"
+      },
+      "reason": "Duplicate required nominal name/arity across contracts is ambiguous.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.invalid_body_metadata",
+      "stage": "static_signature",
+      "expect": "accept_metadata_only",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return true; }\n"
+      },
+      "reason": "Signature witness intentionally does not prove body.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "signature.invalid_body_execution",
+      "stage": "executable_admission",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\ndeclare pub actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return true; }\n"
+      },
+      "reason": "Invalid body must never gain executable authority through a static witness.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "header.reject_legacy",
+      "stage": "parser",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\npub define actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Canonical body-free actor uses declare; transitional Java spelling is not parity.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    },
+    {
+      "id": "header.reject_prefix_visibility",
+      "stage": "parser",
+      "expect": "reject",
+      "sourceUnits": {
+        "src/actor.atto": "namespace billing;\npub declare actor Worker implements WorkerApi;\n",
+        "src/contract.atto": "namespace billing;\ndefine pub contract WorkerApi for actor as mtd ping(int x): int; end\n",
+        "src/method.atto": "namespace billing;\npub mtd (Worker self) ping(int y): int { return y; }\n"
+      },
+      "reason": "Visibility follows declare.",
+      "evidence": "NOT_EXECUTED",
+      "confirmedBackends": []
+    }
+  ]
+}

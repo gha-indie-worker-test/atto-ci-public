@@ -1,0 +1,38 @@
+name: Shutdown completion count induction
+on:
+  pull_request:
+    paths:
+      - 'formal/ShutdownCompletionCountInduction.*'
+      - 'formal/ShutdownCompletionCountCoupling.mjs'
+      - '.github/workflows/shutdown-completion-count.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact symbolic prefix proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/ShutdownCompletionCountInduction.smt2)" = 7697203818f50c58daf525992eabd86329b2f3e6
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          if ! timeout 60s z3 -smt2 formal/ShutdownCompletionCountInduction.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"; then cat "$RUNNER_TEMP/proof.out" "$RUNNER_TEMP/proof.err"; exit 1; fi
+          test ! -s "$RUNNER_TEMP/proof.err"
+          cat "$RUNNER_TEMP/proof.out"
+          { for i in {1..10}; do echo unsat; done; for i in {1..6}; do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+          test "$(git hash-object formal/ShutdownCompletionCountCoupling.mjs)" = 769fb57cb37640b914a1a7d9453b5e921589c642
+          actual="$(timeout 30s node formal/ShutdownCompletionCountCoupling.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"schedules":30,"atomicCompleted":16,"violations":{"atomic":0,"countFirst":10,"slotFirst":10}}'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo COMPLETION_COUNT_PROOF_PASS

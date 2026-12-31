@@ -1,0 +1,31 @@
+name: Messaging concurrent credit reference
+on:
+  pull_request:
+    paths:
+      - 'formal/MessagingCreditConcurrent.cpp'
+      - '.github/workflows/messaging-credit-concurrent.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact host reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MessagingCreditConcurrent.cpp)" = a48a7230bac06324bb4f6cf3e47071a0b8959847
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread formal/MessagingCreditConcurrent.cpp -o "$RUNNER_TEMP/credit"
+            "$RUNNER_TEMP/credit"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all formal/MessagingCreditConcurrent.cpp -o "$RUNNER_TEMP/credit-san"
+          "$RUNNER_TEMP/credit-san"

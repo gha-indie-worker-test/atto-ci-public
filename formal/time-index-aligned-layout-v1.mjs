@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const dir=new URL('../fixtures/time-index-aligned-layout-v1/',import.meta.url);
+const parts=['kernels.atto','main-suffix.atto','vectors.json'].map(p=>readFileSync(new URL(p,dir)));
+const pins=["7fbb2f1728102ffacfdd5c3dcfd354bf4f1e0226","6bc33d5985b3438ec23cb2df837ea53c75d8f1bc","a21185517607d2e4166daea123de6f4f82e29beb"];
+for(let i=0;i<3;i++)assert.equal(createHash('sha1').update('blob '+parts[i].length+'\0').update(parts[i]).digest('hex'),pins[i]);
+const oracle=(fn,args)=>{const x=args.map(BigInt),M=(1n<<63n)-1n;let count=1n,node=1n,size,alignment,budget=M;if(fn==="layout_stride"){[size,alignment]=x;}else if(fn==="layout_storage_bytes"){[count,size,alignment,budget]=x;}else if(fn==="layout_node_offset"){[count,node,size,alignment,budget]=x;}else throw Error(fn);if(size<=0n||alignment<=0n||alignment>(1n<<62n)||(alignment&(alignment-1n))!==0n||count<0n||budget<0n)return null;const stride=((size+alignment-1n)/alignment)*alignment;if(stride>M)return null;if(fn==="layout_stride")return String(stride);if(count*stride>budget)return null;if(fn==="layout_storage_bytes")return String(count*stride);if(node<=0n||node>count)return null;return String((node-1n)*stride);};
+const rows=JSON.parse(parts[2]);assert.equal(rows.length,46);for(const r of rows)assert.equal(oracle(r.fn,r.args),r.expected);assert.equal((parts[1].toString().match(/then return [0-9]+;/g)||[]).length,46);
+console.log('ATTO_ALIGNED_LAYOUT_REFERENCE_PASS cases=46 (not compiled guest)');

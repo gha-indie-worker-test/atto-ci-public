@@ -1,0 +1,63 @@
+name: Worker drain ranking
+on:
+  pull_request:
+    paths: ['formal/WorkerDrainRankV1.smt2', '.github/workflows/worker-drain-rank.yml']
+  push:
+    branches: [main, 'ci/worker-drain-rank-*']
+    paths: ['formal/WorkerDrainRankV1.smt2', '.github/workflows/worker-drain-rank.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install hash-pinned solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/z3-env"
+          printf '%s\n' 'z3-solver==4.13.3.0 --hash=sha256:794843e4946ade1561e40a75ffc1163b45d36b493fd6cc269ad1d6a65bddb8e5' > "$RUNNER_TEMP/z3-requirements.txt"
+          "$RUNNER_TEMP/z3-env/bin/pip" --isolated install --index-url https://pypi.org/simple --no-deps --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/z3-requirements.txt"
+          echo "$RUNNER_TEMP/z3-env/bin" >> "$GITHUB_PATH"
+      - name: Verify rank and actual transition mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object formal/WorkerDrainRankV1.smt2)" = b8ab03a6e2caf42217787fe9ec6a28b70e52ea46
+          z3 --version | grep -Fx 'Z3 version 4.13.3 - 64 bit'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          model = Path("formal/WorkerDrainRankV1.smt2").read_text()
+          expected = ["unsat"] * 10 + ["sat"] * 4
+          def solve(source):
+              r = subprocess.run(["z3", "-in", "-smt2"], input=source, text=True, capture_output=True, check=True, timeout=60)
+              lines = r.stdout.splitlines()
+              if r.stderr or len(lines) != 14 or any(x not in ("sat", "unsat") for x in lines):
+                  raise RuntimeError("invalid solver transcript")
+              return lines
+          if solve(model) != expected:
+              raise RuntimeError("baseline mismatch")
+          for name, old, new, query in [
+              ("early-refund", "(ite cancel 1 0)", "(ite cancel 0 0)", 5),
+              ("exit-no-refund", "(- (ite exit-cancelled 1 0))", "0", 6),
+              ("no-cancel-progress", "(ite (or cancel exit-running) 1 0)", "(ite exit-running 1 0)", 4),
+              ("accept-admission", "(or cancel exit-running exit-cancelled)", "(or cancel exit-running exit-cancelled (= op 0))", 8),
+              ("idle-exit", "(and (= op 3) (> cancelled 0))", "(= op 3)", 1),
+          ]:
+              if model.count(old) != 1 or expected[query - 1] != "unsat" or solve(model.replace(old, new, 1))[query - 1] != "sat":
+                  raise RuntimeError("undetected mutation: " + name)
+              print("WORKER_DRAIN_MUTANT_DETECTED", name)
+          print("WORKER_DRAIN_RANK_PASS 10 UNSAT 4 SAT 5 MUTANTS CONDITIONAL_ONLY")
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"

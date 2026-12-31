@@ -1,0 +1,69 @@
+fnc decimal(int number) -> String {
+  val mut Array<int> digits = new Array<int>();
+  let int remaining = number;
+  while remaining > 0 do
+    digits.add(48 + remaining - (remaining / 10) * 10);
+    set remaining <- remaining / 10;
+  done
+  val mut Array<int> points = new Array<int>();
+  let int index = digits.size;
+  while index > 0 do
+    set index <- index - 1;
+    points.add(digits.get(index));
+  done
+  return String.from_codepoints(borrow! points).unwrap();
+}
+
+susp fnc read_half(take! NioReader input, Channel<Bytes> echo) -> int {
+  let pending = Bytes.empty();
+  while true do
+    val next = await input.read_owned_bytes_async(3);
+    if next.size() == 0 do
+      next.close();
+      break;
+    fi
+    set pending <- pending.concat(next);
+    next.close();
+    if pending.size() > 64 do throw! new Error("unexpected input size"); fi
+  done
+  await input.close_async();
+  val expected = Bytes.from_list([1, 0, 255, 13, 10, 2, 128]);
+  if !pending.equals(expected) do throw! new Error("binary input mismatch"); fi
+  val copied = pending.copy();
+  val slice = copied.slice(1, 4);
+  if slice.size() != 3 || slice.byte_at(0) != 0 || slice.index_of(255, 0) != 1 do throw! new Error("invalid slice"); fi
+  expected.close();
+  copied.close();
+  slice.close();
+  writech echo, take! pending;
+  return 0;
+}
+
+susp fnc write_half(take! NioWriter output, Channel<Bytes> echo) -> int {
+  val prefix = Bytes.from_list([0, 255, 13, 10]);
+  await output.write_owned_bytes_async(take! prefix);
+  val response = readch echo;
+  await output.write_owned_bytes_async(take! response);
+  await output.close_async();
+  return 0;
+}
+
+susp fnc announce(int port): void {
+  stdio.out.write_line(decimal(port));
+}
+
+pub susp fnc main() -> int {
+  val listener = await network.listen_async("127.0.0.1", 0);
+  val int port = await listener.local_port_async();
+  await announce(port);
+  val socket = await listener.accept_async();
+  await listener.close_async();
+  val (input, output) = socket.split();
+  val Channel<Bytes> echo = Channel<Bytes>.bounded(1);
+  val reading = task<int> { return await read_half(take! input, echo); };
+  val writing = task<int> { return await write_half(take! output, echo); };
+  val int read_code = await reading;
+  val int write_code = await writing;
+  echo.close();
+  return read_code + write_code;
+}

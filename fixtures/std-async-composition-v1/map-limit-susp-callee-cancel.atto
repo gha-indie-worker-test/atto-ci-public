@@ -1,0 +1,22 @@
+// A18 + atto-spec#935: a cancelled parent unwinds the susp callees its
+// map_limit workers started (defers print "d") BEFORE get_done reports.
+susp fnc spin(int x): int {
+  defer stdio.stdout.write("d");
+  loop { rt cooperate; }
+  return x;
+}
+pub susp fnc main(): void {
+  let Future<void> parent = task {
+    val r = await Future.map_limit([1, 2, 3], 2, spin);
+    stdio.stdout.write("never");
+    return;
+  };
+  let mut int i = 0;
+  while i < 20 {
+    rt cooperate;
+    i = i + 1;
+  }
+  parent.cancel();
+  stdio.stdout.write(await parent.get_done());
+  stdio.stdout.write("|end");
+}

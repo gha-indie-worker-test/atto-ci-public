@@ -1,0 +1,39 @@
+name: CBC14 proof-cache SQLite controls (Rust, host-only)
+on:
+  pull_request:
+    paths:
+      - 'tools/cbc-cache-sqlite-v1/**'
+      - '.github/workflows/cbc-cache-sqlite-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/cbc-cache-sqlite-v1/**'
+      - '.github/workflows/cbc-cache-sqlite-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sqlite-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Validate exact checkout head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - name: fmt and clippy
+        run: |
+          cargo fmt --manifest-path tools/cbc-cache-sqlite-v1/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path tools/cbc-cache-sqlite-v1/Cargo.toml --all-targets -- -D warnings
+      - name: Run CAS, interruption-recovery, writer-race and defect controls (NOT guest evidence)
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path tools/cbc-cache-sqlite-v1/Cargo.toml --all-targets -- --nocapture 2>&1 | tee /tmp/cbc-cache.log
+          grep -F '128 publication, stale writer and reader snapshot scenarios passed' /tmp/cbc-cache.log
+          grep -F '3/3 process interruption checkpoints passed' /tmp/cbc-cache.log
+          grep -F '64 races; 64 winners; 192 stale writers' /tmp/cbc-cache.log
+          test "$(grep -c '^test result: ok. [1-9]' /tmp/cbc-cache.log)" -eq 4

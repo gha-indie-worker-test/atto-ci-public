@@ -1,0 +1,32 @@
+name: Actor storage32 SMT
+on:
+  pull_request:
+    paths:
+      - formal/ActorStorage32V1.smt2
+      - .github/workflows/actor-storage32-smt.yml
+  push:
+    branches:
+      - formal/actor-storage32-extent-20261203
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Check proof and mutation outcomes
+        shell: bash
+        run: |
+          set -euo pipefail
+          z3 --version
+          git rev-parse HEAD
+          test "$(git hash-object formal/ActorStorage32V1.smt2)" = 0f1689d578fe75317cf0c79e19c24e04db433d87
+          z3 -T:30 formal/ActorStorage32V1.smt2 > actual.txt
+          { for i in {1..6}; do echo unsat; done; for i in {1..4}; do echo sat; done; echo unsat; echo unsat; } > expected.txt
+          diff -u expected.txt actual.txt
+          cat actual.txt

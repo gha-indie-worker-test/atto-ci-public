@@ -1,0 +1,47 @@
+name: Reactor eventfd wake reference
+on:
+  pull_request:
+    paths:
+      - 'tests/reactor_eventfd_reference.cpp'
+      - 'tests/reactor_multilane_reference.cpp'
+      - '.github/workflows/reactor-eventfd-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [gcc, clang-sanitized, tsan]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compile and execute exact reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PROFILE: ${{ matrix.profile }}
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/reactor_eventfd_reference.cpp)" = b220ef6b934f3d711d2100d2f98a586da57af5c7
+          case "$PROFILE" in
+            gcc) compiler=g++; flags=(-O2);;
+            clang-sanitized) compiler=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            tsan) compiler=g++; flags=(-O1 -g -fsanitize=thread);;
+            *) exit 1;;
+          esac
+          "$compiler" -std=c++20 -Wall -Wextra -Werror -pthread "${flags[@]}" tests/reactor_eventfd_reference.cpp -o "$RUNNER_TEMP/eventfd-ref"
+          timeout 60s "$RUNNER_TEMP/eventfd-ref" | tee "$RUNNER_TEMP/eventfd-results"
+          test "$(grep -c '^EVENTFD_PASS' "$RUNNER_TEMP/eventfd-results")" = 8
+          test "$(git hash-object tests/reactor_multilane_reference.cpp)" = 594e091977972673b1a4bc753d8b34b747e9c043
+          "$compiler" -std=c++20 -Wall -Wextra -Werror -pthread "${flags[@]}" tests/reactor_multilane_reference.cpp -o "$RUNNER_TEMP/multilane-ref"
+          timeout 60s "$RUNNER_TEMP/multilane-ref" | tee "$RUNNER_TEMP/multilane-results"
+          test "$(grep -c '^MULTILANE_PASS' "$RUNNER_TEMP/multilane-results")" = 8
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

@@ -1,0 +1,30 @@
+name: Messaging DATA and CONTROL credit proof
+on:
+  pull_request:
+    paths:
+      - 'formal/MessagingDeliveryCredit.smt2'
+      - '.github/workflows/messaging-delivery-credit-smt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact source symbolic obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MessagingDeliveryCredit.smt2)" = 3a3042e8b023fe0fe52e7b88647cb912c07fda81
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/MessagingDeliveryCredit.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/error"
+          test ! -s "$RUNNER_TEMP/error"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/actual"

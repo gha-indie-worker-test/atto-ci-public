@@ -1,0 +1,25 @@
+name: Mailbox physical receipt debt (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/mailbox-physical-receipt-debt.mjs, .github/workflows/mailbox-physical-receipt-debt.yml]
+  push:
+    branches: [main]
+    paths: [verification/mailbox-physical-receipt-debt.mjs, .github/workflows/mailbox-physical-receipt-debt.yml]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact model and receipt
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters verification/mailbox-physical-receipt-debt.mjs)" = a0898eae222f708d30a77ef0d9f8087854ebc911
+          node verification/mailbox-physical-receipt-debt.mjs > "$RUNNER_TEMP/model-output"
+          cat "$RUNNER_TEMP/model-output"
+          test "$(cat "$RUNNER_TEMP/model-output")" = '{"baseline":{"states":2118,"transitions":5507,"denied":36853,"ready":284,"stranded":818},"mutants":{"refund_poll":{"reason":"record/accounting mismatch","trace":["send0","poll"]},"ignore_empty":{"reason":"record/accounting mismatch","trace":["send0","poll"]},"abort_refund":{"reason":"record/accounting mismatch","trace":["send0","poll","abort"]},"restart_held":{"reason":"restart with physical debt","trace":["send0","poll","restart"]},"ignore_generation":{"reason":"stale receipt changed state","trace":["send0","poll","ack:2:0"]},"drop_refund":{"reason":"record/accounting mismatch","trace":["send0","poll","drop:1:0"]}}}'

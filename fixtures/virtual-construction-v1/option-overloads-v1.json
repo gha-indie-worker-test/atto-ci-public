@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "profile": "struct-option-overloads-v1",
+  "rules": {
+    "signature": [
+      "nominal owner",
+      "member kind",
+      "member name",
+      "ordered static parameter types"
+    ],
+    "aliases": {
+      "int?": "Option<int>",
+      "bool?": "Option<bool>"
+    },
+    "implicit_call_lifting": false,
+    "supplied_none_fallback": [
+      "?=",
+      "??"
+    ],
+    "omission_fallback": "??=",
+    "explicit_holes": [
+      "omit",
+      "_"
+    ],
+    "omission_provenance": "original slot absence or explicit hole",
+    "precedence": [
+      "fully supplied compatible signature",
+      "unique compatible signature with omissions"
+    ],
+    "defaults": "select one branch from original input, never cascade"
+  },
+  "cases": [
+    {
+      "id": "explicit-none",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4) { if (x == Some(3)) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(None);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "implicit-absence",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4) { if (x == Some(4)) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "supplied-zero",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4) { if (x == Some(0)) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(Some(0));\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "none-alias",
+      "source": "define struct A { int n; } with {\n    constructor(Option<int> x? ?? Some(3) ??= Some(4)) { if (x == Some(3)) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(x: None);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "implicit-none-no-cascade",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3) { if (x == None) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "default-none-no-cascade",
+      "source": "define struct A { int n; } with {\n    constructor(Option<int> x? ?= 3 ??= None) { if (x == None) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(_);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "provenance-absent",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4) { if (x is omitted) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "provenance-explicit-none",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4) { if (x is omitted) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(None);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 7
+    },
+    {
+      "id": "provenance-same-as-default",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4) { if (x is omitted) { self.n = 42; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(x: Some(4));\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 7
+    },
+    {
+      "id": "nontrailing-omit",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4, int y) { if (x is omitted) { self.n = y; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(omit, 42);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "nontrailing-underscore",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4, int y) { if (x is omitted) { self.n = y; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(_, 42);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "nontrailing-named",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4, int y) { if (x is omitted) { self.n = y; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(y: 42);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "nontrailing-named-equals",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4, int y) { if (x is omitted) { self.n = y; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(y = 42);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "named-reordered",
+      "source": "define struct A { int n; } with {\n    constructor(int? x? ?= 3 ??= 4, int y) { if (x is omitted) { self.n = y; } else { self.n = 7; } }\n}\nfnc main(): int {\n    const A a = A::make(y: 42, x: None);\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 7
+    },
+    {
+      "id": "none-tie",
+      "source": "define struct A { int n; } with {\n    constructor(int? x) { self.n = 42; }\n    constructor(Option<bool> x) { self.n = 7; }\n}\nfnc main(): int {\n    const A a = A::make(None);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "ambiguous overload"
+    },
+    {
+      "id": "some-int",
+      "source": "define struct A { int n; } with {\n    constructor(int? x) { self.n = 42; }\n    constructor(Option<bool> x) { self.n = 7; }\n}\nfnc main(): int {\n    const A a = A::make(Some(0));\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "some-bool",
+      "source": "define struct A { int n; } with {\n    constructor(int? x) { self.n = 42; }\n    constructor(Option<bool> x) { self.n = 7; }\n}\nfnc main(): int {\n    const A a = A::make(Some(false));\n    return a.n;\n}\n",
+      "expect": "return",
+      "result": 7
+    },
+    {
+      "id": "no-lifting",
+      "source": "define struct A { int n; } with {\n    constructor(int? x) { self.n = 42; }\n}\nfnc main(): int {\n    const A a = A::make(42);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "argument type"
+    },
+    {
+      "id": "wrong-payload",
+      "source": "define struct A { int n; } with {\n    constructor(int? x) { self.n = 42; }\n}\nfnc main(): int {\n    const A a = A::make(Some(false));\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "argument type"
+    },
+    {
+      "id": "required-missing",
+      "source": "define struct A { int n; } with {\n    constructor(int? x ?= 3, int y) { self.n = 42; }\n}\nfnc main(): int {\n    const A a = A::make(y: 2);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "missing argument"
+    },
+    {
+      "id": "duplicate-normalized-alias",
+      "source": "define struct A { int n; } with {\n    constructor(int? x) { self.n = 42; }\n    constructor(Option<int> x) { self.n = 7; }\n}\nfnc main(): int {\n    const A a = A::make(None);\n    return a.n;\n}\n",
+      "expect": "reject",
+      "reason": "duplicate constructor"
+    },
+    {
+      "id": "method-some",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd pick(int? x): int { return 42; }\n    mtd pick(Option<bool> x): int { return 7; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.pick(x: Some(1));\n}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "method-none-tie",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd pick(int? x): int { return 42; }\n    mtd pick(Option<bool> x): int { return 7; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.pick(None);\n}\n",
+      "expect": "reject",
+      "reason": "ambiguous overload"
+    },
+    {
+      "id": "method-no-lifting",
+      "source": "define struct A { int n; } with {\n    constructor() { self.n = 0; }\n    mtd pick(int? x): int { return 42; }\n    mtd pick(Option<bool> x): int { return 7; }\n}\nfnc main(): int {\n    const A a = A::make();\n    return a.pick(false);\n}\n",
+      "expect": "reject",
+      "reason": "argument type"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+name: Immutable local provenance abstract proof
+on:
+  push:
+    paths:
+      - 'formal/index-local-provenance-v1/**'
+      - '.github/workflows/index-local-provenance.yml'
+  pull_request:
+    paths:
+      - 'formal/index-local-provenance-v1/**'
+      - '.github/workflows/index-local-provenance.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact symbolic obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -smt2 formal/index-local-provenance-v1/local_provenance.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt
+          cat actual.txt

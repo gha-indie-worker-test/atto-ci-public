@@ -1,0 +1,38 @@
+name: Portable checked status native adapter
+on:
+  pull_request:
+    paths:
+      - 'verification/foreign-source/portable-status-adapter-v1.*'
+      - '.github/workflows/portable-status-adapter-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact-head native reference and mutation controls
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          src=verification/foreign-source/portable-status-adapter-v1.c
+          exe="$RUNNER_TEMP/adapter"
+          clang --version
+          gcc --version
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror "-O$opt" "$src" -o "$exe"
+            "$exe" | grep -Fx 'PORTABLE_STATUS_ADAPTER_PASS observations=31944 null_controls=2904 mutants=4'
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-omit-frame-pointer "$src" -o "$exe"
+          "$exe" | grep -Fx 'PORTABLE_STATUS_ADAPTER_PASS observations=31944 null_controls=2904 mutants=4'
+          gcc -std=c11 -Wall -Wextra -Werror -O3 "$src" -o "$exe"
+          "$exe" | grep -Fx 'PORTABLE_STATUS_ADAPTER_PASS observations=31944 null_controls=2904 mutants=4'

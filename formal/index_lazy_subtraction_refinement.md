@@ -1,0 +1,1 @@
+Symbolic 64-bit widened difference versus native signed subtraction overflow, selected-arm fault/value, eager and swapped join mutation witnesses. Expected solver outcomes UNSAT UNSAT UNSAT SAT SAT. Abstract proof only; no production compiler refinement, native ABI, or unrestricted arithmetic claim.

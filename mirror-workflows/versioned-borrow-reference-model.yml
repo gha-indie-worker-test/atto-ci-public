@@ -1,0 +1,48 @@
+name: Versioned borrow reference model (not backend qualification)
+on:
+  pull_request:
+    paths:
+      - 'research/versioned-borrow/**'
+      - '.github/workflows/versioned-borrow-reference-model.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute reference models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          python3 research/versioned-borrow/atto_versioned_borrow_model.py
+          node research/versioned-borrow/split_registration.mjs
+          node research/versioned-borrow/retirement_generation.mjs
+          node research/versioned-borrow/sc_order.mjs
+          g++ -std=c++17 -O2 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all research/versioned-borrow/native_snapshot.cpp -o /tmp/native_snapshot -latomic
+          timeout 60 /tmp/native_snapshot
+          node research/versioned-borrow/epoch_scan.mjs
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              "$compiler" -std=c++17 -O"$opt" -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie research/versioned-borrow/epoch_snapshot.cpp -o /tmp/epoch_snapshot
+              timeout 60 /tmp/epoch_snapshot
+            done
+          done
+          g++ -std=c++17 -O1 -g -pthread -fsanitize=thread -no-pie research/versioned-borrow/epoch_snapshot.cpp -o /tmp/epoch_tsan
+          timeout 60 /tmp/epoch_tsan
+          node research/versioned-borrow/replay_oracle.mjs
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              "$compiler" -std=c++17 -O"$opt" -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie research/versioned-borrow/replay_snapshot.cpp -o /tmp/replay_snapshot
+              timeout 60 /tmp/replay_snapshot
+            done
+          done
+          g++ -std=c++17 -O1 -g -pthread -fsanitize=thread -no-pie research/versioned-borrow/replay_snapshot.cpp -o /tmp/replay_tsan
+          timeout 60 /tmp/replay_tsan
+          echo "REFERENCE_MODEL_AND_NATIVE_HOST_ONLY: no guest or weak-memory qualification"

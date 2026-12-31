@@ -1,0 +1,34 @@
+// Conformance case: dbg_01_actor_heap_ownership
+// Contract: atto-debug-semantic-v1 (positive semantic ownership & static lifetime test)
+//
+// Expected runner behavior:
+// 1. Compile with debug metadata sidecar (`atto.debug.metadata.v1`) and probes enabled.
+// 2. Spawn producer and reader actors in TenantVM `tenant_alpha`, share an immutable
+//    allocation from producer to reader, and pause at the safepoint.
+// 3. Attach `atto-debugger` in default read-only mode scoped to `tenant_alpha`.
+// 4. Assert `inspect_allocation` returns:
+//    - exact `owner_actor_id` == producer actor
+//    - `shared_reader_actors` containing reader actor
+//    - non-empty static `reclamation_site` from `.atto_dbg_meta`.
+
+define actor Reader as
+    receive(ActorMail<int> message): void {
+        stdio.println(message.value);
+        return;
+    }
+end
+
+define actor Producer as
+    receive(ActorMail<int> message): void {
+        stdio.println(message.value);
+        return;
+    }
+end
+
+pub fnc main(): int {
+    val producer = spawn Producer();
+    val reader = spawn Reader();
+    producer.send(42);
+    reader.send(42);
+    return 0;
+}

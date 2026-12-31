@@ -1,0 +1,42 @@
+name: Design pattern Rust native native object guest probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/design-pattern-guests-v1/**'
+      - 'tests/design-pattern-rust-native*'
+      - '.github/workflows/design-pattern-rust-native.yml'
+permissions:
+  contents: read
+jobs:
+  native-object:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Admit same repository PR
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test -n "$HEAD_ID"; test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch public pinned Rust native compiler
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/atto-lang/atto-source.rs.git "$RUNNER_TEMP/compiler"
+          git -C "$RUNNER_TEMP/compiler" checkout --detach e8a44e0d961191c5284bcb58d4962b573fe633dd
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD^{tree})" = 0bc5f9a1a1917797e1e6579ba7edad2d774e8ad2
+      - name: Execute object and native guest controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --test tests/design-pattern-guests-v1-source.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/compiler" node tests/design-pattern-rust-native.mjs

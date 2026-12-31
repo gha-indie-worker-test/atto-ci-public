@@ -1,0 +1,27 @@
+name: Nested match completion source integrity
+on:
+  pull_request:
+    paths:
+      - 'fixtures/nested-match-completion/v1/**'
+      - 'tests/nested-match-completion-v1.test.mjs'
+      - '.github/workflows/nested-match-completion-v1.yml'
+permissions:
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source inventory, not compiler execution
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/nested-match-completion-v1.test.mjs
+          git diff --exit-code HEAD --

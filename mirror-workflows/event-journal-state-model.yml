@@ -1,0 +1,38 @@
+name: Event journal bounded model and registry (not guest parity)
+on:
+  push:
+    branches: [draft/event-sourced-actors-v1]
+  pull_request:
+    paths:
+      - 'contracts/event-sourced-actors-v1.json'
+      - 'tests/event-sourced-actors-v1-*'
+      - '.github/workflows/event-journal-state-model.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Refuse external repository heads before checkout
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+        run: test "$SOURCE_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Bind source identity and execute bounded reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          node --version
+          node --test tests/event-sourced-actors-v1-registry.test.mjs
+          node tests/event-sourced-actors-v1-state-model.mjs
+          node tests/event-sourced-actors-v1-interleaving-model.mjs
+          node tests/event-sourced-actors-v1-batch-model.mjs
+          node tests/event-sourced-actors-v1-schema-model.mjs
+          node tests/event-sourced-actors-v1-migration-model.mjs

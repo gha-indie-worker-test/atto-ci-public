@@ -1,0 +1,23 @@
+// A stage closing its output ends the downstream loop.
+susp fnc dbl(int x): int { rt cooperate; return x * 2; }
+pub susp fnc main(): void {
+  val Channel<int> a = Channel.new<int>(1);
+  val Channel<int> b = Channel.new<int>(1);
+  let Future<void> producer = task {
+    let mut int i = 1;
+    while i <= 4 {
+      writech a, i;
+      i = i + 1;
+    }
+    a.close();
+    return;
+  };
+  val stage = Future.map_limit(a, 2, dbl, b);
+  for await const v of Stream.from_ch(b).async_iter() {
+    stdio.stdout.write(v);
+    stdio.stdout.write(" ");
+  }
+  stdio.stdout.write("|count=");
+  stdio.stdout.write(await stage);
+  await producer;
+}

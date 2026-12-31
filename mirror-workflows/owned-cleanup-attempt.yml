@@ -1,0 +1,34 @@
+name: Ownership cleanup attempt proof
+on:
+  pull_request:
+    paths: ['formal/owned-cleanup-attempt/**','.github/workflows/owned-cleanup-attempt.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay unbounded count model and finite trace oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/owned-cleanup-attempt/model.smt2)" = 5cf4650a006dbf1249e3cd6d8de752708ff07a45
+          test "$(git hash-object formal/owned-cleanup-attempt/reference.py)" = ee08538c790aaf7d160339bef37509c984e0edcc
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/owned-cleanup-attempt/model.smt2 > "$RUNNER_TEMP/proof.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/proof.expected"
+          diff -u "$RUNNER_TEMP/proof.expected" "$RUNNER_TEMP/proof.actual"
+          echo 'OWNED_CLEANUP_ATTEMPT_MODEL_PASS unsat=9 sat=3'
+          python3 formal/owned-cleanup-attempt/reference.py
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

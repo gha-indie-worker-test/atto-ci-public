@@ -1,0 +1,35 @@
+name: Unique physical execution lease proof
+on:
+  pull_request:
+    paths: ['formal/ReceiptUniqueLease.smt2', '.github/workflows/receipt-unique-lease-proof.yml']
+  push:
+    branches: [main]
+    paths: ['formal/ReceiptUniqueLease.smt2', '.github/workflows/receipt-unique-lease-proof.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Check exact head and complete solver transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          timeout 60s z3 -smt2 formal/ReceiptUniqueLease.smt2 > "$RUNNER_TEMP/lease.out" 2> "$RUNNER_TEMP/lease.err"
+          test ! -s "$RUNNER_TEMP/lease.err"
+          { for ((i=0;i<12;i++)); do echo unsat; done; for ((i=0;i<4;i++)); do echo sat; done; } | diff - "$RUNNER_TEMP/lease.out"
+          cat "$RUNNER_TEMP/lease.out"
+          test -z "$(git status --porcelain --untracked-files=all)"

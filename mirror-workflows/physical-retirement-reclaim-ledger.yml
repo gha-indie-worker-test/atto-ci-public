@@ -1,0 +1,21 @@
+name: Physical retirement reclaim ledger reference
+on:
+  pull_request:
+    paths: ['formal/PhysicalRetirementReclaimLedger.mjs','.github/workflows/physical-retirement-reclaim-ledger.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          actual="$(node formal/PhysicalRetirementReclaimLedger.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"states":22,"transitions":264,"denied":224,"mutants":{"refundOnRetire":10,"refundBeforeReclaim":20,"duplicateRefund":30,"omitPeakCharge":18}}'

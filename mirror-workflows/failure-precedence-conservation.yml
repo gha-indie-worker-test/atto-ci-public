@@ -1,0 +1,56 @@
+name: Failure precedence conservation
+on:
+  pull_request:
+    paths:
+      - 'formal/FailurePrecedenceConservation.smt2'
+      - '.github/workflows/failure-precedence-conservation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact solver and mutation transcripts
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=formal/FailurePrecedenceConservation.smt2
+          test "$(git hash-object "$model")" = 5128859cc3c26d13474b59bcfb9ab087163b9cc8
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          timeout 60s z3 "$model" | tee "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/proof.log"
+          node --input-type=commonjs - "$model" "$RUNNER_TEMP" <<'JS'
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const [model,dir]=process.argv.slice(2);
+          const s=fs.readFileSync(model,'utf8');
+          const mutants=[
+            ['last-tie','(define-fun wins () Bool (> incoming rank))','(define-fun wins () Bool (>= incoming rank))'],
+            ['drop-overflow','(+ overflow 1) overflow))','overflow overflow))'],
+            ['drop-primary','(ite wins event-id primary)','primary'],
+            ['forget-first','(define-fun ns () Int (+ seen 1))','(define-fun ns () Int seen)']
+          ];
+          for(const [name,from,to] of mutants){
+            if(s.split(from).length!==2)throw Error('nonunique mutation: '+name);
+            fs.writeFileSync(path.join(dir,name+'.smt2'),s.replace(from,()=>to));
+          }
+          JS
+          for item in last-tie:4 drop-overflow:6 drop-primary:5 forget-first:2; do
+            name="${item%:*}"
+            query="${item#*:}"
+            timeout 60s z3 "$RUNNER_TEMP/$name.smt2" > "$RUNNER_TEMP/$name.log"
+            test "$(sed -n "${query}p" "$RUNNER_TEMP/$name.log")" = sat
+            echo "MUTANT_DETECTED $name"
+          done
+          git diff --exit-code HEAD --

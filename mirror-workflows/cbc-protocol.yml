@@ -1,0 +1,40 @@
+name: CBC protocol and solver reference checks
+on:
+  pull_request:
+    paths:
+      - 'verification/cbc-*'
+      - 'tests/cbc-*'
+      - '.github/workflows/cbc-protocol.yml'
+  push:
+    branches: ['feat/cbc-protocol-parity-20261220']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Effect closure, disposition and durable settlement
+        run: node --test tests/cbc-protocol.test.mjs tests/cbc-session-store.test.mjs
+      - name: Verify solver answers and mutation controls
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          z3 verification/cbc-safety.smt2 > "$RUNNER_TEMP/results"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/results"
+          # Removing either admission rule must expose a counterexample.
+          sed 's/(and remaining eligible (= nextEpoch fence2))/(and remaining eligible)/' verification/cbc-safety.smt2 > "$RUNNER_TEMP/no-epoch.smt2"
+          sed 's/(and remaining eligible (= nextEpoch fence2))/(and eligible (= nextEpoch fence2))/' verification/cbc-safety.smt2 > "$RUNNER_TEMP/no-pending.smt2"
+          z3 "$RUNNER_TEMP/no-epoch.smt2" > "$RUNNER_TEMP/no-epoch"
+          z3 "$RUNNER_TEMP/no-pending.smt2" > "$RUNNER_TEMP/no-pending"
+          test "$(sed -n '3p' "$RUNNER_TEMP/no-epoch")" = sat
+          test "$(sed -n '2p' "$RUNNER_TEMP/no-pending")" = sat

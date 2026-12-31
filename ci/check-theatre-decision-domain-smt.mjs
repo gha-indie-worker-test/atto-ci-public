@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const source=fileURLToPath(new URL('../formal/theatre-decision-domain-u64.smt2',import.meta.url));
+const run=spawnSync('z3',['-smt2',source],{encoding:'utf8',timeout:30000});
+assert.ifError(run.error);
+assert.equal(run.status,0,run.stderr);
+assert.equal(run.stderr.trim(),'');
+assert.deepEqual(run.stdout.trim().split(/\s+/),['unsat','unsat','unsat','unsat','sat','sat','sat','sat']);
+console.log('THEATRE_DOMAIN_SMT_PASS proved=4 counterexamples=4 width=64 guest_atto=0');

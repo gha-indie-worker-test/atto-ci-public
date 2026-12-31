@@ -1,0 +1,16 @@
+// Early exit releases the lease; the source resumes at the next item.
+pub susp fnc main(): void {
+  val Channel<int> ch = Channel.new<int>(16);
+  writech ch, 1;
+  writech ch, 2;
+  writech ch, 3;
+  writech ch, 4;
+  writech ch, 5;
+  val s = Stream.from_ch(ch);
+  for await const v of s.map(|int x| -> x * 2).async_iter() {
+    stdio.stdout.write(v);
+    if v == 4; do break; fi
+  }
+  val step = await s.async_iter().next();
+  stdio.stdout.write(step.value);
+}

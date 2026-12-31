@@ -1,0 +1,33 @@
+name: "Theatre suspension token reuse (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreSuspensionTokens.cpp'
+      - 'formal/TheatreSuspensionTokenReference.mjs'
+      - '.github/workflows/theatre-suspension-token.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreSuspensionTokens.cpp'
+      - 'formal/TheatreSuspensionTokenReference.mjs'
+      - '.github/workflows/theatre-suspension-token.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute bounded token model
+        run: node formal/TheatreSuspensionTokenReference.mjs
+      - name: Execute fixed capacity native suspension witness
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreSuspensionTokens.cpp -o "$RUNNER_TEMP/witness"
+            timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -E '^generations=65535 stale_checks=196602 forced_rearms=65535 races=1000 claimed=[0-9]+ rearmed=[0-9]+ denied=[0-9]+ ordinary_new_calls=0$' "$RUNNER_TEMP/receipt"
+          done

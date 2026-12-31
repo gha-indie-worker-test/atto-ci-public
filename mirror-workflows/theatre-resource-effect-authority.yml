@@ -1,0 +1,21 @@
+name: Theatre resource effect authority
+on:
+  pull_request:
+    paths: ['formal/TheatreResourceEffectAuthority.smt2','.github/workflows/theatre-resource-effect-authority.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          z3 -T:30 -smt2 formal/TheatreResourceEffectAuthority.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/proof"

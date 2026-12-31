@@ -1,0 +1,29 @@
+name: External receipt symbolic induction
+on:
+  pull_request:
+    paths:
+      - 'formal/external-receipt-induction.smt2'
+      - '.github/workflows/external-receipt-induction.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and run symbolic obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:20 formal/external-receipt-induction.smt2 > "$RUNNER_TEMP/verdicts"
+          { for i in $(seq 1 14); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/verdicts"
+          cat "$RUNNER_TEMP/verdicts"

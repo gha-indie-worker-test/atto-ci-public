@@ -1,0 +1,36 @@
+name: Physical receipt capture v2
+on:
+  pull_request:
+    paths: ['formal/physical-receipt-capture-v2*.mjs', '.github/workflows/physical-receipt-capture-v2.yml']
+  push:
+    branches: [main]
+    paths: ['formal/physical-receipt-capture-v2*.mjs', '.github/workflows/physical-receipt-capture-v2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute capture oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for src in formal/physical-receipt-capture-v2.mjs formal/physical-receipt-capture-v2.test.mjs; do
+            test "$(git hash-object --no-filters "$src")" = "$(git rev-parse "HEAD:$src")"
+          done
+          timeout 120 node formal/physical-receipt-capture-v2.test.mjs | tee "$RUNNER_TEMP/capture-v2.json"
+          node --input-type=module - "$RUNNER_TEMP/capture-v2.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[2],'utf8')),{"baseline":{"cases":40342,"permutations":40320,"legal":16,"illegal":40304,"directed":22},"detected":["ignore-pin-token","allow-pin-replay","release-with-live-pins","ignore-ledger","ignore-sequence","accept-pending-as-final","ignore-owner","ignore-generation"]});
+          console.log('PHYSICAL_RECEIPT_CAPTURE_V2_PASS');
+          JS
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

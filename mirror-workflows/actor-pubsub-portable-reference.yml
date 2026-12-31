@@ -1,0 +1,32 @@
+name: Portable pubsub reference core (not guest parity)
+on:
+  pull_request:
+    paths:
+      - 'contracts/v1/actor-pubsub/**'
+      - 'docs/ACTOR_PUBSUB*.md'
+      - 'models/actor-pubsub-portable-v1.mjs'
+      - 'src/actor-pubsub-evidence-v1.mjs'
+      - 'tests/actor-pubsub*.test.mjs'
+      - 'tests/actor-group-incarnation-churn-20261108.test.mjs'
+      - '.github/workflows/actor-pubsub-portable-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute reference suite
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          timeout 90s node --test tests/actor-pubsub*.test.mjs tests/actor-group-incarnation-churn-20261108.test.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"

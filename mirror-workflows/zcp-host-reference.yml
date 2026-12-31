@@ -1,0 +1,28 @@
+name: ZCP host reference (not guest qualification)
+on:
+  pull_request:
+    paths:
+      - 'reference/zcp/**'
+      - '.github/workflows/zcp-host-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record exact checkout
+        run: git rev-parse HEAD
+      - name: Run host reference suites
+        run: bash reference/zcp/run.sh
+      - name: Compile and smoke-test positional I/O
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          rustc --edition=2021 -O reference/zcp/parallel_io.rs -o "$tmp/bench"
+          dd if=/dev/urandom of="$tmp/input" bs=1024 count=65 status=none
+          "$tmp/bench" "$tmp/input"
+          echo "HOST_ONLY; no guest or performance qualification"

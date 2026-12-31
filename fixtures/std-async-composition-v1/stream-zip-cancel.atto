@@ -1,0 +1,21 @@
+// Cancelling a half-built row revokes the open pull.
+pub susp fnc main(): void {
+  val Channel<int> a = Channel.new<int>(8);
+  writech a, 1;
+  val Channel<int> b = Channel.new<int>(8);
+  let Future<void> t = task {
+    val r = await Stream.zip(Stream.from_ch(a), Stream.from_ch(b)).collect(5);
+    return;
+  };
+  let mut int i = 0;
+  while i < 300 {
+    rt cooperate;
+    i = i + 1;
+  }
+  t.cancel();
+  stdio.stdout.write(await t.get_done());
+  writech a, 2;
+  writech b, 3;
+  stdio.stdout.write(readch a);
+  stdio.stdout.write(readch b);
+}

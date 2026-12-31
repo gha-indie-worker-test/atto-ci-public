@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtempSync,writeFileSync,readFileSync,readdirSync,rmSync,realpathSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {previewPortableFix} from '../src/portable-fix-preview-v1.mjs';
+import {parseStrictJsonl} from '../src/structured-json-observability-v1.mjs';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const compiler=process.env.ATTO_RUST_COMPILER;
+const compilerDigest=process.env.ATTO_RUST_COMPILER_SHA256;
+const compilerGit=process.env.ATTO_RUST_COMPILER_GIT;
+const original='pub fnc main(): int { return true; }';
+const file='main.atto';
+const start=Buffer.byteLength(original.slice(0,original.indexOf('true')));
+const sourceDigest=hash(original);
+test('actual compiler repair recheck consumes exact shared preview, not declared success',t=>{
+  assert.ok(compiler&&compilerDigest&&compilerGit,'actual compiler, executable digest and Git identity required');
+  assert.match(compilerGit,/^[0-9a-f]{40}$/);
+  const binary=realpathSync(compiler);
+  assert.equal(hash(readFileSync(binary)),compilerDigest);
+  const root=mkdtempSync(join(tmpdir(),'atto-repair-real-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const oldPath=join(root,'original.atto'),candidatePath=join(root,'candidate.atto');
+  writeFileSync(oldPath,original);
+  const run=(args,exit)=>{
+    const r=spawnSync(binary,args,{cwd:root,timeout:15000,maxBuffer:1048576,stdio:['ignore','pipe','pipe']});
+    assert.equal(r.error,undefined);assert.equal(r.signal,null);assert.equal(r.status,exit,r.stderr.toString());
+    assert.equal(r.stderr.length,0);
+    const records=parseStrictJsonl(r.stdout);assert.equal(records.length,1);
+    return records[0];
+  };
+  const before=run(['--diagnostics-v2',oldPath,file,compilerGit],1);
+  assert.equal(before.source_sha256,sourceDigest);
+  assert.equal(before.outcome,'rejected');
+  assert.equal(before.diagnostics[0].code,'E_TYPE');
+  assert.deepEqual([before.diagnostics[0].expected,before.diagnostics[0].actual],['int','bool']);
+  for(const [replacement,exit] of [['42',0],['missing',1]]){
+    const fix={title:'Replace incompatible expression',applicability:'maybe-incorrect',edits:[{span:{file,startByte:start,endByte:start+4},replacement}]};
+    const preview=previewPortableFix({source:original,file,expectedSourceSha256:sourceDigest,fix});
+    assert.equal(preview.canApply,false);assert.equal(preview.verifiedApplicability,false);
+    assert.equal(preview.proposedSource,original.replace('true',replacement));
+    const planDigest=hash(JSON.stringify({file,originalSha256:sourceDigest,proposedSha256:preview.proposedSha256,fix}));
+    writeFileSync(candidatePath,preview.proposedSource);
+    const recheck=run(['--diagnostics-recheck-v1',oldPath,candidatePath,file,compilerGit,planDigest],exit);
+    assert.equal(recheck.schema,'atto-compiler-repair-recheck-v1');
+    assert.equal(recheck.mode,'closed-browser-posix-v1');
+    assert.equal(recheck.profile_compliance,'NOT_VERIFIED');
+    assert.equal(recheck.plan_sha256,planDigest);
+    assert.deepEqual(recheck.before,before);
+    const after=run(['--diagnostics-v2',candidatePath,file,compilerGit],exit);
+    assert.deepEqual(recheck.after,after);
+    assert.equal(after.source_sha256,preview.proposedSha256);
+    assert.equal(after.outcome,exit===0?'accepted':'rejected');
+    for(const k of ['schema','unit','compiler','compiler_version','compiler_git_sha','backend','target','profile_compliance'])
+      assert.equal(after[k],before[k],k);
+    assert.deepEqual(after.diagnostics.map(d=>d.code),exit===0?[]:['E_UNBOUND']);
+    assert.equal(readFileSync(oldPath,'utf8'),original);
+    assert.equal(readFileSync(candidatePath,'utf8'),preview.proposedSource);
+    assert.deepEqual(readdirSync(root).sort(),['candidate.atto','original.atto']);
+    assert.throws(()=>previewPortableFix({source:original+' ',file,expectedSourceSha256:sourceDigest,fix}),/STALE_SOURCE/);
+  }
+  assert.equal(hash(readFileSync(binary)),compilerDigest);
+});

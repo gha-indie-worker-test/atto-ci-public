@@ -1,0 +1,36 @@
+name: Physical allocator receipt reconciliation
+on:
+  pull_request:
+    paths: ['formal/physical-receipt-capture-v2.mjs','formal/physical-receipt-physical-reconciliation-v1*.mjs','.github/workflows/physical-receipt-physical-reconciliation-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/physical-receipt-capture-v2.mjs','formal/physical-receipt-physical-reconciliation-v1*.mjs','.github/workflows/physical-receipt-physical-reconciliation-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute allocator reconciliation
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for src in formal/physical-receipt-capture-v2.mjs formal/physical-receipt-physical-reconciliation-v1.mjs formal/physical-receipt-physical-reconciliation-v1.test.mjs; do
+            test "$(git hash-object --no-filters "$src")" = "$(git rev-parse "HEAD:$src")"
+          done
+          timeout 60 node formal/physical-receipt-physical-reconciliation-v1.test.mjs | tee "$RUNNER_TEMP/physical-reconciliation.json"
+          node --input-type=module - "$RUNNER_TEMP/physical-reconciliation.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[2],'utf8')), {baseline:{cases:24},detected:['ignore-counter','ignore-live-charge','ignore-physical-anchors']});
+          console.log('PHYSICAL_ALLOCATOR_RECONCILIATION_REFERENCE_PASS');
+          JS
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

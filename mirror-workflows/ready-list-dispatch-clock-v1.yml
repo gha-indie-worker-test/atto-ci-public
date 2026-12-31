@@ -1,0 +1,32 @@
+name: Ready-list dispatch clock abstract proof
+on:
+  pull_request:
+    paths:
+      - 'formal/ready-list-bounded-dispatch-clock-v1.smt2'
+      - 'models/ready-list-dispatch-clock-v1.mjs'
+      - '.github/workflows/ready-list-dispatch-clock-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/ready-list-bounded-dispatch-clock-v1.smt2'
+      - 'models/ready-list-dispatch-clock-v1.mjs'
+      - '.github/workflows/ready-list-dispatch-clock-v1.yml'
+permissions:
+  contents: read
+jobs:
+  abstract-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check symbolic verdicts and finite identity clock model
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          actual="$(timeout 90 z3 formal/ready-list-bounded-dispatch-clock-v1.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat)"
+          timeout 60 node models/ready-list-dispatch-clock-v1.mjs | tee "$RUNNER_TEMP/clock.log"
+          grep -Fx 'READY_LIST_CLOCK_PASS {"profiles":20,"states":2940,"edges":12760,"services":960,"checks":2940,"defects":{"budgetReset":1960,"frontRequeue":1980,"headBypass":900,"lateTick":980,"frontAdmission":550}}' "$RUNNER_TEMP/clock.log"

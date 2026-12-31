@@ -1,0 +1,116 @@
+; Concrete address arithmetic of Rust's opt-in growing Array emitter
+; c6957771ba5ce4da75f66ebe9bc30792bba59ca2.
+; Mathematical integer projection of the emitted i32/i64 operations; all
+; intermediate addresses are proven small enough to avoid i32 wrap.
+(set-logic QF_LIA)
+(declare-const cap Int)
+(declare-const len Int)
+(declare-const base Int)
+(declare-const used Int)
+(declare-const budget Int)
+(declare-const index Int)
+(declare-const off Int)
+(define-fun capacity ((c Int)) Bool (or (= c 1) (= c 2) (= c 4) (= c 8) (= c 16)))
+(define-fun inv ((c Int) (l Int) (b Int) (u Int)) Bool
+ (and (capacity c) (<= 0 l) (<= l c)
+      (= b (- (* 8 c) 8)) (= u (- (* 16 c) 8))
+      (<= 0 b) (<= u budget) (<= budget 248)))
+(assert (and (<= 8 budget) (<= budget 248) (inv cap len base used)
+             (<= (- 9223372036854775808) index) (<= index 9223372036854775807)
+             (<= 0 off) (< off 8)))
+(define-fun nextcap () Int (* 2 cap))
+(define-fun nextused () Int (+ used (* 8 nextcap)))
+(define-fun grow () Bool (and (= len cap) (< cap 16) (<= nextused budget)))
+(define-fun append () Bool (or (< len cap) grow))
+(define-fun nc () Int (ite grow nextcap cap))
+(define-fun nb () Int (ite grow used base))
+(define-fun nu () Int (ite grow nextused used))
+(define-fun nl () Int (ite append (+ len 1) len))
+(define-fun valid () Bool (and (<= 0 index) (< index len)))
+(define-fun addr () Int (+ base (* 8 (mod index 4294967296)) off))
+(define-fun writeaddr () Int (+ nb (* 8 len) off))
+; initial frame invariant for budget-admitted run
+(push)
+(assert (not (inv 1 0 0 8)))
+(check-sat)
+(pop)
+; inductive state after append or denial
+(push)
+(assert (not (inv nc nl nb nu)))
+(check-sat)
+(pop)
+; copy source ends exactly at destination
+(push)
+(assert (and grow (distinct (+ base (* 8 cap)) used)))
+(check-sat)
+(pop)
+; copy destination fits new charge
+(push)
+(assert (and grow (> (+ used (* 8 cap)) nextused)))
+(check-sat)
+(pop)
+; growth scrub cannot overlap destination
+(push)
+(assert (and grow (> (+ base (* 8 cap)) nb)))
+(check-sat)
+(pop)
+; checked signed index narrowing remains identical
+(push)
+(assert (and valid (distinct (mod index 4294967296) index)))
+(check-sat)
+(pop)
+; checked read/write byte lies within admitted old extent
+(push)
+(assert (and valid (or (< addr base) (>= addr used))))
+(check-sat)
+(pop)
+; append byte lies inside new admitted extent
+(push)
+(assert (and append (or (< writeaddr nb) (>= writeaddr nu))))
+(check-sat)
+(pop)
+; all live offsets fit fixed 64KiB page
+(push)
+(assert (or (< nb 0) (> nu 65536) (> nu 4294967295)))
+(check-sat)
+(pop)
+; all touched bytes covered by final prefix scrub
+(push)
+(assert (and append (or (< writeaddr 0) (>= writeaddr nu))))
+(check-sat)
+(pop)
+; denial preserves allocation state
+(push)
+(assert (and (not append) (or (distinct nc cap) (distinct nb base) (distinct nu used) (distinct nl len))))
+(check-sat)
+(pop)
+; capacity exhaustion cannot grow
+(push)
+(assert (and (= cap 16) grow))
+(check-sat)
+(pop)
+; feasible first growth
+(push)
+(assert (and grow (= cap 1) (= nextused 24)))
+(check-sat)
+(pop)
+; feasible final growth
+(push)
+(assert (and grow (= cap 8) (= nextused 248)))
+(check-sat)
+(pop)
+; feasible full budget denial
+(push)
+(assert (and (= cap 8) (= len 8) (= budget 247) (not append)))
+(check-sat)
+(pop)
+; feasible full-width index rejection
+(push)
+(assert (and (= index 4294967296) (not valid)))
+(check-sat)
+(pop)
+; feasible final cell append
+(push)
+(assert (and append (= cap 16) (= len 15) (= writeaddr 247)))
+(check-sat)
+(pop)

@@ -1,0 +1,32 @@
+// A14: stages compose. The first stage closing b ends the second stage.
+susp fnc dbl(int x): int { rt cooperate; return x * 2; }
+susp fnc inc(int x): int { rt cooperate; return x + 1; }
+pub susp fnc main(): void {
+  val Channel<int> a = Channel.new<int>(1);
+  val Channel<int> b = Channel.new<int>(1);
+  val Channel<int> c = Channel.new<int>(1);
+  let Future<void> producer = task {
+    let mut int i = 1;
+    while i <= 4 {
+      writech a, i;
+      i = i + 1;
+    }
+    a.close();
+    return;
+  };
+  val Future<int> first = Future.map_limit(a, 3, dbl, b);
+  val Future<int> second = Future.map_limit(b, 2, inc, c);
+  let mut int n = 0;
+  while n < 4 {
+    stdio.stdout.write(readch c);
+    stdio.stdout.write(" ");
+    n = n + 1;
+  }
+  await producer;
+  stdio.stdout.write("|");
+  stdio.stdout.write(await first);
+  stdio.stdout.write(",");
+  stdio.stdout.write(await second);
+  stdio.stdout.write("|closed=");
+  stdio.stdout.write(c.is_closed());
+}

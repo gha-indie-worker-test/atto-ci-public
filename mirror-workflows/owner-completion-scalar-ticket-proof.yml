@@ -1,0 +1,29 @@
+name: Owner completion scalar ticket bitvector proof
+on:
+  pull_request:
+    paths:
+      - 'formal/owner-completion-scalar-ticket.smt2'
+      - '.github/workflows/owner-completion-scalar-ticket-proof.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and replay bitvector obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:20 formal/owner-completion-scalar-ticket.smt2 > /tmp/atto-verdicts
+          { for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > /tmp/atto-expected
+          diff -u /tmp/atto-expected /tmp/atto-verdicts
+          cat /tmp/atto-verdicts

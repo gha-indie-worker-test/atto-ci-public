@@ -1,0 +1,35 @@
+name: Nested deadline stack abstract SMT
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/nested-deadline-stack-v1.*'
+      - '.github/workflows/nested-deadline-stack-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Replay exact abstract model
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git rev-parse HEAD HEAD^{tree}
+          model=verification/formal/nested-deadline-stack-v1.smt2
+          echo "1e83af8ebc3d5154c01e3bee8a5b06d62f9b3fd06ee519db4563abb099434c18  $model" | sha256sum -c -
+          z3 --version
+          actual="$(mktemp)"
+          trap 'rm -f "$actual"' EXIT
+          z3 -smt2 "$model" > "$actual"
+          diff -u verification/formal/nested-deadline-stack-v1.expected "$actual"
+          cat "$actual"
+          echo 'MODEL_ONLY: 6 UNSAT, 3 mutant SAT, 2 transition SAT; NOT_COMPILER_CERTIFIED'

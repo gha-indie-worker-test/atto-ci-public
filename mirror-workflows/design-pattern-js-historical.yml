@@ -1,0 +1,42 @@
+name: Historical design pattern JS ESM diagnostic (non-qualifying)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  js-esm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require same-repository source
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -eu
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test -n "$HEAD_ID"
+            test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+            test "$HEAD_ID" = "$REPO_ID"
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch public pinned JS compiler
+        run: |
+          git clone --no-checkout https://github.com/atto-lang/atto-source.js.git "$RUNNER_TEMP/pattern-js"
+          git -C "$RUNNER_TEMP/pattern-js" checkout --detach d879ca4ee1475869afaa49d9b4b9a63f3afeb2ab
+          test "$(git -C "$RUNNER_TEMP/pattern-js" rev-parse HEAD^{tree})" = 51d1d3ad1ef4f8eb96a2c7b49b4c18106587fb29
+      - name: Execute historical pin (diagnostic only; no parity promotion)
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node --test tests/design-pattern-guests-v1-source.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/pattern-js" node tests/design-pattern-js-runner.mjs

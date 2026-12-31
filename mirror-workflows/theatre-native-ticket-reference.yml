@@ -1,0 +1,35 @@
+name: "Theatre independent native ticket reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreReusableFanoutTicketNativeReference.cpp'
+      - 'fixtures/theatre-fanout-ticket-v1/**'
+      - '.github/workflows/theatre-native-ticket-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreReusableFanoutTicketNativeReference.cpp'
+      - 'fixtures/theatre-fanout-ticket-v1/**'
+      - '.github/workflows/theatre-native-ticket-reference.yml'
+permissions:
+  contents: read
+jobs:
+  native-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Convert shared JSON vectors to native replay input
+        run: |
+          node -e 'const a=require("./fixtures/theatre-fanout-ticket-v1/traces.json");const codes=["REJECTED","CLOSED","RESERVED","COMMITTED","CANCELLED","DELIVERED","DISCARDED"];if(a.version!==1||a.cases.length!==3)throw Error("fixture profile");let n=0;for(const c of a.cases){console.log("reset");for(const [op,want] of c.steps){if(!codes.includes(want))throw Error("unknown result");console.log(op.op,op.slot??0,op.epoch??0,op.mask??op.recipient??0,codes.indexOf(want));n++;}}if(n!==20)throw Error("fixture size");' > "$RUNNER_TEMP/ticket-input"
+      - name: Strict optimized and UBSan native execution
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -fsanitize=undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++17 -Wall -Wextra -Werror -pedantic $flags formal/TheatreReusableFanoutTicketNativeReference.cpp -o "$RUNNER_TEMP/ticket-reference"
+            "$RUNNER_TEMP/ticket-reference" < "$RUNNER_TEMP/ticket-input" | tee "$RUNNER_TEMP/ticket-output"
+            grep -Fx 'states=226 transitions=8362 rejected=7817 drains=148 maxRank=4' "$RUNNER_TEMP/ticket-output"
+            grep -Fx 'cases=3 traceSteps=20' "$RUNNER_TEMP/ticket-output"
+          done

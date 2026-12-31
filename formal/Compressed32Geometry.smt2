@@ -1,0 +1,33 @@
+; Restricted compressed32 geometry: word 0 reserved, offset=(word-1)*8.
+; Mathematical integers: implementation needs widened checked arithmetic.
+(set-logic QF_LIA)
+(define-fun maxword () Int 4294967295)
+(define-fun span () Int 34359738360)
+(declare-const word Int)
+(declare-const offset Int)
+(declare-const capacity Int)
+(declare-const width Int)
+(define-fun validword () Bool (and (<= 1 word maxword)))
+(define-fun decode () Int (* 8 (- word 1)))
+(define-fun validoffset () Bool (and (<= 0 offset (- span 8)) (= (mod offset 8) 0)))
+(define-fun encode () Int (+ (div offset 8) 1))
+(define-fun geometry () Bool (and validword (<= 0 capacity span) (< 0 width)))
+(define-fun guarded () Bool (and geometry (<= decode capacity) (<= width (- capacity decode))))
+(define-fun oracle () Bool (and geometry (<= (+ decode width) capacity)))
+; Obligations: both codec round trips, valid range, bounds equivalence.
+(push)(assert validword)(assert (or (< decode 0) (> decode (- span 8)) (distinct (mod decode 8) 0) (distinct (+ (div decode 8) 1) word)))(check-sat)(pop)
+(push)(assert validoffset)(assert (or (< encode 1) (> encode maxword) (distinct (* 8 (- encode 1)) offset)))(check-sat)(pop)
+(push)(assert (distinct guarded oracle))(check-sat)(pop)
+(push)(assert guarded)(assert (or (< decode 0) (> (+ decode width) span)))(check-sat)(pop)
+(push)(assert (= word 0))(assert guarded)(check-sat)(pop)
+(push)(assert (= width 0))(assert guarded)(check-sat)(pop)
+(push)(assert (> capacity span))(assert guarded)(check-sat)(pop)
+; Distinct valid words cannot alias their decoded starting offsets.
+(declare-const other Int)
+(push)(assert validword)(assert (<= 1 other maxword))(assert (distinct word other))(assert (= decode (* 8 (- other 1))))(check-sat)(pop)
+; Controls: last word, high-bit word, zero offset, one-past rejection, truncation witness.
+(push)(assert (= word maxword))(assert (= capacity span))(assert (= width 8))(assert guarded)(assert (= (+ decode width) span))(check-sat)(pop)
+(push)(assert (= word 2147483648))(assert (= capacity span))(assert (= width 1))(assert guarded)(check-sat)(pop)
+(push)(assert (= word 1))(assert (= decode 0))(assert (= capacity 8))(assert (= width 8))(assert guarded)(check-sat)(pop)
+(push)(assert (= word maxword))(assert (= capacity span))(assert (= width 9))(assert (not guarded))(check-sat)(pop)
+(push)(assert validword)(assert (>= decode 4294967296))(assert (distinct (mod decode 4294967296) decode))(check-sat)(pop)

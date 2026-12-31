@@ -1,0 +1,137 @@
+; Two-owner serialized model of compiled task backing runner.
+; One turn at a time in trusted single-agent host. Numeric ticket identities
+; abstract fresh object identities; no claim of timer scheduler correctness.
+; phase 0 vacant, 1 new, 2 running, 3 pending, 4 scrubbing, 5 terminal,
+; 6 quarantined. Receipt is retained until successful scrub/discard.
+(set-logic QF_LIA)
+(declare-const phase Int)
+(declare-const token Int)
+(declare-const next Int)
+(declare-const offered Int)
+(declare-const charge Bool)
+(declare-const peer Bool)
+(declare-const op Int)
+(declare-const turns Int)
+(define-fun inv ((p Int)(t Int)(n Int)(c Bool)(v Int)) Bool
+ (and (<= 0 p) (<= p 6) (<= 1 n) (<= 0 t) (< t n)
+      (= (> t 0) (= p 3))
+      (= c (or (= p 1) (= p 2) (= p 3) (= p 4) (= p 6)))
+      (<= 0 v) (<= v 256)))
+(assert (inv phase token next charge turns))
+(define-fun open () Bool (and (= op 0) (= phase 0)))
+(define-fun start () Bool (and (= op 1) (= phase 1)))
+(define-fun resume () Bool (and (= op 2) (= phase 3) (= offered token) (> offered 0)))
+(define-fun enter () Bool (or start resume))
+(define-fun limit () Bool (and enter (= turns 256)))
+(define-fun running () Bool (and enter (not limit)))
+(define-fun suspend () Bool (and (= op 3) (= phase 2)))
+(define-fun done () Bool (and (= op 4) (= phase 2)))
+(define-fun stop () Bool (and (= op 5) (or (= phase 1) (= phase 3))))
+(define-fun trap () Bool (and (= op 6) (= phase 2)))
+(define-fun settle () Bool (and (= op 7) (= phase 4)))
+(define-fun fail () Bool (and (= op 8) (= phase 4)))
+(define-fun cleanup () Bool (or done stop trap limit))
+(define-fun np () Int
+ (ite open 1 (ite running 2 (ite suspend 3 (ite cleanup 4 (ite settle 5 (ite fail 6 phase)))))))
+(define-fun nt () Int (ite suspend next (ite (or enter cleanup) 0 token)))
+(define-fun nn () Int (ite suspend (+ next 1) next))
+(define-fun nc () Bool (or open (and charge (not settle))))
+(define-fun nv () Int (ite running (+ turns 1) turns))
+(define-fun accepted () Bool (or open enter suspend done stop trap settle fail))
+(define-fun total () Int (+ (ite charge 16 0) (ite peer 16 0)))
+(define-fun newtotal () Int (+ (ite nc 16 0) (ite peer 16 0)))
+; inductive preservation
+(push)
+(assert (not (inv np nt nn nc nv)))
+(check-sat)
+(pop)
+; stale wake ticket does not resume
+(push)
+(assert (and (= op 2) (distinct offered token) resume))
+(check-sat)
+(pop)
+; zero wake ticket cannot enter
+(push)
+(assert (and (= op 2) (= offered 0) resume))
+(check-sat)
+(pop)
+; current ticket consumed on enter
+(push)
+(assert (and resume (distinct nt 0)))
+(check-sat)
+(pop)
+; new ticket never aliases earlier identity
+(push)
+(assert (and suspend (< nt next)))
+(check-sat)
+(pop)
+; stop cannot reclaim running turn
+(push)
+(assert (and (= phase 2) stop))
+(check-sat)
+(pop)
+; pending and running retain full debit
+(push)
+(assert (and (or (= np 2) (= np 3)) (not nc)))
+(check-sat)
+(pop)
+; release only after cleanup confirmation
+(push)
+(assert (and charge (not nc) (distinct phase 4)))
+(check-sat)
+(pop)
+; quarantine cannot resume or refund
+(push)
+(assert (and (= phase 6) (or resume (not nc) (distinct np 6))))
+(check-sat)
+(pop)
+; terminal cannot reopen
+(push)
+(assert (and (= phase 5) (or nc (distinct np 5))))
+(check-sat)
+(pop)
+; peer capacity conserved
+(push)
+(assert (or (< newtotal (ite peer 16 0)) (> newtotal 32)))
+(check-sat)
+(pop)
+; turn budget cannot overflow
+(push)
+(assert (> nv 256))
+(check-sat)
+(pop)
+; denied stutter
+(push)
+(assert (and (not accepted) (or (distinct np phase) (distinct nt token) (distinct nn next) (distinct nc charge) (distinct nv turns))))
+(check-sat)
+(pop)
+; possible start
+(push)
+(assert (and start (= np 2) nc))
+(check-sat)
+(pop)
+; possible pending
+(push)
+(assert (and suspend (= np 3) (> nt 0) nc))
+(check-sat)
+(pop)
+; possible stop retaining debt
+(push)
+(assert (and stop (= np 4) nc))
+(check-sat)
+(pop)
+; possible peer-only refund
+(push)
+(assert (and settle peer (= newtotal 16)))
+(check-sat)
+(pop)
+; possible limit after 256 turns
+(push)
+(assert (and limit (= np 4) nc))
+(check-sat)
+(pop)
+; possible quarantine
+(push)
+(assert (and fail (= np 6) nc))
+(check-sat)
+(pop)

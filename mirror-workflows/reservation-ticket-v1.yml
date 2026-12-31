@@ -1,0 +1,35 @@
+name: Abstract reservation ticket accounting
+on:
+  pull_request:
+    paths:
+      - formal/reservation-ticket-v1.smt2
+      - .github/workflows/reservation-ticket-v1.yml
+  push:
+    branches: ['proof/reservation-ticket-v1-20261202']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source and replay model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          test "$(git hash-object formal/reservation-ticket-v1.smt2)" = 5a4da6f7d33e7950da606f45de9fac2355845011
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          result="$(timeout 30 z3 -smt2 formal/reservation-ticket-v1.smt2)"
+          printf '%s\n' "$result"
+          test "$(printf '%s\n' "$result" | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat unsat unsat sat sat sat sat'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'ABSTRACT_RESERVATION_TICKET_PASS unsat=7 sat=4'

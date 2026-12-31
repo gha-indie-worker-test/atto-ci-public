@@ -1,0 +1,24 @@
+name: Owner free FIFO refinement reference
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-owner-free-fifo-refinement.mjs'
+      - '.github/workflows/owner-free-fifo-refinement.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and replay bounded differential model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node formal/verify-owner-free-fifo-refinement.mjs

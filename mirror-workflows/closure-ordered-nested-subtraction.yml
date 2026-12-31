@@ -1,0 +1,27 @@
+name: Ordered nested scalar subtraction reference
+on:
+  pull_request:
+    paths: ['formal/closure-ordered-nested-subtraction-v1.smt2', '.github/workflows/closure-ordered-nested-subtraction.yml']
+  push:
+    branches: [main]
+    paths: ['formal/closure-ordered-nested-subtraction-v1.smt2', '.github/workflows/closure-ordered-nested-subtraction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact ordered subtraction reference
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60s z3 formal/closure-ordered-nested-subtraction-v1.smt2 > "$RUNNER_TEMP/proof.log" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          cat "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat | diff - "$RUNNER_TEMP/proof.log"

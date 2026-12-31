@@ -1,0 +1,45 @@
+name: Receipt admission retirement product oracle
+on:
+  pull_request:
+    paths: ['formal/ReceiptAdmissionRetirement*.mjs', '.github/workflows/receipt-admission-retirement-product-oracle.yml']
+  push:
+    branches: [main]
+    paths: ['formal/ReceiptAdmissionRetirement*.mjs', '.github/workflows/receipt-admission-retirement-product-oracle.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute independent product oracle and compare reference census
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for src in formal/ReceiptAdmissionRetirementReference.mjs formal/ReceiptAdmissionRetirementProductOracle.mjs; do
+            test "$(git hash-object "$src")" = "$(git rev-parse "HEAD:$src")"
+          done
+          timeout 120 node formal/ReceiptAdmissionRetirementProductOracle.mjs | tee "$RUNNER_TEMP/product.json"
+          node --input-type=module - "$RUNNER_TEMP/product.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8')).results;
+          assert.deepEqual(r.map(x=>x.states),[21,149,1071,7793,57351]);
+          assert.deepEqual(r.map(x=>x.edges),[34,381,3733,34361,305813]);
+          assert.deepEqual(r.map(x=>x.stutters),[10,144,1572,15408,142900]);
+          assert.deepEqual(r.map(x=>x.publishedStates),[7,49,343,2401,16807]);
+          assert.deepEqual(r.map(x=>x.dead),[0,0,0,0,0]);
+          assert.deepEqual(r.map(x=>x.maxRank),[5,8,11,14,17]);
+          console.log('RECEIPT_PRODUCT_ORACLE_PASS');
+          JS
+          test "$(git hash-object formal/ReceiptAdmissionRetirementCountOracle.mjs)" = ca332e176ea115c6e695ffe372e4b82e0874035b
+          timeout 120 node formal/ReceiptAdmissionRetirementCountOracle.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

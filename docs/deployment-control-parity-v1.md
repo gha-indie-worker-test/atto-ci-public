@@ -1,0 +1,9 @@
+# Deployment control parity v1
+
+Candidate portable host reference for nine runtime backends. The JSON registry contains twenty-six cases; the executable model covers only exact retry, key rebinding, stale process generation, restart and durable effect count. It assumes atomic durable settlement, two keys, two generations and two payloads. It does not model network, persistence failure, authorization, placement or migration. Other cases are required future runtime/provider tests, not passes. Run `node tests/deployment-control-parity-v1.model.mjs`. Backend status remains NOT_EXECUTED until exact-head compiled runtime tests and negative controls are recorded. No private source or implementation copied here.
+
+Operation recovery adds an independent two-key finite-state model: authenticated read-only lookups, unknown-key handling, response identity and unauthorized denial. It models durable intent/effect/receipt states, not SQLite or transport implementation. Run `node tests/deployment-control-recovery-v1.model.mjs`. Missing local records cannot establish absence of external effects. All nine backend statuses remain NOT_EXECUTED.
+
+Desired revision admission adds an independently authored finite-state model (two target values, bounded revisions and keys, two boot generations). It checks stale CAS denial, pending reservation preservation, recovery identity and fail-closed settlement; it is not a SQLite implementation or distributed liveness proof.
+
+Observation freshness model checks boundary timestamps (including u64 maximum), exact boot/key identity and receipt ordering against an independent mathematical predicate. Fixed 5,000 ms candidate budget; synchronized trusted clocks are an explicit assumption. A freshness check does not authenticate the source. Competing-controller native storage tests remain separate from this arithmetic model.

@@ -1,0 +1,61 @@
+name: Quarantine reservation debt proof
+on:
+  pull_request:
+    paths: ['formal/QuarantineReservationDebt.smt2', '.github/workflows/quarantine-reservation-debt.yml']
+  push:
+    branches: [main, 'formal/quarantine-reservation-debt-20261204']
+    paths: ['formal/QuarantineReservationDebt.smt2', '.github/workflows/quarantine-reservation-debt.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact source and solver
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/QuarantineReservationDebt.smt2)" = 58d82cec856f82f3725582339a8143de0d8a2cb3
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Baseline and eight actual mutants
+        run: |
+          set -euo pipefail
+          file=formal/QuarantineReservationDebt.smt2
+          timeout 30s z3 -smt2 "$file" > "$RUNNER_TEMP/quarantine.out"
+          { for i in {1..12}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff - "$RUNNER_TEMP/quarantine.out"
+          model=$(cat "$file")
+          mutation() {
+            local old="$1" new="$2" query="$3" changed actual
+            changed=${model/"$old"/"$new"}
+            test "$changed" != "$model"
+            actual=$(printf '%s\n' "$changed" | timeout 30s z3 -in -smt2)
+            local -a results
+            mapfile -t results <<< "$actual"
+            test "${#results[@]}" -eq 17
+            for result in "${results[@]}"; do
+              case "$result" in sat|unsat) ;; *) exit 1;; esac
+            done
+            test "${results[query-1]}" = sat
+            echo "QUARANTINE_MUTANT_DETECTED query=$query"
+          }
+          mutation '(ite fail 1 0) (ite recover' '(ite fail 0 0) (ite recover' 2
+          mutation 'auth unpublished (> r 0)' 'auth (> r 0)' 3
+          mutation 'auth stopped (> i 0)' 'auth (> i 0)' 4
+          mutation 'auth stopped (> q 0)' 'auth (> q 0)' 4
+          mutation '(= op 1) auth (> r 0)' '(= op 1) (> r 0)' 5
+          mutation '(= i 0) (= q 0)))' '(= i 0)))' 6
+          mutation '(= op 0) live (not sealed)' '(= op 0) (not sealed)' 7
+          mutation '(< (+ r i q) cap)' '(<= (+ r i q) cap)' 8
+          git diff --exit-code HEAD --
+          echo 'QUARANTINE_DEBT_PASS 12 UNSAT 5 SAT 8 mutants'

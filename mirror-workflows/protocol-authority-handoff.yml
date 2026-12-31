@@ -1,0 +1,61 @@
+name: Protocol authority handoff (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/protocol-authority-handoff.smt2, .github/workflows/protocol-authority-handoff.yml]
+  push:
+    branches: [main]
+    paths: [verification/protocol-authority-handoff.smt2, .github/workflows/protocol-authority-handoff.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact solver transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/protocol-authority-handoff.smt2)" = fb0b42467eb0324538e096a62a43cb2d99041fe0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/protocol-authority-handoff.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          duplicate-prepare-excluded
+          unsat
+          prepare-then-abort-excluded
+          unsat
+          abort-then-prepare-excluded
+          unsat
+          admit-then-cancel-classification
+          unsat
+          cancel-before-admit-excluded
+          unsat
+          cancel-then-duplicate-settlement-excluded
+          unsat
+          foreign-ledger-neutral
+          unsat
+          stale-generation-neutral
+          unsat
+          stale-ordinal-neutral
+          unsat
+          ordinal-exhaustion-removes-authority
+          unsat
+          control-duplicate-prepare-without-transition
+          sat
+          control-cancel-ignores-admission
+          sat
+          control-ledger-omitted
+          sat
+          control-stale-ordinal-omitted
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"

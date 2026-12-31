@@ -1,0 +1,51 @@
+name: Compound quantity source guest parity (JS and Rust)
+on:
+  pull_request:
+    paths:
+      - 'lib/compound-*.mjs'
+      - '.github/workflows/compound-guest-parity.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'lib/compound-*.mjs'
+      - '.github/workflows/compound-guest-parity.yml'
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source head and fetch exact public compiler inputs
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='CORPUS_HEAD_TREE %H %T'
+          fetch_exact() {
+            local repo="$1" sha="$2" dir="$3"
+            git init -q "$dir"
+            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$repo.git" "$sha"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            git -C "$dir" fsck --full --strict --no-reflogs
+            test -z "$(git -C "$dir" status --porcelain)"
+            git -C "$dir" log -1 --format='COMPILER_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-source.js 443d4cc71c81c3eb2be3da2ec5909504d1d54eb5 "$RUNNER_TEMP/atto-js"
+          fetch_exact atto-source.rs 7405ebc70566271cf6ce22d5584adc3fb9c2c720 "$RUNNER_TEMP/atto-rust"
+      - name: Check corpus reference arithmetic
+        run: node --test lib/compound-dimension-reference.test.mjs lib/compound-scale-boundary-corpus.test.mjs
+      - name: Run actual generated JavaScript guests
+        run: node lib/compound-guest-check.mjs js "$RUNNER_TEMP/atto-js/src/program-v2.mjs"
+      - name: Build native Rust compiler
+        if: ${{ !cancelled() }}
+        run: cargo build --manifest-path "$RUNNER_TEMP/atto-rust/Cargo.toml" --locked --release --bin attoc
+      - name: Run actual generated Wasm guests
+        if: ${{ !cancelled() }}
+        run: node lib/compound-guest-check.mjs rust-wasm "$RUNNER_TEMP/atto-rust/target/release/attoc"

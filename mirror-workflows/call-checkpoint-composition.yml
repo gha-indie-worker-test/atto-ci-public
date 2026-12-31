@@ -1,0 +1,28 @@
+name: Call checkpoint summary arithmetic
+on:
+  pull_request:
+    paths:
+      - 'formal/call-checkpoint-composition-v1/composition.smt2'
+      - '.github/workflows/call-checkpoint-composition.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Check exact reference proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/call-checkpoint-composition-v1/composition.smt2)" = 9aa195c0b56003eb5cafbb7d50763b811724e3ca
+          z3 formal/call-checkpoint-composition-v1/composition.smt2 | tee /tmp/composition.out
+          test "$(paste -sd ' ' /tmp/composition.out)" = 'unsat unsat sat sat unsat unsat'

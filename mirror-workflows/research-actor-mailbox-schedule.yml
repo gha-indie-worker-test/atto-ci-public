@@ -1,0 +1,29 @@
+name: Actor mailbox research model (host only)
+on:
+  pull_request:
+    paths:
+      - 'models/research_actor_mailbox_schedule.rs'
+      - '.github/workflows/research-actor-mailbox-schedule.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute reference model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          rustc --version
+          rustc --edition=2021 --test -D warnings models/research_actor_mailbox_schedule.rs -o /tmp/actor-mailbox-schedule
+          /tmp/actor-mailbox-schedule --nocapture
+          echo 'ATTO_GUEST_EXECUTION=NOT_EXECUTED'

@@ -1,0 +1,29 @@
+name: Owner free FIFO symbolic cursors
+on:
+  pull_request:
+    paths:
+      - 'formal/owner-free-fifo-cursors.smt2'
+      - '.github/workflows/owner-free-fifo-cursors.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact head and execute symbolic cursor obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:20 formal/owner-free-fifo-cursors.smt2 > /tmp/atto-verdicts
+          { for i in $(seq 1 7); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; } > /tmp/atto-expected
+          diff -u /tmp/atto-expected /tmp/atto-verdicts
+          cat /tmp/atto-verdicts

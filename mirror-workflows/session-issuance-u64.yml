@@ -1,0 +1,49 @@
+name: Session issuance u64 (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/session-issuance-u64.smt2, .github/workflows/session-issuance-u64.yml]
+  push:
+    branches: [main]
+    paths: [verification/session-issuance-u64.smt2, .github/workflows/session-issuance-u64.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact model and transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/session-issuance-u64.smt2)" = 0b6529a2b07b7dfa5c6079ae505758a468acd948
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/session-issuance-u64.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          admission-equivalent-to-wide-oracle
+          unsat
+          inductive-bounds
+          unsat
+          accepted-id-strictly-increases
+          unsat
+          rejected-admission-neutral
+          unsat
+          last-id-single-winner
+          unsat
+          abort-cannot-reopen-exhausted-issuance
+          unsat
+          control-unchecked-increment-wraps
+          sat
+          control-refund-reopens-exhausted-issuance
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"

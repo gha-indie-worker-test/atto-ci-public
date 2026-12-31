@@ -1,0 +1,24 @@
+name: Paired budget receipt proof
+on:
+  pull_request:
+    paths: ['formal/PairedBudgetReceipts.smt2','.github/workflows/paired-budget-receipts.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          actual="$(z3 -T:30 formal/PairedBudgetReceipts.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"

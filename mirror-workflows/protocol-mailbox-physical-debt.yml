@@ -1,0 +1,29 @@
+name: Protocol mailbox physical debt (MODEL_ONLY)
+on:
+  pull_request:
+    paths: [models/protocol-mailbox-physical-debt-v1.mjs, .github/workflows/protocol-mailbox-physical-debt.yml]
+  push:
+    branches: [main]
+    paths: [models/protocol-mailbox-physical-debt-v1.mjs, .github/workflows/protocol-mailbox-physical-debt.yml]
+permissions:
+  contents: read
+jobs:
+  bounded-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and complete model census
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters models/protocol-mailbox-physical-debt-v1.mjs)" = 30bcc14953c6c7d8063729af67f3eefdb5ced786
+          node models/protocol-mailbox-physical-debt-v1.mjs > "$RUNNER_TEMP/model.json"
+          node --input-type=module -e 'import fs from "node:fs"; const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(r.scope!=="MODEL_ONLY"||r.baseline.bad!==null||r.baseline.states!==2491||r.baseline.edges!==8736||Object.keys(r.controls).length!==9||Object.values(r.controls).some(x=>!x.bad))process.exit(1)' "$RUNNER_TEMP/model.json"
+          cat "$RUNNER_TEMP/model.json"
+          git diff --exit-code HEAD --

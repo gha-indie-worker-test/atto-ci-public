@@ -1,0 +1,4 @@
+import {readFileSync} from 'node:fs';import {createPublicKey} from 'node:crypto';import {DatabaseSync} from 'node:sqlite';import {RollbackAnchorStore} from './rollback-anchor.mjs';import {DurableKeyPolicy} from './key-governance.mjs';
+const [path,anchorPath,pubPath,scopeJson,when]=process.argv.slice(2);const db=new DatabaseSync(path);db.exec('PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL');const store=new RollbackAnchorStore(anchorPath);
+const anchor={read:s=>store.read(s),verifyHistory:(...x)=>store.verifyHistory(...x),advance(...x){if(when==='before')process.kill(process.pid,'SIGKILL');const r=store.advance(...x);if(when==='after')process.kill(process.pid,'SIGKILL');return r}};
+new DurableKeyPolicy({db,anchor,scope:JSON.parse(scopeJson),adminPublicKey:createPublicKey(readFileSync(pubPath))}).rotate(readFileSync(0));throw Error('FAIL: kill not reached');

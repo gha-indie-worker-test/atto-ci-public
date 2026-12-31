@@ -1,0 +1,50 @@
+name: Concurrent vector physical trace qualification
+on:
+  pull_request:
+    paths: ['formal/concurrent-vector-trace.cpp','formal/concurrent-vector-trace.test.mjs','.github/workflows/concurrent-vector-trace.yml']
+  push:
+    branches: [main]
+    paths: ['formal/concurrent-vector-trace.cpp','formal/concurrent-vector-trace.test.mjs','.github/workflows/concurrent-vector-trace.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Reconcile concurrent native scoped allocations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/concurrent-vector-trace.cpp)" = 006135118de933c1079113c3d8faf9023eafe786
+          test "$(git hash-object --no-filters formal/concurrent-vector-trace.test.mjs)" = bec984725acbd84e8a6d66c5a034654e8a667f5b
+          git init -q "$RUNNER_TEMP/provider"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/provider" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/provider" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          h="$RUNNER_TEMP/provider/src/main/cpp/oreslang/runtime"
+          test "$(git hash-object --no-filters "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object --no-filters "$h/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          for profile in debug optimized sanitize thread; do
+            case "$profile" in
+              debug) cxx=g++; flags=(-O0);;
+              optimized) cxx=g++; flags=(-O2);;
+              sanitize) cxx=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+              thread) cxx=g++; flags=(-O1 -g -fsanitize=thread);;
+            esac
+            "$cxx" -std=c++20 -Wall -Wextra -Werror -pthread "${flags[@]}" -I"$h" 'formal/concurrent-vector-trace.cpp' -o "$RUNNER_TEMP/trace-$profile"
+            TSAN_OPTIONS=halt_on_error=1 timeout 60 "$RUNNER_TEMP/trace-$profile" > "$RUNNER_TEMP/$profile.trace"
+            timeout 60 node 'formal/concurrent-vector-trace.test.mjs' "$RUNNER_TEMP/$profile.trace" | tee "$RUNNER_TEMP/$profile.out"
+            grep -Fx 'CONCURRENT_VECTOR_PASS {"cases":192,"checkpoints":704,"sa":192,"sf":192,"pa":1792,"pf":1792,"denied":1408,"negative":1536}' "$RUNNER_TEMP/$profile.out"
+          done
+          for profile in optimized sanitize thread; do cmp "$RUNNER_TEMP/debug.trace" "$RUNNER_TEMP/$profile.trace"; done
+          git diff --exit-code HEAD --

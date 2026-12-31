@@ -1,0 +1,44 @@
+name: Derived quantity corpus and formal model
+on:
+  pull_request:
+    paths:
+      - 'lib/derived-linear-corpus.mjs'
+      - 'lib/verified-core-quantity-expansion.mjs'
+      - 'tests/verified-core-quantity-expansion.test.mjs'
+      - 'formal/quantity-algebra-v1.smt2'
+      - 'formal/check-quantity-algebra-v1.mjs'
+      - '.github/workflows/derived-quantity-formal.yml'
+permissions:
+  contents: read
+jobs:
+  host-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require same repository head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact raw source head
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          python3 scripts/verify_raw_checkout.py
+          test "$(git hash-object formal/quantity-algebra-v1.smt2)" = 54c6cdcd29d3cd646e98e51ea54757ca3dcd3438
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Host fixture regression (NOT guest parity)
+        run: node --test tests/verified-core-quantity-expansion.test.mjs
+      - name: Install solver and execute abstract model
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          node formal/check-quantity-algebra-v1.mjs
+          git diff --exit-code HEAD --

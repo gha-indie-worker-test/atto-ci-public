@@ -1,0 +1,58 @@
+; Abstract u64 half-open regions and scalar memory operations.
+; No claim about compiler provenance, scheduling or weak memory.
+(set-logic QF_AUFBV)
+(define-sort U () (_ BitVec 64))
+(declare-const a U)
+(declare-const b U)
+(declare-const c U)
+(declare-const d U)
+(declare-const i U)
+(declare-const j U)
+(declare-const x U)
+(declare-const y U)
+(declare-const mem (Array U U))
+(define-fun valid ((lo U) (hi U)) Bool (bvult lo hi))
+(define-fun inside ((p U) (lo U) (hi U)) Bool (and (bvule lo p) (bvult p hi)))
+(define-fun disjoint () Bool (or (bvule b c) (bvule d a)))
+(define-fun wellformed () Bool (and (valid a b) (valid c d)))
+(define-fun access () Bool (and wellformed (inside i a b) (inside j c d)))
+; Expected UNSAT: disjoint regions cannot contain a common accessed cell.
+(push)
+(assert (and access disjoint (= i j)))
+(check-sat)
+(pop)
+; Expected UNSAT: two disjoint writes commute as entire arrays.
+(push)
+(assert (and access disjoint (distinct (store (store mem i x) j y) (store (store mem j y) i x))))
+(check-sat)
+(pop)
+; Expected UNSAT: one disjoint write preserves another region's read.
+(push)
+(assert (and access disjoint (distinct (select (store mem i x) j) (select mem j))))
+(check-sat)
+(pop)
+; Expected UNSAT: an overlap witness always exists at the maximum lower bound.
+(push)
+(assert (and wellformed (not disjoint) (not (and (inside (ite (bvule a c) c a) a b) (inside (ite (bvule a c) c a) c d)))))
+(check-sat)
+(pop)
+; Expected SAT: adjacent nonempty ranges at the high end are admitted.
+(push)
+(assert (and access disjoint (= b c) (= d #xffffffffffffffff)))
+(check-sat)
+(pop)
+; Expected SAT: ignoring overlap permits noncommuting writes.
+(push)
+(assert (and access (= i j) (distinct x y) (distinct (store (store mem i x) j y) (store (store mem j y) i x))))
+(check-sat)
+(pop)
+; Expected SAT: replacing unsigned disjointness with signed comparison is unsound.
+(push)
+(assert (and access (= i j) (or (bvsle b c) (bvsle d a))))
+(check-sat)
+(pop)
+; Expected SAT: a wrapped endpoint can look small despite a nonzero length.
+(push)
+(assert (and (distinct x #x0000000000000000) (= b (bvadd a x)) (bvult b a)))
+(check-sat)
+(pop)

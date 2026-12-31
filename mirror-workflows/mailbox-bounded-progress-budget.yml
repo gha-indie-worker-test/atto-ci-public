@@ -1,0 +1,29 @@
+name: Mailbox conditional bounded progress proof
+on:
+  pull_request:
+    paths: ['formal/mailbox-bounded-progress-budget-v1.*','.github/workflows/mailbox-bounded-progress-budget.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact ordered SMT obligations
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object formal/mailbox-bounded-progress-budget-v1.smt2)" = 97a988dc41b91da41d4804ffdf5bff1ee1e9384a
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/mailbox-bounded-progress-budget-v1.smt2 > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+          test ! -s "$RUNNER_TEMP/err"
+          cat "$RUNNER_TEMP/out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/out"

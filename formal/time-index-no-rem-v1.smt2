@@ -1,0 +1,33 @@
+; MODEL_ONLY: remainder-free oddness and rounding of signed i64 total.
+(set-logic QF_LIA)
+(define-fun MIN () Int (- 9223372036854775808))
+(define-fun MAX () Int 9223372036854775807)
+(define-fun fits ((x Int)) Bool (and (<= MIN x) (<= x MAX)))
+(declare-const total Int)
+(define-fun half () Int (ite (< total 0) (- (div (- total) 2)) (div total 2)))
+(define-fun odd () Bool (not (= total (* half 2))))
+(define-fun floor-half () Int (ite (and (< total 0) odd) (- half 1) half))
+; Reconstructing twice the truncated quotient never overflows.
+(push)
+(assert (fits total))
+(assert (not (and (fits half) (fits (* half 2)) (fits floor-half))))
+(check-sat)
+(pop)
+; Detect odd totals exactly, without the reserved source remainder operator.
+(push)
+(assert (fits total))
+(assert (not (= odd (not (= (mod total 2) 0)))))
+(check-sat)
+(pop)
+; Corrected truncation is mathematical floor across the entire range.
+(push)
+(assert (fits total))
+(assert (not (= floor-half (div total 2))))
+(check-sat)
+(pop)
+; Mutation: omitting the correction must be distinguishable.
+(push)
+(assert (fits total))
+(assert (not (= half (div total 2))))
+(check-sat)
+(pop)

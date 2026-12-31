@@ -1,0 +1,31 @@
+name: Checked multiplication mathematical width reference
+on:
+  pull_request:
+    paths:
+      - 'formal/CheckedMulWidths.smt2'
+      - 'formal/CheckedMulReference.mjs'
+      - '.github/workflows/checked-mul-widths.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git hash-object formal/CheckedMulWidths.smt2)" = 31e35632eca85e47745cca4851996aa9773dd9ce
+          test "$(git hash-object formal/CheckedMulReference.mjs)" = c1e52ea3956ef681c7db68fda0ac2d1d895187b0
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 formal/CheckedMulWidths.smt2 | tee "$RUNNER_TEMP/results"
+          { printf '%s\n' unsat unsat; for i in 1 2 3 4; do printf '%s\n' unsat unsat unsat unsat sat sat sat; done; } | diff - "$RUNNER_TEMP/results"
+          node formal/CheckedMulReference.mjs
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

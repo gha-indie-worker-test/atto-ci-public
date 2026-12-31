@@ -1,0 +1,53 @@
+name: Owner completion free-slot count induction
+on:
+  pull_request:
+    paths:
+      - 'formal/owner-completion-free-slots.smt2'
+      - 'formal/owner-completion-ring.smt2'
+      - 'formal/owner-completion-machine-ring.smt2'
+      - '.github/workflows/owner-completion-free-slots.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact head and solver installation
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+      - name: Require ten UNSAT and four SAT in exact order
+        run: |
+          set -eu
+          z3 -T:20 formal/owner-completion-free-slots.smt2 > /tmp/atto-verdicts
+          { for i in $(seq 1 10); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > /tmp/atto-expected
+          diff -u /tmp/atto-expected /tmp/atto-verdicts
+          cat /tmp/atto-verdicts
+
+      - name: Require ring induction and mutation verdicts
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner-completion-ring.smt2)" = 95ea39fb266d4c61ebbfa8fa79abfa30c1cc9240
+          z3 -T:20 formal/owner-completion-ring.smt2 > /tmp/atto-ring-verdicts
+          { for i in $(seq 1 9); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > /tmp/atto-ring-expected
+          diff -u /tmp/atto-ring-expected /tmp/atto-ring-verdicts
+          cat /tmp/atto-ring-verdicts
+
+      - name: Require fixed-width arithmetic verdicts
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner-completion-machine-ring.smt2)" = 45aae070ea7e817293f66b41472c64d4a3558347
+          z3 -T:20 formal/owner-completion-machine-ring.smt2 > /tmp/atto-machine-ring-verdicts
+          { for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > /tmp/atto-machine-ring-expected
+          diff -u /tmp/atto-machine-ring-expected /tmp/atto-machine-ring-verdicts
+          cat /tmp/atto-machine-ring-verdicts

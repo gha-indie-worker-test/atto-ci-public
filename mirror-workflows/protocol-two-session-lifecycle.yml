@@ -1,0 +1,23 @@
+name: Protocol two-session bounded lifecycle
+on:
+  pull_request:
+    paths:
+      - 'models/protocol-two-session-lifecycle-v1.mjs'
+      - '.github/workflows/protocol-two-session-lifecycle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - name: Execute bounded model and negative controls
+        run: node models/protocol-two-session-lifecycle-v1.mjs

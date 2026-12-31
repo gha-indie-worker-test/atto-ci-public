@@ -1,0 +1,36 @@
+name: Theatre higher ballot recovery (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/theatre-higher-ballot-recovery.mjs'
+      - 'formal/theatre-higher-ballot-gate.smt2'
+      - '.github/workflows/theatre-higher-ballot-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact recovery model and proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/theatre-higher-ballot-recovery.mjs)" = a6c59bae4c865e57d30c43a5418351eb9d2ddd3c
+          test "$(git hash-object formal/theatre-higher-ballot-gate.smt2)" = 5b00ad1394c10eac614420df913a487eccd4b136
+          node formal/theatre-higher-ballot-recovery.mjs | tee "$RUNNER_TEMP/model.json"
+          node --jitless formal/theatre-higher-ballot-recovery.mjs > "$RUNNER_TEMP/jitless.json"
+          cmp "$RUNNER_TEMP/model.json" "$RUNNER_TEMP/jitless.json"
+          node -e 'const x=require(process.argv[1]);if(x.good.states!==7425||x.good.edges!==34104||x.mutants["mix-ballots"].fault!=="uncertified mixed-ballot decision")process.exit(1)' "$RUNNER_TEMP/model.json"
+          actual="$(z3 -smt2 formal/theatre-higher-ballot-gate.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"

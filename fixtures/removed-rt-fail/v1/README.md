@@ -1,0 +1,3 @@
+# Removed rt fail source targets v1
+
+Six compile-negative targets and two comment-only positive controls. `rt fail` is invalid even behind a return or separated by trivia; comments must not introduce executable operations. Use canonical typed `throw!` or `raise!`. Every backend must record its own actual compiler observation and no artifact on rejection; a generic unsupported diagnostic is not a dedicated removed-operation result. The two controls return 42 in supporting profiles. Wasm inherits its compiler's admission rather than establishing an independent source frontend. No guest certification is implied by this inventory. Historical exception-control-bang/v1 bytes remain unchanged.

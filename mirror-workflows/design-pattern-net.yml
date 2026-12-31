@@ -1,0 +1,55 @@
+name: Design pattern direct CIL guest probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/design-pattern-guests-v1/**'
+      - 'tests/design-pattern-net*'
+      - '.github/workflows/design-pattern-net.yml'
+permissions:
+  contents: read
+jobs:
+  direct-cil:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [coreclr, nativeaot]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Admit same-repository PR only
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev binutils
+      - name: Fetch pinned public compiler source
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/atto-lang/atto-source.net.git "$RUNNER_TEMP/pattern-net"
+          git -C "$RUNNER_TEMP/pattern-net" checkout --detach 0b905491b1854560274d14d94124eb0466b9ba39
+          test "$(git -C "$RUNNER_TEMP/pattern-net" rev-parse HEAD^{tree})" = 678c2e0c0f9740c708a34ef0536bfb66041db2e6
+      - name: Execute direct CIL guests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --test tests/design-pattern-guests-v1-source.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/pattern-net" node tests/design-pattern-net.mjs "$MODE"

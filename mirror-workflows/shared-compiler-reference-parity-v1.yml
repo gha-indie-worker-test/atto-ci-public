@@ -1,0 +1,58 @@
+name: Shared compiler reference models
+on:
+  pull_request:
+    paths:
+      - 'formal/*Reference.mjs'
+      - 'formal/GenericChannelArbitraryPrefix.smt2'
+      - 'formal/SequenceIndexFrameReference.smt2'
+      - 'formal/JointBudgetMachineWidth.smt2'
+      - '.github/workflows/shared-compiler-reference-parity-v1.yml'
+permissions:
+  contents: read
+jobs:
+  references:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and run reference models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          check_blob() { test "$(git hash-object "$1")" = "$2"; }
+          check_blob formal/GenericChannelMultiSlotReference.mjs e5cd4d04798f7b87cb975862c17423846486f461
+          check_blob formal/StrictImportTransactionReference.mjs 8018441a8ed1ba2fc2de3b3ae685317f0a88c74e
+          check_blob formal/LexicalDispatchFamilyReference.mjs 376dea18e62d53b171c2c51e2f154e6e7aa5456d
+          check_blob formal/SequenceIndexFrameReference.smt2 dd8885e5b09b1f4bf5eb1e71a819730097dfdd99
+          check_blob formal/JointBudgetMachineWidth.smt2 a6fa71de10b7b63d123e09bd83e8192af308d2c8
+          check_blob formal/GenericChannelArbitraryPrefix.smt2 8b02c777e87a59c722a24b4117016c2bd60d2ada
+          node --version
+          test "$(node formal/GenericChannelMultiSlotReference.mjs)" = '{"cases":117025,"accepted":29713,"rejected":87312,"reverseChecks":117025,"mutants":{"ignoreLast":12144,"ignoreFirst":12144,"mergeSlots":23580,"resetUnknown":1032,"ignoreExplicit":34428}}'
+          test "$(node formal/StrictImportTransactionReference.mjs)" = 'STRICT_IMPORT_TRANSACTION_REFERENCE_PASS {"states":17,"requests":96,"transitions":1632,"rejected":1360,"exactReuse":16,"helperOnly":16,"twoStepHistories":156672,"mutants":{"ignoreResolution":272,"ignoreLexical":272,"ignoreContract":136,"partialPublish":1312,"ignoreHelperBody":64,"ignoreDependencyABI":16}}'
+          test "$(node formal/LexicalDispatchFamilyReference.mjs)" = '{"cases":288,"mutants":{"arityFallback":8,"dynamicHijack":8,"nonInstanceSelf":16,"ignoreLocal":192,"ignoreReserved":48}}'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          prove() {
+            local model="$1" unsat="$2" sat="$3"
+            local i
+            { for ((i=0;i<unsat;i++)); do echo unsat; done
+              for ((i=0;i<sat;i++)); do echo sat; done; } > "$RUNNER_TEMP/expected"
+            timeout 60s z3 -smt2 "$model" > "$RUNNER_TEMP/actual"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+            printf 'MODEL_PASS %s\n' "$model"
+          }
+          prove formal/SequenceIndexFrameReference.smt2 7 4
+          prove formal/JointBudgetMachineWidth.smt2 6 3
+          prove formal/GenericChannelArbitraryPrefix.smt2 6 8
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'REFERENCE_MODELS_PASS backend_refinement=false'

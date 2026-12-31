@@ -1,0 +1,25 @@
+name: Emitted fuel boundary arithmetic
+on:
+  pull_request:
+    paths: ['formal/emitted-fuel-boundary-v1/**','.github/workflows/emitted-fuel-boundary.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute abstract arithmetic with expected counterexamples
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 formal/emitted-fuel-boundary-v1/boundary.smt2 | tee /tmp/proof.out
+          test "$(paste -sd ' ' /tmp/proof.out)" = 'unsat unsat unsat unsat unsat sat sat sat'

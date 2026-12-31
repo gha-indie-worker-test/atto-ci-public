@@ -1,0 +1,38 @@
+name: stdio-append-atomic-u64-v1 (MODEL_ONLY)
+on:
+  pull_request:
+    paths: ['formal/stdio-append-atomic-u64-v1.smt2','formal/stdio-two-producer-v1.smt2','.github/workflows/stdio-append-atomic-u64-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact head and ordered solver transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test "$(git hash-object formal/stdio-append-atomic-u64-v1.smt2)" = 1be84b072aa9f1a24d104f3ab8b93a776ee1ebda
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/stdio-append-atomic-u64-v1.smt2 > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+          test ! -s "$RUNNER_TEMP/err"
+          cat "$RUNNER_TEMP/out"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/out"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object formal/stdio-two-producer-v1.smt2)" = 22b7f380222677c75f593120fe11cb494f3c92f0
+          timeout 60 z3 -smt2 formal/stdio-two-producer-v1.smt2 > "$RUNNER_TEMP/producers.out" 2> "$RUNNER_TEMP/producers.err"
+          test ! -s "$RUNNER_TEMP/producers.err"
+          cat "$RUNNER_TEMP/producers.out"
+          printf '%s\n' unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/producers.out"
+          test -z "$(git status --porcelain)"

@@ -1,0 +1,25 @@
+name: Periodic pull lifecycle model (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['verification/formal/periodic-pull-lifecycle-v1.mjs', '.github/workflows/periodic-pull-lifecycle-v1.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/periodic-pull-lifecycle-v1.mjs', '.github/workflows/periodic-pull-lifecycle-v1.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact bounded exploration
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          node verification/formal/periodic-pull-lifecycle-v1.mjs

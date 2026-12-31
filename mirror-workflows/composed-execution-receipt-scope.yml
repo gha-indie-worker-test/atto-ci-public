@@ -1,0 +1,29 @@
+name: Composed execution receipt scope (model only)
+on:
+  pull_request:
+    paths:
+      - 'formal/ComposedExecutionReceiptScope.smt2'
+      - '.github/workflows/composed-execution-receipt-scope.yml'
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head abstract receipt composition proof
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/ComposedExecutionReceiptScope.smt2 > /tmp/receipt-scope.out 2>/tmp/receipt-scope.err
+          test ! -s /tmp/receipt-scope.err
+          cat /tmp/receipt-scope.out
+          { for i in {1..15}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff -u - /tmp/receipt-scope.out
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'

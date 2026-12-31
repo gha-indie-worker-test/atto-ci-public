@@ -1,0 +1,26 @@
+name: Generic Channel multislot source corpus and reference
+on:
+  pull_request:
+    paths: ['fixtures/channel-generic-multislot-v1/**', 'tests/channel-generic-multislot-*-v1.mjs', '.github/workflows/channel-generic-multislot.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source corpus and bounded reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/channel-generic-multislot-reference-v1.mjs)" = e5cd4d04798f7b87cb975862c17423846486f461
+          test "$(node tests/channel-generic-multislot-corpus-v1.mjs)" = '{"pairs":5,"sourceTargets":10,"backendCells":110,"mutationControls":6,"compilerExecuted":0}'
+          test "$(timeout 30s node tests/channel-generic-multislot-reference-v1.mjs)" = '{"cases":117025,"accepted":29713,"rejected":87312,"reverseChecks":117025,"mutants":{"ignoreLast":12144,"ignoreFirst":12144,"mergeSlots":23580,"resetUnknown":1032,"ignoreExplicit":34428}}'
+          test -z "$(git status --porcelain)"
+          git log -1 --format='CORPUS_REFERENCE_ONLY %H %T'

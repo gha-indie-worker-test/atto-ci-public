@@ -1,0 +1,65 @@
+// Independent body ownership/header order probe using a real local origin.
+import namespace http as client from std.http;
+
+define actor ClientProbe as
+  susp receive(ActorMail<String> mail): void {
+    val exchange = http.claim(mail.value);
+    val opened = trap! await client.request("GET", "http://127.0.0.1:18083/binary",
+      Array.of(Tuple.of("Accept-Encoding", "identity")));
+    if opened.is_err() do
+      await exchange.respond(502, "text/plain", "client failed");
+      return;
+    fi
+    val response = (take! opened).unwrap();
+    val values = response.header_values("X-Repeat");
+    if response.status != 200 || values.size != 2 ||
+       values.get(0) neq "first" || values.get(1) neq "second" do
+      await response.close();
+      await exchange.respond(500, "text/plain", "missing ordered headers");
+      return;
+    fi
+    val body = response.take_body();
+    val repeated = trap! response.take_body();
+    if repeated.is_ok() do
+      await body.close();
+      await response.close();
+      await exchange.respond(500, "text/plain", "body extracted twice");
+      return;
+    fi
+    val received = new Array<int>();
+    loop {
+      val chunk = await body.read_chunk(3);
+      if chunk.size == 0 do break; fi
+      if chunk.size > 3 || received.size + chunk.size > 32 do
+        await body.close();
+        await response.close();
+        await exchange.respond(500, "text/plain", "invalid byte chunk");
+        return;
+      fi
+      for (const scalar of chunk) {
+        received.add(scalar);
+      }
+    }
+    await body.close();
+    await body.close();
+    await response.close();
+    await response.close();
+    await exchange.respond_bytes(200, "application/octet-stream", borrow! received);
+    return;
+  }
+end
+
+pub susp fnc main(): void {
+  val configured = client.configure_pool("http://127.0.0.1:18083", 1, 1, 2000, 60000, 5000);
+  if configured.is_err() do
+    stdio.log("invalid conformance origin configuration");
+    return;
+  fi
+  val server = http.listen("127.0.0.1", 0, 8, 1024, 5000);
+  val handler = http.handler("ClientProbe").pooled(2);
+  stdio.println(server.port);
+  loop {
+    val exchange = await server.accept();
+    handler.dispatch(take! exchange);
+  }
+}

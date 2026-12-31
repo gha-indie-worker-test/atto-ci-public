@@ -1,0 +1,45 @@
+name: Ownership epoch reference solver (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'proofs/ownership-arrow-epoch-*.smt2'
+      - 'proofs/check-ownership-arrow-epoch.mjs'
+      - 'tests/ownership-arrow-epoch-solver.test.mjs'
+      - '.github/workflows/ownership-epoch-solver.yml'
+  push:
+    paths:
+      - 'proofs/ownership-arrow-epoch-*.smt2'
+      - 'proofs/check-ownership-arrow-epoch.mjs'
+      - 'tests/ownership-arrow-epoch-solver.test.mjs'
+      - '.github/workflows/ownership-epoch-solver.yml'
+permissions:
+  contents: read
+jobs:
+  abstract-ownership-epoch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Run exact-head abstract solver checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          python3 scripts/verify-raw-worktree.py .
+          echo "HEAD=$EXPECTED_HEAD"
+          echo "TREE=$(git rev-parse 'HEAD^{tree}')"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          node --test tests/ownership-arrow-epoch-solver.test.mjs
+          node proofs/check-ownership-arrow-epoch.mjs
+          python3 scripts/verify-raw-worktree.py .
+          echo 'ABSTRACT_REFERENCE_ONLY; NO_COMPILER_PARITY_OR_MERGE_AUTHORIZATION'

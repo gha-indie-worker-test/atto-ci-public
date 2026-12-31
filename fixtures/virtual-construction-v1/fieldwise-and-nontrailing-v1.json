@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "profile": "fieldwise-and-nontrailing-v1",
+  "cases": [
+    {
+      "id": "fieldwise-fields",
+      "source": "define struct Pair { int x; int y; }\nfnc main():int {const a=Pair::make{40,2};return a.x+a.y;}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "fieldwise-missing",
+      "source": "define struct Pair { int x; int y; }\nfnc main():int {const a=Pair::make{40};return a.x+a.y;}\n",
+      "expect": "reject",
+      "reason": "arity"
+    },
+    {
+      "id": "fieldwise-extra",
+      "source": "define struct Pair { int x; int y; }\nfnc main():int {const a=Pair::make{40,2,1};return a.x+a.y;}\n",
+      "expect": "reject",
+      "reason": "arity"
+    },
+    {
+      "id": "fieldwise-mistyped",
+      "source": "define struct Pair { int x; int y; }\nfnc main():int {const a=Pair::make{true,2};return a.x+a.y;}\n",
+      "expect": "reject",
+      "reason": "type"
+    },
+    {
+      "id": "fieldwise-empty",
+      "source": "define struct Pair { int x; int y; }\nfnc main():int {const a=Pair::make{};return a.x+a.y;}\n",
+      "expect": "reject",
+      "reason": "arity"
+    },
+    {
+      "id": "fieldwise-parentheses",
+      "source": "define struct Pair { int x; int y; }\nfnc main():int {const a=Pair::make(40,2);return a.x+a.y;}\n",
+      "expect": "reject",
+      "reason": "no-ctor"
+    },
+    {
+      "id": "fieldwise-zero",
+      "source": "define struct Pair { int x; int y; }\nfnc main():int {const a=Pair::make();return a.x+a.y;}\n",
+      "expect": "reject",
+      "reason": "no-ctor"
+    },
+    {
+      "id": "fieldwise-nested",
+      "source": "define struct Pair { int x; int y; }\ndefine struct Box { Pair p; int n; }\nfnc main():int {const b=Box::make{Pair::make{39,2},1}; return b.p.x+b.p.y+b.n;}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "hole-skip",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(y:2);return a.n;}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "hole-equals",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(y=2);return a.n;}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "hole-zero",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(0,2);return a.n;}\n",
+      "expect": "return",
+      "result": 2
+    },
+    {
+      "id": "hole-both",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(y:40,x:2);return a.n;}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "hole-method",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(y:1);return a.read(last:1);}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "hole-explicit-method",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(40,0);return a.read(last:0,first:2);}\n",
+      "expect": "return",
+      "result": 42
+    },
+    {
+      "id": "hole-shift",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(2);return a.n;}\n",
+      "expect": "reject",
+      "reason": "required"
+    },
+    {
+      "id": "hole-missing",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(x:2);return a.n;}\n",
+      "expect": "reject",
+      "reason": "required"
+    },
+    {
+      "id": "hole-method-shift",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(y:1);return a.read(2);}\n",
+      "expect": "reject",
+      "reason": "required"
+    },
+    {
+      "id": "hole-method-missing",
+      "source": "define struct A { int n; } with {\n    constructor(int x? ??= 40, int y) { self.n=x+y; }\n    mtd read(int first? ??= 2, int last):int { return self.n+first-last; }\n}\nfnc main():int {const a=A::make(y:1);return a.read(first:0);}\n",
+      "expect": "reject",
+      "reason": "required"
+    }
+  ]
+}

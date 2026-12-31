@@ -1,0 +1,116 @@
+{
+  "schema": "atto.pattern-enums.v1",
+  "status": "target-not-executed",
+  "spec": "https://github.com/atto-lang/atto-spec/pull/493",
+  "tracking": "https://github.com/atto-lang/atto-platform-conformance/issues/1005",
+  "semantics": "Candidate source spellings, not parser acceptance evidence. Signed scalar closed profile; keep nominal ADT compatibility and explicit priority. Reject unsupported syntax rather than promote to parity. Verify exact syntax against ratified specification before executing.",
+  "cases": [
+    {
+      "id": "sign-negative",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 0, Sign.Positive -> 1 end; }\npub fnc main(): int { return classify(-7); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-zero",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x): int { return match<int> x over Sign.Negative -> 0, Sign.Zero -> 42, Sign.Positive -> 1 end; }\npub fnc main(): int { return classify(0); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-positive",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x): int { return match<int> x over Sign.Negative -> 0, Sign.Zero -> 1, Sign.Positive -> 42 end; }\npub fnc main(): int { return classify(7); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-i64-max",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x): int { return match<int> x over Sign.Negative -> 0, Sign.Zero -> 1, Sign.Positive -> 42 end; }\npub fnc main(): int { return classify(9223372036854775807); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "sign-i64-min",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Zero -> 1, Sign.Positive -> 0 end; }\npub fnc main(): int { return classify((-9223372036854775807 - 1)); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "missing-zero",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x): int { return match<int> x over Sign.Negative -> 42, Sign.Positive -> 1 end; }\npub fnc main(): int { return classify(7); }\n",
+      "reject": "exhaustiveness",
+      "witness": "0"
+    },
+    {
+      "id": "partial-namespace",
+      "source": "define enum Partial as\n    One -> on 1\n    Two -> on 2\nend\nfnc classify(int x): int { return match<int> x over Partial.One -> 42, Partial.Two -> 0 end; }\npub fnc main(): int { return classify(1); }\n",
+      "reject": "exhaustiveness"
+    },
+    {
+      "id": "named-overlap",
+      "source": "define enum NumberPattern as\n    Small -> on 1..10\n    Five -> on 5\n    Exactly(int x) -> on x\nend\nfnc classify(int x): int { return match<int> x over NumberPattern.Small -> 1, NumberPattern.Five -> 42, _ -> 0 end; }\npub fnc main(): int { return classify(5); }\n",
+      "reject": "overlap",
+      "witness": "5"
+    },
+    {
+      "id": "ordered-overlap",
+      "source": "define enum NumberPattern as\n    Small -> on 1..10\n    Five -> on 5\n    Exactly(int x) -> on x\nend\nfnc classify(int x): int { return match<int> first x over NumberPattern.Five -> 42, NumberPattern.Small -> 1, _ -> 0 end; }\npub fnc main(): int { return classify(5); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "parameterized-exact",
+      "source": "define enum NumberPattern as\n    Small -> on 1..10\n    Five -> on 5\n    Exactly(int x) -> on x\nend\nfnc classify(int x): int { return match<int> x over NumberPattern.Exactly(42) -> 42, _ -> 0 end; }\npub fnc main(): int { return classify(42); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "wrong-arity",
+      "source": "define enum NumberPattern as\n    Small -> on 1..10\n    Five -> on 5\n    Exactly(int x) -> on x\nend\nfnc classify(int x): int { return match<int> x over NumberPattern.Exactly() -> 42, _ -> 0 end; }\npub fnc main(): int { return classify(42); }\n",
+      "reject": "arity"
+    },
+    {
+      "id": "wrong-type",
+      "source": "define enum NumberPattern as\n    Small -> on 1..10\n    Five -> on 5\n    Exactly(int x) -> on x\nend\nfnc classify(int x): int { return match<int> x over NumberPattern.Exactly(\"42\") -> 42, _ -> 0 end; }\npub fnc main(): int { return classify(42); }\n",
+      "reject": "type"
+    },
+    {
+      "id": "alias",
+      "source": "define enum P as\n    Zero -> on 0\n    Alias -> P.Zero\nend\nfnc classify(int x): int { return match<int> x over P.Alias -> 42, _ -> 0 end; }\npub fnc main(): int { return classify(0); }\n",
+      "exit_or_return": 42
+    },
+    {
+      "id": "alias-overlap",
+      "source": "define enum P as\n    Zero -> on 0\n    Alias -> P.Zero\nend\nfnc classify(int x): int { return match<int> x over P.Zero -> 1, P.Alias -> 42, _ -> 0 end; }\npub fnc main(): int { return classify(0); }\n",
+      "reject": "overlap",
+      "witness": "0"
+    },
+    {
+      "id": "alias-cycle",
+      "source": "define enum P as\n    A -> P.B\n    B -> P.A\nend\nfnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; }\npub fnc main(): int { return classify(0); }\n",
+      "reject": "cycle"
+    },
+    {
+      "id": "dead-wildcard",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x): int { return match<int> x over Sign.Negative -> 0, Sign.Zero -> 42, Sign.Positive -> 1, _ -> 2 end; }\npub fnc main(): int { return classify(0); }\n",
+      "reject": "unreachable"
+    },
+    {
+      "id": "unknown-guard-coverage",
+      "source": "define enum Sign as\n    Negative -> on < 0\n    Zero -> on 0\n    Positive -> on > 0\nend\nfnc classify(int x, bool b): int { return match<int> first x over Sign.Negative -> 0, Sign.Zero when b -> 42, Sign.Positive -> 1 end; }\npub fnc main(): int { return classify(0, true); }\n",
+      "reject": "exhaustiveness"
+    },
+    {
+      "id": "nominal-adt-compat",
+      "source": "pub fnc main(): int { const Option<int> v = Some(42); return match<int> v over Some(x) -> x, None -> 0 end; }\n",
+      "exit_or_return": 42
+    }
+  ],
+  "backend_status": {
+    "atto-source.java": "not_executed",
+    "atto-source.llvm": "not_executed",
+    "atto-source.net": "not_executed",
+    "atto-runtime.wasm": "not_executed",
+    "atto-source.forge": "not_executed",
+    "atto-source.cranelift": "not_executed",
+    "atto-source.rs": "not_executed",
+    "atto-source.js": "not_executed",
+    "atto-source.hdl": "not_executed",
+    "atto-source.atto": "not_executed",
+    "atto-source.realtime": "not_executed"
+  },
+  "evidence_scope": "Exact compiler and source bytes, positive guest result or positioned negative with no emitted artifact; separately qualify strict AOT and allocation behavior. Host metadata and proof results never promote a guest cell."
+}

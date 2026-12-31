@@ -1,0 +1,32 @@
+name: Completion identity history receipt reference
+on:
+  pull_request:
+    paths: ['formal/CompletionIdentityHistoryReceipt.mjs', '.github/workflows/completion-identity-history-receipt.yml']
+  push:
+    branches: [main]
+    paths: ['formal/CompletionIdentityHistoryReceipt.mjs', '.github/workflows/completion-identity-history-receipt.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify bounded receipt checker and negative controls
+        run: |
+          set -euo pipefail
+          file=formal/CompletionIdentityHistoryReceipt.mjs
+          test "$(git hash-object "$file")" = 27d63a57e762f8adbe907d55b0c90a871aa843eb
+          actual="$(timeout 60s node "$file" --self-test)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"histories":90,"overlap":90,"operations":270,"wrongReturn":90,"wrongFinal":90,"wrongOrder":80,"oldRelease":6,"malformed":8}'
+          batch="$(timeout 60s node "$file" --batch-self-test)"
+          printf '%s\n' "$batch"
+          test "$batch" = '{"native":{"profile":"native","histories":3162,"operations":9486,"scenarios":15,"ordered":90,"overlap":3072},"managed":{"profile":"managed","histories":3930,"operations":11790,"scenarios":15,"ordered":90,"overlap":3840},"rejected":10,"forcedOverlapMutants":6,"typedDenialMutants":52,"advanceStatuses":4}'

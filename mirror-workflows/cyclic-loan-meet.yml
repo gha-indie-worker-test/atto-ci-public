@@ -1,0 +1,26 @@
+name: Cyclic loan meet reference
+on:
+  pull_request:
+    paths: ['formal/CyclicLoanMeetV1.smt2','.github/workflows/cyclic-loan-meet.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          git rev-parse HEAD HEAD^{tree}
+          sudo apt-get update -qq && sudo apt-get install -y z3
+          actual="$(z3 -T:30 formal/CyclicLoanMeetV1.smt2 2>"$RUNNER_TEMP/solver.err")"
+          test ! -s "$RUNNER_TEMP/solver.err"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+          git diff --exit-code

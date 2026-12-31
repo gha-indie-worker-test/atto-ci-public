@@ -1,0 +1,27 @@
+name: Theatre shared owner shard reference (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-shared-owner-shards-v1.mjs'
+      - '.github/workflows/theatre-shared-owner-shards.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify and execute exact model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/theatre-shared-owner-shards-v1.mjs)" = 6c070aae13eef4094cc147ea56c154f29cfa5afe
+          node models/theatre-shared-owner-shards-v1.mjs | tee "$RUNNER_TEMP/model.json"
+          node -e 'const r=require(process.argv[1]);if(r.positive.states!==308||r.positive.edges!==9548||r.positive.witness.length!==7||Object.keys(r.negative).length!==6)throw Error("coverage");' "$RUNNER_TEMP/model.json"
+          echo 'HOST_REFERENCE_ONLY; guest NOT_EXECUTED'

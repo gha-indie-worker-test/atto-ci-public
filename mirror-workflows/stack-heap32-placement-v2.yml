@@ -1,0 +1,38 @@
+name: Stack heap32 placement reference model
+on:
+  pull_request:
+    paths: ['formal/StackHeap32PlacementV2.smt2', '.github/workflows/stack-heap32-placement-v2.yml']
+  push:
+    branches: ['formal/stack-heap32-placement-v2-20261203']
+    paths: ['formal/StackHeap32PlacementV2.smt2', '.github/workflows/stack-heap32-placement-v2.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact model and verify every labeled result
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/StackHeap32PlacementV2.smt2)" = e359f67b602227856aeed31a20afaa824c24e047
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          z3 formal/StackHeap32PlacementV2.smt2 | tee /tmp/placement-results
+          awk '
+            /^O[1-6] / && !pending && ++o <= 6 && $1 == "O" o {pending="unsat"; next}
+            /^C[1-4] / && !pending && o == 6 && ++c <= 4 && $1 == "C" c {pending="sat"; next}
+            pending && $0 == pending {pending=""; next}
+            {bad=1}
+            END {if (bad || pending || o != 6 || c != 4) exit 1; print "PASS: 6 UNSAT obligations, 4 SAT controls"}
+          ' /tmp/placement-results
+          git diff --exit-code HEAD

@@ -1,0 +1,25 @@
+name: Session epoch reuse (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/protocol-session-epoch-reuse-v1.mjs'
+      - '.github/workflows/protocol-session-epoch-reuse.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute finite model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node models/protocol-session-epoch-reuse-v1.mjs

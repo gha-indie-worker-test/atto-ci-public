@@ -1,0 +1,31 @@
+name: Temporal index host oracle and scalar SMT (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'contracts/time-series-bounds-v1.json'
+      - 'tests/time-series-bounds-v1.test.mjs'
+      - 'tests/time-index-search-model-v1.test.mjs'
+      - 'formal/time-index-scalar-v1.smt2'
+      - '.github/workflows/time-index-host-model-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run exact host-only tests
+        run: node --test tests/time-series-bounds-v1.test.mjs tests/time-index-search-model-v1.test.mjs
+      - name: Replay SMT and require exact expected sequence
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y z3
+          actual="$(timeout 60 z3 formal/time-index-scalar-v1.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\nunsat\nunsat\nunsat\nsat\n')"
+          test "$actual" = "$expected"

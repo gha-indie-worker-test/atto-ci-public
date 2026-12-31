@@ -1,0 +1,58 @@
+; Bounded positive i64 quotient: composition with public compute contracts.
+; Each SAT check is a nonvacuity witness; each UNSAT check excludes a violation.
+; Mathematical integers with explicit signed-i64 limits, not codegen evidence.
+(set-option :timeout 5000)
+(declare-const n Int)
+(declare-const d Int)
+(declare-const q Int)
+(declare-const r Int)
+(define-fun M () Int 9223372036854775807)
+(assert (and (<= 0 n) (<= n M) (<= 1 d) (<= d M) (<= 0 q) (<= q M) (<= 0 r) (< r d) (= n (+ (* q d) r))))
+; Nonvacuity: a nonzero remainder at maximum signed numerator.
+(push 1)
+(assert (= n M))
+(assert (= d 2))
+(check-sat)
+(pop 1)
+; The quotient product and remainder subtraction are representable.
+(push 1)
+(assert (not (and (<= 0 (* q d)) (<= (* q d) n) (= (- n (* q d)) r))))
+(check-sat)
+(pop 1)
+; Ceil adjustment cannot overflow when the remainder is positive.
+(push 1)
+(assert (> r 0))
+(assert (not (<= (+ q 1) M)))
+(check-sat)
+(pop 1)
+; Multiplication admission using a quotient of MAX is sound and complete.
+(push 1)
+(declare-const e Int)
+(assert (= n M))
+(assert (and (<= 0 e) (<= e M)))
+(assert (not (= (<= e q) (<= (* e d) M))))
+(check-sat)
+(pop 1)
+; A nontrivial rejected product is possible (not an inconsistent antecedent).
+(push 1)
+(declare-const e Int)
+(assert (= n M))
+(assert (= d 2))
+(assert (= e M))
+(assert (> e q))
+(check-sat)
+(pop 1)
+; Ceil is the smallest nonnegative group count that covers n.
+(push 1)
+(define-fun c () Int (ite (= r 0) q (+ q 1)))
+(assert (not (and (<= 0 c) (<= c M) (<= n (* c d)) (or (= c 0) (< (* (- c 1) d) n)))))
+(check-sat)
+(pop 1)
+; Independent quotient/remainder decompositions have the same result.
+(push 1)
+(declare-const q2 Int)
+(declare-const r2 Int)
+(assert (and (<= 0 q2) (<= q2 M) (<= 0 r2) (< r2 d) (= n (+ (* q2 d) r2))))
+(assert (or (not (= q q2)) (not (= r r2))))
+(check-sat)
+(pop 1)

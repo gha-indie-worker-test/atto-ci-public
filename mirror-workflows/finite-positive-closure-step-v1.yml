@@ -1,0 +1,33 @@
+name: Finite positive closure step (MODEL_ONLY)
+on:
+  pull_request:
+    paths: ['formal/finite-positive-closure-step-v1.smt2', '.github/workflows/finite-positive-closure-step-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact model and ordered verdicts
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test "$(git hash-object formal/finite-positive-closure-step-v1.smt2)" = e7d26b3b1220ceaf8e3ed9a7949c3195f6ecabd7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          timeout 60s z3 -smt2 formal/finite-positive-closure-step-v1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          echo 'FINITE_POSITIVE_CLOSURE_MODEL_PASS unsat=8 sat=6 MODEL_ONLY'
+          git diff --exit-code HEAD --

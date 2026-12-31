@@ -1,0 +1,83 @@
+name: First-failure actual checked scalar guests
+on:
+  pull_request:
+    paths: ['verification/exceptional-ssa/**', '.github/workflows/exceptional-ssa-guest.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            repo: js
+            head: c7505d90dc3c2f8da14c01adf19fe4aaef8c78c0
+            tree: 666243794bf2523547b6522cbc4e8c4105247bd0
+          - backend: rust-wasm
+            repo: rs
+            head: 2d88a1f54d10303f382130c67f5f926da9643161
+            tree: 80d0280763e480f69c2417dd3682fce77ea71f03
+          - backend: cranelift
+            repo: cranelift
+            head: ec27ee707d2830b51613a48c27679c45f1b79aa7
+            tree: 39b17f52cab91bac67a75198b0c3e4e963af533d
+          - backend: llvm
+            repo: llvm
+            head: cec51bdc7ad0d4f6f0fd1866b71d84b7e0030e1f
+            tree: 27a1e58313795e247379f86b69b90b930795893b
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source and fetch immutable public compiler
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPO: ${{ matrix.repo }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object verification/exceptional-ssa/first-failure-guest.mjs)" = 5ef656146cf0253b172d77c091aef8cd3766db79
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/compiler"
+          git -C "$RUNNER_TEMP/compiler" -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$REPO.git" "$HEAD"
+          git -C "$RUNNER_TEMP/compiler" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD)" = "$HEAD"
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse 'HEAD^{tree}')" = "$TREE"
+      - name: Build actual Rust Wasm compiler
+        if: matrix.backend == 'rust-wasm'
+        working-directory: ${{ runner.temp }}/compiler
+        run: cargo build --locked --release --bin attoc
+      - name: Build actual Cranelift compiler
+        if: matrix.backend == 'cranelift'
+        working-directory: ${{ runner.temp }}/compiler
+        run: cargo build --locked --release --bin orescranelift
+      - name: Build actual LLVM compiler
+        if: matrix.backend == 'llvm'
+        working-directory: ${{ runner.temp }}/compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-18-dev clang-18 clang cmake ninja-build binutils
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+      - name: Execute actual emitted guests and independent oracle
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          case "$BACKEND" in
+            js) compiler="$RUNNER_TEMP/compiler/src/program-v2.mjs";;
+            rust-wasm) compiler="$RUNNER_TEMP/compiler/target/release/attoc";;
+            cranelift) compiler="$RUNNER_TEMP/compiler/target/release/orescranelift";;
+            llvm) compiler="$RUNNER_TEMP/build/oreslang-llvmc";;
+            *) exit 1;;
+          esac
+          node verification/exceptional-ssa/first-failure-guest.mjs "$BACKEND" "$compiler"
+          test -z "$(git status --porcelain --untracked-files=all)"

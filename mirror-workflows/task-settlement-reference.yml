@@ -1,0 +1,28 @@
+name: Task settlement bounded reference safety
+on:
+  pull_request:
+    paths: ['formal/task-settlement-explore.mjs','docs/TASK_SETTLEMENT_RECLAMATION_V1.md','.github/workflows/task-settlement-reference.yml']
+  push:
+    branches: [main]
+    paths: ['formal/task-settlement-explore.mjs','docs/TASK_SETTLEMENT_RECLAMATION_V1.md','.github/workflows/task-settlement-reference.yml']
+permissions:
+  contents: read
+jobs:
+  bounded-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded reference and negative controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object formal/task-settlement-explore.mjs
+          node formal/task-settlement-explore.mjs
+          git diff --exit-code HEAD

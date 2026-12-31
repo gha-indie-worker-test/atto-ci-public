@@ -1,0 +1,31 @@
+name: CBC unified trace oracle (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'tests/cbc-unified-trace-oracle-v1.mjs'
+      - '.github/workflows/cbc-unified-trace-oracle-v1.yml'
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay canonical decision corpus and same-total negative control
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node tests/cbc-unified-trace-oracle-v1.mjs > "$RUNNER_TEMP/cbc.tsv"
+          test "$(wc -l < "$RUNNER_TEMP/cbc.tsv")" -eq 5112
+          printf '%s  %s\n' 5455f815286f1fb33ef4daf1281502160423df8bcd3f2418b6db3a0e36d32520 "$RUNNER_TEMP/cbc.tsv" | sha256sum -c -
+          awk -F '\t' '{a[$NF]++;k=$0;sub(/\t[01]$/,"",k);if(seen[k]++)exit 1}END{if(NR!=5112||a[1]!=120||a[0]!=4992)exit 1}' "$RUNNER_TEMP/cbc.tsv"
+          awk -F '\t' 'BEGIN{OFS="\t"} !a&&$NF==1{$NF=0;a=1;print;next} !b&&$NF==0&&a{$NF=1;b=1} {print} END{if(!a||!b)exit 2}' "$RUNNER_TEMP/cbc.tsv" > "$RUNNER_TEMP/swapped.tsv"
+          awk -F '\t' '{a[$NF]++}END{if(NR!=5112||a[1]!=120||a[0]!=4992)exit 1}' "$RUNNER_TEMP/swapped.tsv"
+          if cmp -s "$RUNNER_TEMP/cbc.tsv" "$RUNNER_TEMP/swapped.tsv"; then exit 1; fi
+          git diff --exit-code HEAD --

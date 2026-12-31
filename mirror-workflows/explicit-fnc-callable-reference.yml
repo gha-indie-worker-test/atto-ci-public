@@ -1,0 +1,40 @@
+name: Explicit fnc callable target integrity and abstract proof
+on:
+  pull_request:
+    paths:
+      - 'fixtures/explicit-fnc-callable-bodies-v1/**'
+      - 'tests/explicit-fnc-callable-bodies-v1.test.mjs'
+      - '.github/workflows/explicit-fnc-callable-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact head and manifest
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/explicit-fnc-callable-bodies-v1.test.mjs
+      - name: Abstract obligations and counterexample controls
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          z3 fixtures/explicit-fnc-callable-bodies-v1/abstract-refinement.smt2 > /tmp/explicit-fnc-proof.txt
+          node -e 'const a=require("./fixtures/explicit-fnc-callable-bodies-v1/manifest.json").formal.expected;require("node:assert/strict").deepEqual(require("node:fs").readFileSync("/tmp/explicit-fnc-proof.txt","utf8").trim().split(/\s+/),a)'
+          cat /tmp/explicit-fnc-proof.txt
+          z3 fixtures/explicit-fnc-callable-bodies-v1/static-call-lifecycle.smt2 > /tmp/static-call-lifecycle.txt
+          node -e 'const a=require("./fixtures/explicit-fnc-callable-bodies-v1/manifest.json").lifecycle_formal.expected;require("node:assert/strict").deepEqual(require("node:fs").readFileSync("/tmp/static-call-lifecycle.txt","utf8").trim().split(/\s+/),a)'
+          test "$(git hash-object fixtures/explicit-fnc-callable-bodies-v1/static-call-lifecycle.smt2)" = 8f37da9d3784c659a761d881d85837eb6db218ce
+          cat /tmp/static-call-lifecycle.txt
+          git diff --exit-code

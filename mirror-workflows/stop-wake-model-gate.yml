@@ -1,0 +1,66 @@
+name: STOP WAKE model-only formal gate
+on:
+  pull_request:
+    paths:
+      - 'formal/stop-wake-pin-refinement-v1.mjs'
+      - 'formal/stop-wake-debt-induction-v1.smt2'
+      - 'formal/seal-ledger-induction-v1.smt2'
+      - 'formal/check-seal-ledger-v1.sh'
+      - 'formal/physical-retirement-debt-v1.smt2'
+      - 'formal/check-physical-retirement-debt-v1.sh'
+      - 'formal/generation-receipt-retirement-product-v1.mjs'
+      - 'formal/receipt-slot-induction-v1.smt2'
+      - 'formal/check-receipt-retirement-v1.sh'
+      - 'formal/completion-snapshot-refinement-v1.smt2'
+      - 'formal/check-completion-snapshot-refinement-v1.sh'
+      - 'formal/mailbox-credit-refinement-v1.smt2'
+      - 'formal/check-mailbox-credit-refinement-v1.sh'
+      - 'formal/check-stop-wake-v1.sh'
+      - '.github/workflows/stop-wake-model-gate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/stop-wake-pin-refinement-v1.mjs'
+      - 'formal/stop-wake-debt-induction-v1.smt2'
+      - 'formal/seal-ledger-induction-v1.smt2'
+      - 'formal/check-seal-ledger-v1.sh'
+      - 'formal/physical-retirement-debt-v1.smt2'
+      - 'formal/check-physical-retirement-debt-v1.sh'
+      - 'formal/generation-receipt-retirement-product-v1.mjs'
+      - 'formal/receipt-slot-induction-v1.smt2'
+      - 'formal/check-receipt-retirement-v1.sh'
+      - 'formal/completion-snapshot-refinement-v1.smt2'
+      - 'formal/check-completion-snapshot-refinement-v1.sh'
+      - 'formal/mailbox-credit-refinement-v1.smt2'
+      - 'formal/check-mailbox-credit-refinement-v1.sh'
+      - 'formal/check-stop-wake-v1.sh'
+      - '.github/workflows/stop-wake-model-gate.yml'
+permissions:
+  contents: read
+jobs:
+  model-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact checkout and install solver
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Check exact model and solver transcripts
+        run: |
+          bash formal/check-stop-wake-v1.sh
+          bash formal/check-seal-ledger-v1.sh
+          bash formal/check-physical-retirement-debt-v1.sh
+          bash formal/check-receipt-retirement-v1.sh
+          bash formal/check-completion-snapshot-refinement-v1.sh
+          bash formal/check-mailbox-credit-refinement-v1.sh

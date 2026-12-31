@@ -1,0 +1,19 @@
+// Cancelling a task awaiting next revokes that pull.
+pub susp fnc main(): void {
+  val Channel<int> ch = Channel.new<int>(4);
+  let Future<void> t = task {
+    val it = Stream.from_ch(ch).map(|int x| -> x + 1).async_iter();
+    val step = await it.next();
+    stdio.stdout.write("never");
+    return;
+  };
+  let mut int i = 0;
+  while i < 300 {
+    rt cooperate;
+    i = i + 1;
+  }
+  t.cancel();
+  stdio.stdout.write(await t.get_done());
+  writech ch, 9;
+  stdio.stdout.write(readch ch);
+}

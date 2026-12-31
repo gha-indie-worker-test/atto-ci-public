@@ -1,0 +1,25 @@
+name: Theatre u64 sequence proof (MODEL ONLY)
+on:
+  pull_request:
+    paths: ['formal/theatre-sequence-u64.smt2','.github/workflows/theatre-sequence-u64.yml']
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact bitvector obligations
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 formal/theatre-sequence-u64.smt2 > "$RUNNER_TEMP/proof.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof.out"

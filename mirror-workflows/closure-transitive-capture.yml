@@ -1,0 +1,25 @@
+name: Transitive closure capture reference
+on:
+  pull_request:
+    paths:
+      - 'formal/check-closure-transitive-capture-v1.mjs'
+      - '.github/workflows/closure-transitive-capture.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded reference
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git hash-object formal/check-closure-transitive-capture-v1.mjs)" = 271331e8017b8aff2b8929499e2cf0fe8f490096
+          node formal/check-closure-transitive-capture-v1.mjs | tee "$RUNNER_TEMP/model.log"
+          grep -Fx '{"cases":663552,"accepted":353792,"cycleGraphs":3553,"mutants":{"directOnly":10752,"ignoreLoan":76800,"ignoreShort":76800,"rejectUnreachable":17920}}' "$RUNNER_TEMP/model.log"
+          git diff --exit-code

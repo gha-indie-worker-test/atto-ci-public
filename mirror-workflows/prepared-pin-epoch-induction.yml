@@ -1,0 +1,52 @@
+name: Abstract prepared-pin epoch induction
+on:
+  pull_request:
+    paths:
+      - 'formal/prepared-pin-epoch-induction.smt2'
+      - 'formal/prepared-pin-commit-refinement.mjs'
+      - 'formal/two-prepared-pin-commit-reference.mjs'
+      - '.github/workflows/prepared-pin-epoch-induction.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/prepared-pin-epoch-induction.smt2'
+      - 'formal/prepared-pin-commit-refinement.mjs'
+      - 'formal/two-prepared-pin-commit-reference.mjs'
+      - '.github/workflows/prepared-pin-epoch-induction.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  abstract-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver and record version
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          node --version
+      - name: Verify exact head and discharge abstract obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          src=formal/prepared-pin-epoch-induction.smt2
+          test "$(git hash-object "$src")" = 82b247fc8bc62b0ca7b07c1a3cdfc63eb98a3198
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/epoch.out" 2> "$RUNNER_TEMP/epoch.err"
+          test ! -s "$RUNNER_TEMP/epoch.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/epoch.out"
+          cat "$RUNNER_TEMP/epoch.out"
+          timeout 120s node formal/prepared-pin-commit-refinement.mjs
+          timeout 120s node formal/two-prepared-pin-commit-reference.mjs
+          test -z "$(git status --porcelain)"
+          echo 'ABSTRACT_EPOCH_PASS obligations=7 mutants=4 positive_controls=1'

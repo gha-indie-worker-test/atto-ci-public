@@ -1,0 +1,25 @@
+name: Ordered borrow register forwarding reference
+on:
+  pull_request:
+    paths:
+      - 'formal/OrderedBorrowRegisterForwarding.mjs'
+      - '.github/workflows/ordered-borrow-register-forwarding.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact abstract transcript
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          actual="$(timeout 60s node formal/OrderedBorrowRegisterForwarding.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"mappings":50069,"identityMappings":6,"nonidentityMappings":50063,"aliasStates":3090314,"equivalentAliasStates":187996,"unsafeAliasStates":2902318,"distinctWitnesses":50063}'
+          git diff --exit-code HEAD

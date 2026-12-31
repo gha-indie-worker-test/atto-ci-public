@@ -1,0 +1,34 @@
+name: Shared replay ACK and retained-byte refinement
+on:
+  pull_request:
+    paths:
+      - 'formal/ReplayAckOrder.smt2'
+      - 'formal/replay-ack-state-refinement.mjs'
+      - '.github/workflows/replay-ack-refinement.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact shared reference and mutation controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/ReplayAckOrder.smt2)" = 65e65999bb4509a694942c3fa8371f02d0caec2f
+          test "$(git hash-object formal/replay-ack-state-refinement.mjs)" = 7ffcac898a8c8af904eac378382dd776c6ff53c2
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 30s z3 -smt2 formal/ReplayAckOrder.smt2 | tee "$RUNNER_TEMP/ack-proof.txt"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/ack-proof.txt")" = 'unsat unsat unsat unsat unsat sat sat'
+          timeout 60s node formal/replay-ack-state-refinement.mjs | tee "$RUNNER_TEMP/refinement.txt"
+          grep -Fx '{"states":1696,"transitions":128896,"mutants":{"capacityBeforeOffset":2622,"byteBeforeCapacity":1682,"dropAckedOnAck":2952,"partialInvalidWrite":140}}' "$RUNNER_TEMP/refinement.txt"
+          test "$(wc -l < "$RUNNER_TEMP/refinement.txt")" -eq 1
+          git diff --exit-code

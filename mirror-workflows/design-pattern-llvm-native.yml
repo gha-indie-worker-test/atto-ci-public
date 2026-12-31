@@ -1,0 +1,53 @@
+name: Design pattern real LLVM native guest probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/design-pattern-guests-v1/**'
+      - 'tests/design-pattern-llvm-native.mjs'
+      - 'tests/design-pattern-llvm-entry.cpp'
+      - '.github/workflows/design-pattern-llvm-native.yml'
+permissions:
+  contents: read
+jobs:
+  llvm-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Reject external PR source
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+            test "$HEAD_ID" = "$REPO_ID"
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch public pinned LLVM source without credentials
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/atto-lang/atto-source.llvm.git "$RUNNER_TEMP/pattern-llvm"
+          git -C "$RUNNER_TEMP/pattern-llvm" checkout --detach 5e4e24054ad99c06f717b66e040e1b9867f5a819
+          test "$(git -C "$RUNNER_TEMP/pattern-llvm" rev-parse HEAD^{tree})" = f7de31b8f5a879155117d30d91a527f20b38da23
+      - name: Install native LLVM toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev cmake binutils build-essential
+      - name: Execute real compiler and native guests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          node --test tests/design-pattern-guests-v1-source.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/pattern-llvm" node tests/design-pattern-llvm-native.mjs
