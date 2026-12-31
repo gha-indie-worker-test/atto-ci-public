@@ -1,0 +1,27 @@
+name: java-state-fields-repeat
+on: push
+permissions: { contents: read }
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: head, sha: e409f25e549027317b46816013d738c5069be284 }
+          - { side: base, sha: c67f3f54509d40663eb4a3720ba30449b83d1fb2 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: graalvm, java-version: '25' }
+      - name: Repeat one test 1000 times
+        run: |
+          set -uo pipefail
+          f=src/test/java/dev/oreslang/runtime/AttoActorStateFieldsTest.java
+          n=$(grep -n 'void guestStateIsChargedOnceThroughUpgradesAndRefundedAtStop' $f | cut -d: -f1)
+          sed -i "$((n-1))s/@Test/@org.junit.jupiter.api.RepeatedTest(1000)/" $f; sed -n "$((n-1)),${n}p" $f
+          mvn -B -ntp test -Dtest='AttoActorStateFieldsTest#guestStateIsChargedOnce*' > "$RUNNER_TEMP/log" 2>&1; echo "mvn=$?"
+          grep -aE 'Tests run:' "$RUNNER_TEMP/log" | tail -1
+          grep -aE '^\[ERROR\]   ' "$RUNNER_TEMP/log" | sed 's/^.*AtStop/AtStop/' | sort | uniq -c | head
