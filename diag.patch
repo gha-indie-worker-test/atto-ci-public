@@ -1,7 +1,34 @@
 diff --git a/src/main/java/dev/oreslang/runtime/ActorRuntime.java b/src/main/java/dev/oreslang/runtime/ActorRuntime.java
-index 82bfbd07e4..9e5da5655c 100644
+index 82bfbd07e4..518dc2ab09 100644
 --- a/src/main/java/dev/oreslang/runtime/ActorRuntime.java
 +++ b/src/main/java/dev/oreslang/runtime/ActorRuntime.java
+@@ -4468,7 +4468,7 @@ public final class ActorRuntime implements AutoCloseable {
+             if (!accepted && cleanupTurn && cell.stopped.get()) {
+                 // Cleanup may not silently swallow a capacity or lifecycle
+                 // denial and proceed to publish a false clean arena receipt.
+-                cell.sourceStopCleanupAborted = true;
++                cell.sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 4471 " + cell.ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{cell.ref.terminationCause.get()})).printStackTrace();
+             }
+         }
+         if (!accepted) {
+@@ -4492,7 +4492,7 @@ public final class ActorRuntime implements AutoCloseable {
+                 if (physicalFailure != null) {
+                     // A thrown native/I/O revoker cannot become a successful
+                     // physical loan receipt merely because cancel() completed.
+-                    cell.sourceStopCleanupAborted = true;
++                    cell.sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 4495 " + cell.ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{cell.ref.terminationCause.get()})).printStackTrace();
+                     if (cell.stopped.get()) {
+                         cell.ref.terminationCause.compareAndSet(null,
+                                 new OresScheduler.CleanupIncompleteError(
+@@ -4504,7 +4504,7 @@ public final class ActorRuntime implements AutoCloseable {
+                     if (cell.pendingUpgrade != null) wakeForUpgrade = true;
+                     if (cleanupReceipt) {
+                         if (cell.pendingCleanupFutures <= 0) {
+-                            cell.sourceStopCleanupAborted = true;
++                            cell.sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 4507 " + cell.ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{cell.ref.terminationCause.get()})).printStackTrace();
+                             cell.ref.terminationCause.compareAndSet(null,
+                                     new OresScheduler.CleanupIncompleteError(
+                                             "actor cleanup Future receipt underflow"));
 @@ -11334,6 +11334,18 @@ public final class ActorRuntime implements AutoCloseable {
                      }
                  }
@@ -45,6 +72,144 @@ index 82bfbd07e4..9e5da5655c 100644
          private void finalizeStopLocked() {
              if (finalized
                      || sourceSchedulerClosing
+@@ -12709,7 +12738,7 @@ public final class ActorRuntime implements AutoCloseable {
+             if (continuationLedger.hasReleaseFailure()) {
+                 // An ambiguous external release is not physical retirement.
+                 // Keep the actor identity and storage fenced, not reclaimed.
+-                sourceStopCleanupAborted = true;
++                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 12741 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                 recordFinalizationFailure(new OresScheduler.CleanupIncompleteError(
+                         "actor continuation resource release incomplete; quarantine arena"));
+                 lifecycleLock.notifyAll();
+@@ -12722,7 +12751,7 @@ public final class ActorRuntime implements AutoCloseable {
+             try {
+                 if (!nativeIoLoanRetired.test(ref.id())) return;
+             } catch (RuntimeException | Error gateFailure) {
+-                sourceStopCleanupAborted = true;
++                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 12754 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                 recordFinalizationFailure(new OresScheduler.CleanupIncompleteError(
+                         "actor native I/O physical loan gate failed", gateFailure));
+                 lifecycleLock.notifyAll();
+@@ -12762,7 +12791,7 @@ public final class ActorRuntime implements AutoCloseable {
+             try { drainMailboxReservations(); }
+             catch (VirtualMachineError | ThreadDeath fatal) { throw fatal; }
+             catch (Throwable failure) {
+-                sourceStopCleanupAborted = true;
++                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 12794 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                 recordFinalizationFailure(failure);
+                 lifecycleLock.notifyAll();
+                 return;
+@@ -12771,7 +12800,7 @@ public final class ActorRuntime implements AutoCloseable {
+                 // With admission sealed and all queues drained, any surviving
+                 // receipt is a physical cleanup invariant violation. Do not
+                 // close guest state, heap, memory slice or execution domain.
+-                sourceStopCleanupAborted = true;
++                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 12803 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                 recordFinalizationFailure(new OresScheduler.CleanupIncompleteError(
+                         "actor continuation receipts not retired; quarantine arena"));
+                 lifecycleLock.notifyAll();
+@@ -12780,7 +12809,7 @@ public final class ActorRuntime implements AutoCloseable {
+             if (physicalResources != null) {
+                 Throwable physicalFailure = physicalResources.failure();
+                 if (physicalFailure != null) {
+-                    sourceStopCleanupAborted = true;
++                    sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 12812 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                     recordFinalizationFailure(new OresScheduler.CleanupIncompleteError(
+                             "actor host physical resource release incomplete; quarantine arena",
+                             physicalFailure));
+@@ -13847,6 +13876,7 @@ public final class ActorRuntime implements AutoCloseable {
+         }
+ 
+         private void recordFinalizationFailure(Throwable failure) {
++            new Throwable("DIAGABORT finalization", failure).printStackTrace();
+             Throwable original = ref.terminationCause.get();
+             if (original == null && ref.terminationCause.compareAndSet(null, failure)) return;
+             original = ref.terminationCause.get();
+@@ -13882,8 +13912,9 @@ public final class ActorRuntime implements AutoCloseable {
+         }
+ 
+         private void quarantineChildStopFailure(Throwable failure) {
++            new Throwable("DIAGABORT quarantine", failure).printStackTrace();
+             synchronized (lifecycleLock) {
+-                sourceStopCleanupAborted = true;
++                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 13915 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                 ref.terminationCause.compareAndSet(null,
+                         new OresScheduler.CleanupIncompleteError(
+                                 "child STOP request failed; quarantine actor state",
+@@ -13893,16 +13924,17 @@ public final class ActorRuntime implements AutoCloseable {
+         }
+ 
+         private void completeChildStopDispatch(Throwable failure) {
++            if (failure != null) new Throwable("DIAGABORT childstop", failure).printStackTrace();
+             synchronized (lifecycleLock) {
+                 if (failure != null) {
+-                    sourceStopCleanupAborted = true;
++                    sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 13927 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                     ref.terminationCause.compareAndSet(null,
+                             new OresScheduler.CleanupIncompleteError(
+                                     "asynchronous child STOP failed; quarantine actor state",
+                                     failure));
+                 }
+                 if (pendingChildStopDispatches <= 0) {
+-                    sourceStopCleanupAborted = true;
++                    sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 13934 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                     ref.terminationCause.compareAndSet(null,
+                             new OresScheduler.CleanupIncompleteError(
+                                     "asynchronous child STOP dispatch receipt underflow"));
+@@ -14103,7 +14135,7 @@ public final class ActorRuntime implements AutoCloseable {
+                     future.whenNotificationsDrainedRuntime(() -> {
+                         synchronized (lifecycleLock) {
+                             if (pendingStopFutureNotifications <= 0) {
+-                                sourceStopCleanupAborted = true;
++                                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 14135 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                                 ref.terminationCause.compareAndSet(null,
+                                         new OresScheduler.CleanupIncompleteError(
+                                                 "actor owned Future notification receipt underflow"));
+@@ -14113,7 +14145,7 @@ public final class ActorRuntime implements AutoCloseable {
+                             pendingStopFutureNotifications--;
+                             Throwable physicalFailure = future.cancellationHookFailureFromRuntime();
+                             if (physicalFailure != null) {
+-                                sourceStopCleanupAborted = true;
++                                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 14145 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                                 ref.terminationCause.compareAndSet(null,
+                                         new OresScheduler.CleanupIncompleteError(
+                                                 "actor STOP owned Future revocation failed",
+@@ -14134,7 +14166,7 @@ public final class ActorRuntime implements AutoCloseable {
+             }
+             if (notificationRegistrationFailure != null) {
+                 synchronized (lifecycleLock) {
+-                    sourceStopCleanupAborted = true;
++                    sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 14166 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                     ref.terminationCause.compareAndSet(null,
+                             new OresScheduler.CleanupIncompleteError(
+                                     "actor owned Future notification registration failed",
+@@ -14161,7 +14193,7 @@ public final class ActorRuntime implements AutoCloseable {
+                 synchronized (lifecycleLock) {
+                     pendingOperationRevocationPending = false;
+                     if (revocationFailure != null) {
+-                        sourceStopCleanupAborted = true;
++                        sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 14193 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                         ref.terminationCause.compareAndSet(null,
+                                 new OresScheduler.CleanupIncompleteError(
+                                         "actor owned Future revocation failed; quarantine arena",
+@@ -14217,7 +14249,7 @@ public final class ActorRuntime implements AutoCloseable {
+                     observer.whenNotificationsDrainedRuntime(() -> {
+                         synchronized (lifecycleLock) {
+                             if (pendingStopDrainNotifications <= 0) {
+-                                sourceStopCleanupAborted = true;
++                                sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 14249 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                                 ref.terminationCause.compareAndSet(null,
+                                         new OresScheduler.CleanupIncompleteError(
+                                                 "actor STOP drain observer receipt underflow"));
+@@ -14243,7 +14275,7 @@ public final class ActorRuntime implements AutoCloseable {
+             }
+             if (drainPublishFailure != null) {
+                 synchronized (lifecycleLock) {
+-                    sourceStopCleanupAborted = true;
++                    sourceStopCleanupAborted = true; new Throwable("DIAGABORT line 14275 " + ref.id() + " causes=" + java.util.Arrays.toString(new Object[]{ref.terminationCause.get()})).printStackTrace();
+                     ref.terminationCause.compareAndSet(null,
+                             new OresScheduler.CleanupIncompleteError(
+                                     "actor STOP drain notification failed; quarantine arena",
 diff --git a/src/main/java/dev/oreslang/runtime/OresContext.java b/src/main/java/dev/oreslang/runtime/OresContext.java
 index 5c16d476b7..636e635be7 100644
 --- a/src/main/java/dev/oreslang/runtime/OresContext.java
