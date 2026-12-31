@@ -1,0 +1,48 @@
+name: llvm-migration-blocks
+on: push
+permissions: { contents: read }
+env: { SHA: 4264adb280c56c6948c08ffa789bd59ad48a18ff, BASE: 642a1dbe133e9b033a570588f2abc1beb4ea6da5 }
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        gates: ['atto-actor-migration-v1 atto-actor-upgrade-check-v1 atto-receive-actormail-v1 atto-deploy-control-v1 atto-actor-guest-panic-v1', 'atto-actor-hot-deploy-v1']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: '${{ env.SHA }}', persist-credentials: false }
+      - name: Build and run the gates
+        run: |
+          test "$(git rev-parse HEAD)" = $SHA
+          sudo apt-get update -qq && sudo apt-get install -y clang llvm-dev cmake ninja-build >/dev/null
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc --parallel 4 | tail -2
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang CXX=clang++
+          set +e; bad=0
+          for g in ${{ matrix.gates }}; do
+            timeout 1800 scripts/test-$g.sh >"$RUNNER_TEMP/$g" 2>&1; rc=$?; echo "GATE $g rc=$rc"
+            grep -a '^\(O[02] \)\?ATTO_.*\(PASS\|FAIL\)' "$RUNNER_TEMP/$g" | tail -18 | cut -c1-220
+            [ $rc = 0 ] || { bad=1; tail -30 "$RUNNER_TEMP/$g" | cut -c1-300; }
+          done
+          exit $bad
+  same-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: '${{ env.SHA }}', persist-credentials: false, path: head }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: '${{ env.BASE }}', persist-credentials: false, path: base }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y clang llvm-dev cmake ninja-build >/dev/null
+          for d in head base; do cmake -G Ninja -S $d -B b-$d -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null; cmake --build b-$d --target oreslang-llvmc --parallel 4 | tail -1; done
+          cp b-head/oreslang-llvmc llvmc-new; cp b-base/oreslang-llvmc llvmc-old
+          one() { f="$1"; for w in new old; do mkdir -p t/$2/$w; cp llvmc-$w t/$2/$w/oreslang-llvmc; (timeout 60 t/$2/$w/oreslang-llvmc --target=host "$f" >t/$2/$w.out 2>t/$2/$w.err; echo "rc=$?" >>t/$2/$w.err); rm t/$2/$w/oreslang-llvmc; done
+            if cmp -s t/$2/new.out t/$2/old.out && cmp -s t/$2/new.err t/$2/old.err; then echo "SAME $(tail -1 t/$2/new.err)"; else echo "DIFFERS $f"; fi; rm -r t/$2; }
+          export -f one
+          (cd base && git ls-files '*.atto' '*.ores') | sed 's|^|base/|' > files; wc -l files
+          nl -ba files | awk '{print $2"\n"$1}' | xargs -d '\n' -n2 -P4 bash -c 'one "$0" "$1"' > result
+          sort result | uniq -c | sort -rn | head -30
+          ! grep -q DIFFERS result
