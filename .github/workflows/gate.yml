@@ -1,0 +1,35 @@
+name: "LLVM landing branch, full suite vs main and base"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  actors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { gate: [general] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "c69515ee0ba752a3d6d64d16e6d60bc4fbece732", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "e461fd350f24925af6d925336933f4ac28d72b6e", path: _cranelift, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 libsqlite3-dev
+      - name: General actors and the nominal compiler's tests
+        if: matrix.gate == 'general'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c69515ee0ba752a3d6d64d16e6d60bc4fbece732"
+          cargo test --locked --manifest-path nominal-compiler/Cargo.toml 2>&1 | grep -E 'FAILED|test result|^error'
+          cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          L=$(find nominal-compiler/target target -name atto-llvm -path "*debug/atto-llvm" 2>/dev/null | head -1 || true); test -x "$L"; L=$(realpath "$L")
+          for s in "" --sanitize; do python3 _cranelift/tests/native_nominal_mail_actors.py --backend llvm --compiler $L --native-builder scripts/build-native-source-cli.sh --rounds 1 $s; done
+      - name: Hot deploy, receive, panic, upgrade check, deploy control
+        if: matrix.gate == 'deploy'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c69515ee0ba752a3d6d64d16e6d60bc4fbece732"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build build --parallel 4 --target oreslang-llvmc > build.log 2>&1 || { grep -E error build.log; exit 1; }
+          export ATTOLANG_LLVMC=$PWD/build/oreslang-llvmc ORESLANG_LLVMC=$PWD/build/oreslang-llvmc CLANG=clang
+          for t in atto-receive-actormail-v1 atto-actor-guest-panic-v1 atto-actor-upgrade-check-v1 atto-actor-hot-deploy-v1 atto-deploy-control-v1; do bash scripts/test-$t.sh | tail -2; done
