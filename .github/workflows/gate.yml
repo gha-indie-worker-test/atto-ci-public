@@ -1,0 +1,41 @@
+name: LLVM plain class parameters abfea6b6
+on: push
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: abfea6b6db66817d8bbb0c019743dd36ce9c548a, path: head, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: bcf828278ecaec5c38b068dca5306e80fe702ed4, path: base, persist-credentials: false}
+      - name: Build both
+        run: |
+          set -euo pipefail
+          test "$(git -C head rev-parse HEAD)" = abfea6b6db66817d8bbb0c019743dd36ce9c548a
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev lld cmake ninja-build libsqlite3-dev >/dev/null
+          for d in base head; do
+            cmake -G Ninja -S $d -B $d-build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" > $d.cfg 2>&1 || { tail -20 $d.cfg; exit 1; }
+            cmake --build $d-build --parallel 4 --target oreslang-llvmc oreslang-no-gc-ir-audit-build oreslang-native-class-string-parity-build | tail -2
+          done
+      - name: The five changed suites pass on the change
+        run: |
+          set -euo pipefail
+          cd head-build
+          ctest -N -R '^(native_source_class_methods_release|native_source_class_methods_sanitizer|native_class_owned_array_source_execution|native_class_owned_array_source_asan_ubsan|actor_region_v1_compiler_generated_ir_and_negative_admission|native_sealed_class_fields_reachability_v1)$' | tee n.log
+          grep -q 'Total Tests: 6' n.log
+          ctest -j4 --output-on-failure -R '^(native_source_class_methods_release|native_source_class_methods_sanitizer|native_class_owned_array_source_execution|native_class_owned_array_source_asan_ubsan|actor_region_v1_compiler_generated_ir_and_negative_admission|native_sealed_class_fields_reachability_v1)$'
+      - name: No related test fails only with the change
+        run: |
+          set -uo pipefail
+          for d in base head; do
+            (cd $d-build && ctest -j4 --timeout 240 -R 'class|ownership|borrow|semantics|formal|take|array|record' > ../$d.log 2>&1); grep 'tests passed' $d.log
+            sed -n '/The following tests FAILED/,$p' $d.log | grep -oE '[0-9]+ - [A-Za-z0-9_.-]+' | cut -d' ' -f3 | sort -u > $d.failed
+            echo "$d: $(wc -l < $d.failed) failed, $(grep -c 'Not Run' $d.log) not-run lines"
+          done
+          echo "fails only with the change:"; comm -13 base.failed head.failed | tee new.failed
+          echo "fails only on main:"; comm -23 base.failed head.failed
+          test ! -s new.failed
