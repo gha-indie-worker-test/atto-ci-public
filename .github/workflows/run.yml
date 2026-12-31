@@ -1,0 +1,26 @@
+name: cranelift-upgrade-check
+on: push
+permissions: { contents: read }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: head, sha: 072bab46bf127c90c670598bd3da9a4df1fd82ec }
+          - { side: base, sha: 888aec3d4cdd0a6f8a3cb8ec7628e2edfd3eb960 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - name: Tests and lint
+        run: |
+          set +e
+          cargo test --locked --no-fail-fast > "$RUNNER_TEMP/log" 2>&1; rc=$?; echo "test=$rc"
+          grep -aE '^test result' "$RUNNER_TEMP/log" | awk '{p+=$4; f+=$6} END {print "passed="p" failed="f}'
+          grep -aE '^test .*FAILED|^error' "$RUNNER_TEMP/log" | sort | head -60
+          cargo clippy --locked --lib --test actor_scalar_profile_v1 > "$RUNNER_TEMP/lint" 2>&1; echo "clippy=$?"
+          echo "profile_lint=$(grep -c 'actor_scalar_profile_v1' "$RUNNER_TEMP/lint")"; grep -a -B4 -A8 -- '--> .*actor_scalar_profile_v1' "$RUNNER_TEMP/lint" | head -40
+          rustfmt --edition 2024 --check src/actor_scalar_profile_v1.rs tests/actor_scalar_profile_v1.rs > /dev/null; echo "fmt=$?"
+          exit $rc
