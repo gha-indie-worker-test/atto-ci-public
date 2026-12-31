@@ -1,0 +1,31 @@
+name: artifact-key 1b0808eb
+on: {push: {branches: ["mirror/artifact-key-1b0808eb"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-assembly-conformance", SHA: "1b0808eb313a0bbf05f119c8ddc4973bbcaf04cf"}
+jobs:
+  asm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-assembly, sha: 9b206c5bef94460ce58884e008f3f6fa32fcbd57, run: "cargo test"}
+          - {repo: atto-assembly-aot.cranelift, sha: 5e1e8f21f63caee855c1365306e76dc28edf9bc1, run: "cargo test"}
+          - {repo: atto-assembly-conformance, sha: 1b0808eb313a0bbf05f119c8ddc4973bbcaf04cf, run: "cargo test --all-targets"}
+          - {repo: atto-assembly-conformance, sha: 1b0808eb313a0bbf05f119c8ddc4973bbcaf04cf, tenant: "1", run: 'for i in 1 2 3; do cargo test --test tenant_vm -- --ignored --nocapture; done; cargo run --manifest-path pilot/Cargo.toml'}
+    steps:
+      - run: |
+          git init -q src && cd src && git remote add origin https://github.com/atto-lang/${{ matrix.repo }}
+          git fetch -q --depth 1 origin ${{ matrix.sha }} && git checkout -q FETCH_HEAD && echo SOURCE=$(git rev-parse HEAD)
+      - if: matrix.tenant
+        run: |
+          git init -q rt && cd rt && git remote add origin https://github.com/atto-lang/atto-source.llvm
+          git sparse-checkout set src/main/cpp/oreslang/runtime
+          git fetch -q --depth 1 --filter=blob:none origin 7822ee5276d8c012cad25f8557d8fc2af0ecd018 && git checkout -q FETCH_HEAD
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - working-directory: src
+        env: {ATTO_LLVM_SOURCE: "${{ github.workspace }}/rt"}
+        run: |
+          set -euo pipefail
+          ${{ matrix.run }}
