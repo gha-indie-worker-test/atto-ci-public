@@ -1,0 +1,391 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+
+jobs:
+  shared-source:
+    uses: atto-lang/atto-common-source/.github/workflows/shared-stdlib-admission.yml@34d0d9dc2963f3ca367e47c0fa0efcdaee210464
+    with:
+      tool_revision: '34d0d9dc2963f3ca367e47c0fa0efcdaee210464'
+      require_lock: true
+      profile_backend: 'java'
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source revision
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "EXACT_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173 # v1
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: maven
+      - name: GraalVM diagnostics
+        run: |
+          java --version
+          native-image --version
+      - name: Verify pinned library sources and run JVM library guests
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -Dmaven.test.skip=true compile dependency:build-classpath \
+            -Dmdep.outputFile=target/shared-stdlib-classpath
+          cmp library/core/cmp.atto target/classes/dev/oreslang/lib/core/cmp.atto
+          for unit in secure stats; do
+            cmp "library/alloc/$unit.atto" "target/classes/dev/oreslang/lib/alloc/$unit.atto"
+          done
+          classpath="$PWD/target/classes:$(cat target/shared-stdlib-classpath)"
+          run_guest() {
+            java --enable-native-access=ALL-UNNAMED -Dpolyglot.engine.WarnInterpreterOnly=false \
+              -cp "$classpath" dev.oreslang.launcher.OresMain "$1"
+          }
+          for guest in tests/atto_libraries/{core_cmp,core_mem_align_edges,java_core_cmp_extensions}.atto \
+                       tests/fixtures/alloc_foundations_smoke.atto; do
+            status=0
+            run_guest "$guest" || status=$?
+            test "$status" -eq 42
+            echo "PASS $guest (exit $status)"
+          done
+          expect_guest_failure() {
+            local output status=0
+            output="$(run_guest "tests/fixtures/$1.atto" 2>&1)" || status=$?
+            test "$status" -eq 1
+            grep -F "$2" <<< "$output"
+          }
+          expect_guest_failure alloc_foundations_negative_closed_read 'alloc/secure: closed or out-of-bounds read'
+          expect_guest_failure alloc_foundations_negative_secure_wipe 'alloc/secure: guaranteed zeroization requires backend support'
+          expect_guest_failure alloc_foundations_negative_stats_budget 'alloc/stats: live byte budget outside'
+      - name: Prepare corpora and the solver that the full suite needs
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          mkdir -p target
+          node contracts/queue-delivery-v1/materialize-boundaries.mjs target/queue-lease-portable
+          # Same pinned corpus as nested-closure-full-i64-jvm.yml.
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/atto-lang/atto-platform-conformance/d61f481a5351fd4411cedb7458aaaf19cf1c2499/fixtures/nested-closure-checked-v1/corpus.mjs -o "$RUNNER_TEMP/nested-corpus.mjs"
+          test "$(git hash-object "$RUNNER_TEMP/nested-corpus.mjs")" = "9a3552939b6311287f1754079b0c69117603afa7"
+          node --input-type=module - "$RUNNER_TEMP/nested-corpus.mjs" <<'JS' > "$RUNNER_TEMP/nested.tsv"
+          import {pathToFileURL} from 'node:url';
+          const {nestedCases,sourceFor}=await import(pathToFileURL(process.argv[2]));
+          for(const row of nestedCases())for(const profile of ['direct-angle','direct-bullet'])console.log([row.id+'-'+profile,row.expected.outcome==='trap'?'trap':row.expected.value,sourceFor(row,profile)].join('\t'));
+          JS
+      - name: Verify JIT/JVM profile
+        run: mvn -B -ntp -Dores.runtime.carriers=native -Datto.nested.closure.corpus="$RUNNER_TEMP/nested.tsv" verify
+      - name: Execute linked core ownership guest tests on exact Java head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          mvn -B -ntp -Dores.runtime.carriers=native \
+            -Dtest=CoreFourGuestTest -DfailIfNoTests=true test
+          report='target/surefire-reports/TEST-dev.oreslang.CoreFourGuestTest.xml'
+          test -s "$report"
+          for method in importsLinkAndGuestExecutesExactI64Vectors \
+                        importedCoreCellCannotBypassCompilerOwnershipChecks \
+                        coreImportsAreCompilerOwnedAndAliasToOneUnit \
+                        coreModulesParseAndTypecheck \
+                        requiresFalseRemainsTrappableInGuestExecution; do
+            grep -F "name=\"$method\"" "$report"
+          done
+          grep -F 'skipped="0"' "$report"
+          grep -Eq 'failures="0".*errors="0"|errors="0".*failures="0"' "$report"
+          echo 'JAVA_CORE_BORROW_GUEST=EXECUTED; AOT=NOT_EXECUTED'
+      - name: Run showcase
+        run: mvn -B -ntp -DskipTests exec:java -Dexec.args="examples/showcase.ores"
+      - name: Adversarial receipt-gate selftest (source-free, not a guest pass)
+        run: bash scripts/test-replay-video-smoke-runner.sh
+      - name: Native AOT receipt-gate selftest (source-free, not a guest pass)
+        run: bash scripts/test-replay-video-aot-runner.sh
+      - name: Execute 7-receipt replay guest (actual Java/Graal AttoLang compiler)
+        run: bash scripts/run-replay-video-smoke.sh
+      - name: Load native stdlib through the modular JVM launcher
+        run: |
+          mvn -B -ntp -DskipTests dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
+          java --enable-native-access=ALL-UNNAMED -p "target/classes:$(cat target/classpath.txt)" -m dev.oreslang/dev.oreslang.launcher.OresMain examples/native-core-library.ores
+      - name: Compile and run shared Oreslang program
+        run: mvn -B -ntp -DskipTests exec:java -Dexec.args="examples/together.ores"
+      - name: Run native Oreslang test framework
+        run: |
+          mvn -B -ntp -DskipTests exec:java -Dexec.args="examples/native-testing.ores" | tee /tmp/ores-testing-jit.out
+          grep -F "ORES_TEST|SUMMARY|total=4|passed=3|failed=0|skipped=1|filtered=0" /tmp/ores-testing-jit.out
+          mvn -B -ntp -DskipTests exec:java -Dexec.args="examples/native-testing-semantics.ores" | tee /tmp/ores-testing-semantics-jit.out
+          grep -F "ORES_TEST|SUMMARY|total=1|passed=1|failed=0|skipped=0|filtered=2" /tmp/ores-testing-semantics-jit.out
+          grep -F "ORES_TEST|SUMMARY|total=2|passed=1|failed=1|skipped=0|filtered=0" /tmp/ores-testing-semantics-jit.out
+      - name: Run Orestra integration smoke under JVM/JIT
+        run: |
+          set -euo pipefail
+          for case in placement-smoke edge-guards workload-state-smoke control-plane-smoke; do
+            mvn -B -ntp -DskipTests exec:java -Dexec.args="integration/orestra/examples/${case}.ores" | tee "/tmp/${case}-jit.out"
+          done
+          grep -x "orestra-placement-ok" /tmp/placement-smoke-jit.out
+          grep -x "orestra-edge-guards-ok" /tmp/edge-guards-jit.out
+          grep -x "orestra-workload-state-ok" /tmp/workload-state-smoke-jit.out
+          grep -x "orestra-control-plane-ok" /tmp/control-plane-smoke-jit.out
+
+      - name: Exercise experimental concurrency trace and replay CLI
+        run: |
+          mvn -B -ntp -DskipTests exec:java -Dexec.args="test examples/native-testing.ores --deadlock --schedule-fuzz --seed=37 --trace-output=/tmp/ores-concurrency.trace" | tee /tmp/ores-concurrency-cli.out
+          grep -F "ORES_CONCURRENCY|RUN|seed=37" /tmp/ores-concurrency-cli.out
+          test -s /tmp/ores-concurrency.trace
+          mvn -B -ntp -DskipTests exec:java -Dexec.args="test examples/native-testing.ores --replay=/tmp/ores-concurrency.trace --seed=37" | tee /tmp/ores-concurrency-replay.out
+          grep -F "ORES_CONCURRENCY|RUN|seed=37" /tmp/ores-concurrency-replay.out
+          mvn -B -ntp -DskipTests exec:java -Dexec.args="test examples/native-fuzz-testing.ores --fuzz --iterations=2 --seed=51" | tee /tmp/ores-native-fuzz.out
+          grep -F "ORES_TEST|SUMMARY|total=2|passed=2|failed=0|skipped=0|filtered=0" /tmp/ores-native-fuzz.out
+
+  native-aot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source revision
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "EXACT_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173 # v1
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: maven
+      - name: GraalVM diagnostics
+        run: |
+          java --version
+          native-image --version
+      - name: Build interpreter-only AOT image
+        run: mvn -B -ntp -Pnative-aot -DskipTests package
+      - name: Verify compressed reference mode is baked into AOT image
+        run: |
+          ./target/ores-aot --build-info | tee /tmp/ores-aot-build-info.json
+          grep -F '"managed_reference_mode":"compressed32"' /tmp/ores-aot-build-info.json
+      - name: Run AOT image
+        run: ./target/ores-aot --mode=aot --platform=linux examples/together.ores
+      - name: Compile-check and execute replay guest under Native AOT
+        run: bash scripts/run-replay-video-aot-smoke.sh
+      - name: Load packaged native stdlib under AOT
+        run: ./target/ores-aot --mode=aot --platform=linux examples/native-core-library.ores
+      - name: Run AOT proper tail-call stress
+        run: |
+          ./target/ores-aot --mode=aot --platform=linux examples/proper-tail-call.ores | tee /tmp/ores-aot-tail.out
+          grep -F "0|0|0" /tmp/ores-aot-tail.out
+      - name: Run native Oreslang tests under AOT
+        run: |
+          ./target/ores-aot --mode=aot --platform=linux examples/native-testing.ores | tee /tmp/ores-testing-aot.out
+          grep -F "ORES_TEST|SUMMARY|total=4|passed=3|failed=0|skipped=1|filtered=0" /tmp/ores-testing-aot.out
+          ./target/ores-aot --mode=aot --platform=linux examples/native-testing-semantics.ores | tee /tmp/ores-testing-semantics-aot.out
+          grep -F "ORES_TEST|SUMMARY|total=1|passed=1|failed=0|skipped=0|filtered=2" /tmp/ores-testing-semantics-aot.out
+          grep -F "ORES_TEST|SUMMARY|total=2|passed=1|failed=1|skipped=0|filtered=0" /tmp/ores-testing-semantics-aot.out
+      - name: Run Orestra integration smoke under native AOT
+        run: |
+          set -euo pipefail
+          for case in placement-smoke edge-guards workload-state-smoke control-plane-smoke; do
+            ./target/ores-aot --mode=aot --platform=linux "integration/orestra/examples/${case}.ores" | tee "/tmp/${case}-aot.out"
+          done
+          grep -x "orestra-placement-ok" /tmp/placement-smoke-aot.out
+          grep -x "orestra-edge-guards-ok" /tmp/edge-guards-aot.out
+          grep -x "orestra-workload-state-ok" /tmp/workload-state-smoke-aot.out
+          grep -x "orestra-control-plane-ok" /tmp/control-plane-smoke-aot.out
+
+  native-aot-ref64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source revision
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "EXACT_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173 # v1
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: maven
+      - name: GraalVM diagnostics
+        run: |
+          java --version
+          native-image --version
+      - name: Build full-width AOT image
+        run: mvn -B -ntp -Pnative-aot,native-ref64 -DskipTests package
+      - name: Verify native64 reference mode is baked into AOT image
+        run: |
+          ./target/ores-aot --build-info | tee /tmp/ores-aot-ref64-build-info.json
+          grep -F '"managed_reference_mode":"native64"' /tmp/ores-aot-ref64-build-info.json
+      - name: Run full-width AOT image
+        run: ./target/ores-aot --mode=aot --platform=linux examples/together.ores
+      - name: Compile-check and execute replay guest under full-width Native AOT
+        env:
+          ORES_AOT_REFERENCE_MODE: native64
+        run: bash scripts/run-replay-video-aot-smoke.sh
+      - name: Load packaged native stdlib under full-width AOT
+        run: ./target/ores-aot --mode=aot --platform=linux examples/native-core-library.ores
+
+  native-hybrid:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source revision
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "EXACT_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173 # v1
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: maven
+      - name: GraalVM diagnostics
+        run: |
+          java --version
+          native-image --version
+      - name: Build AOT host with guest JIT
+        run: mvn -B -ntp -Pnative-hybrid -DskipTests package
+      - name: Verify compressed reference mode is baked into hybrid image
+        run: |
+          ./target/ores-hybrid --build-info | tee /tmp/ores-hybrid-build-info.json
+          grep -F '"managed_reference_mode":"compressed32"' /tmp/ores-hybrid-build-info.json
+      - name: Run hybrid image
+        run: ./target/ores-hybrid --mode=hybrid --platform=linux examples/together.ores
+      - name: Load packaged native stdlib under hybrid
+        run: ./target/ores-hybrid --mode=hybrid --platform=linux examples/native-core-library.ores
+      - name: Run hybrid proper tail-call stress
+        run: |
+          ./target/ores-hybrid --mode=hybrid --platform=linux examples/proper-tail-call.ores | tee /tmp/ores-hybrid-tail.out
+          grep -F "0|0|0" /tmp/ores-hybrid-tail.out
+      - name: Run native Oreslang tests under hybrid host
+        run: |
+          ./target/ores-hybrid --mode=hybrid --platform=linux examples/native-testing.ores | tee /tmp/ores-testing-hybrid.out
+          grep -F "ORES_TEST|SUMMARY|total=4|passed=3|failed=0|skipped=1|filtered=0" /tmp/ores-testing-hybrid.out
+          ./target/ores-hybrid --mode=hybrid --platform=linux examples/native-testing-semantics.ores | tee /tmp/ores-testing-semantics-hybrid.out
+          grep -F "ORES_TEST|SUMMARY|total=1|passed=1|failed=0|skipped=0|filtered=2" /tmp/ores-testing-semantics-hybrid.out
+          grep -F "ORES_TEST|SUMMARY|total=2|passed=1|failed=1|skipped=0|filtered=0" /tmp/ores-testing-semantics-hybrid.out
+      - name: Run Orestra integration smoke under native hybrid
+        run: |
+          set -euo pipefail
+          for case in placement-smoke edge-guards workload-state-smoke control-plane-smoke; do
+            ./target/ores-hybrid --mode=hybrid --platform=linux "integration/orestra/examples/${case}.ores" | tee "/tmp/${case}-hybrid.out"
+          done
+          grep -x "orestra-placement-ok" /tmp/placement-smoke-hybrid.out
+          grep -x "orestra-edge-guards-ok" /tmp/edge-guards-hybrid.out
+          grep -x "orestra-workload-state-ok" /tmp/workload-state-smoke-hybrid.out
+          grep -x "orestra-control-plane-ok" /tmp/control-plane-smoke-hybrid.out
+
+  polyglot-isolate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source revision
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "EXACT_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173 # v1
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: maven
+      - name: GraalVM diagnostics
+        run: |
+          java --version
+          native-image --version
+      - name: Build Oreslang polyglot isolate library
+        run: mvn -B -ntp -Pnative-isolate -DskipTests package
+      - name: Locate isolate library
+        id: isolate
+        shell: bash
+        run: |
+          lib="$(find target -maxdepth 1 -type f \( -name 'oresvm.so' -o -name 'liboresvm.so' -o -name 'oresvm.dylib' -o -name 'liboresvm.dylib' \) | head -n1)"
+          test -n "$lib"
+          echo "path=$PWD/$lib" >> "$GITHUB_OUTPUT"
+      - name: Run strict program in Oreslang polyglot isolate
+        run: timeout 180s mvn -B -ntp -Dpolyglot.engine.IsolateLibrary="${{ steps.isolate.outputs.path }}" -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux examples/together.ores"
+      - name: Load packaged native stdlib under strict isolate
+        run: timeout 180s mvn -B -ntp -Dpolyglot.engine.IsolateLibrary="${{ steps.isolate.outputs.path }}" -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux examples/native-core-library.ores"
+      - name: Resume root await inside strict isolate JNI scope
+        run: |
+          timeout 180s mvn -B -ntp -Dpolyglot.engine.IsolateLibrary="${{ steps.isolate.outputs.path }}" -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux examples/strict-root-await.ores" | tee /tmp/ores-strict-root-await.out
+          grep -x "42" /tmp/ores-strict-root-await.out
+      - name: Reject JVM JIT mode inside the native polyglot isolate
+        shell: bash
+        run: |
+          set -euo pipefail
+          # NativeBuildMode must fail closed rather than silently downgrade JIT to hybrid.
+          # Require the specific policy denial, not merely a nonzero Maven exit.
+          if timeout 90s mvn -B -ntp -Dpolyglot.engine.IsolateLibrary="${{ steps.isolate.outputs.path }}" -DskipTests exec:java -Dexec.args="--strict-isolate --mode=jit --platform=linux examples/together.ores" >/tmp/ores-strict-denied-jit.out 2>&1; then
+            echo "SECURITY FAILURE: native isolate unexpectedly accepted --mode=jit" >&2
+            exit 1
+          fi
+          grep -F "Native hybrid executables accept --mode=hybrid or --mode=aot, not JVM --mode=jit" /tmp/ores-strict-denied-jit.out
