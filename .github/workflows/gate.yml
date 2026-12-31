@@ -1,0 +1,25 @@
+name: tenantvm-main 720a38eb
+on: {push: {branches: ["mirror/tenantvm-main-720a38eb"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "720a38eb534de4ba3192666be2e6961e8c07fb70"}
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: gcc, cc: gcc, cxx: g++, opt: ""}
+          - {name: clang, cc: clang, cxx: clang++, opt: ""}
+          - {name: asan-ubsan, cc: clang, cxx: clang++, opt: "-DTENANT_VM_SANITIZE=ON"}
+          - {name: tsan, cc: clang, cxx: clang++, opt: "-DTENANT_VM_TSAN=ON"}
+    steps:
+      - run: sudo apt-get update -q && sudo apt-get install -y -q wabt libssl-dev ninja-build
+      - run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - env: {CC: "${{ matrix.cc }}", CXX: "${{ matrix.cxx }}"}
+        run: cmake -S src/tests/tenant-vm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ matrix.opt }} && cmake --build build
+      - run: ctest --test-dir build --no-tests=error --output-on-failure -j2
