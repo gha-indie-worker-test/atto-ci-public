@@ -1,0 +1,82 @@
+name: LLVM main with general actor migration
+on: [push]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { part: [compiler, actors, language, library] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "648ed1ea8125ab26f5bb9bc6f2fe02d8d25be730", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "d8c5d85e4cdae9e87dda937c8a7b57939ddb857a", path: _cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: "f60a938d36cf0623db1d7fe12aa9573a4f632703", path: _common, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "648ed1ea8125ab26f5bb9bc6f2fe02d8d25be730"
+          cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bins
+          L=$(find nominal-compiler/target target -name atto-llvm -path "*debug/atto-llvm" 2>/dev/null | head -1 || true); test -x "$L"
+          echo "ATTO_LLVM=$(realpath "$L")" >> "$GITHUB_ENV"
+          mkdir -p xt/src xt/tests/support
+          cp _cranelift/tests/support/nominal_guest.rs xt/tests/support/
+          cp _cranelift/tests/nominal_*.rs xt/tests/
+          cat > xt/Cargo.toml <<'T'
+          [package]
+          name = "xt"
+          version = "0.0.0"
+          edition = "2024"
+          [[bin]]
+          name = "orescranelift"
+          path = "src/main.rs"
+          [workspace]
+          T
+          cat > xt/src/main.rs <<'T'
+          // Stands in for the Cranelift compiler: LLVM IR from atto-llvm, object from clang.
+          use std::{io::Write, process::{Command, Stdio, exit}};
+          fn main() {
+              let a: Vec<String> = std::env::args().collect();
+              assert_eq!(a[1], "emit-hosted-nominal-object-v1", "unsupported command");
+              let stem = std::env::temp_dir().join(format!("xt-{}", std::process::id()));
+              let (ll, o) = (stem.with_extension("ll"), stem.with_extension("o"));
+              let c = Command::new(std::env::var("ATTO_LLVM").unwrap()).args(["--emit-nominal-llvm-v1", &a[2], "-o"]).arg(&ll).stdout(Stdio::null()).output().unwrap();
+              if !c.status.success() { std::io::stderr().write_all(&c.stderr).unwrap(); let _ = std::fs::remove_file(&ll); exit(1) }
+              let k = Command::new("clang").args(["-O2", "-w", "-x", "ir", "-c"]).arg(&ll).arg("-o").arg(&o).status().unwrap();
+              assert!(k.success(), "clang refused the IR");
+              std::io::stdout().write_all(&std::fs::read(&o).unwrap()).unwrap();
+              let _ = std::fs::remove_file(ll); let _ = std::fs::remove_file(o);
+          }
+          T
+          cargo build --manifest-path xt/Cargo.toml
+      - name: Compiler and copy checks
+        if: matrix.part == 'compiler'
+        run: |
+          set -euo pipefail
+          python3 frontend/nominal_shared/tools/check_upstream_delta.py
+          python3 tests/test_nominal_upstream_delta.py
+          cargo test --locked --manifest-path frontend/nominal_shared/Cargo.toml
+          cargo test --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          python3 tests/native_http_client_faults.py "$ATTO_LLVM"
+      - name: General actors and live upgrades
+        if: matrix.part == 'actors'
+        run: |
+          set -euo pipefail
+          for s in "" --sanitize; do python3 _cranelift/tests/native_nominal_mail_actors.py --backend llvm --compiler "$ATTO_LLVM" --native-builder scripts/build-native-source-cli.sh --rounds 1 $s; done
+          for s in 0 1; do ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/rt$s" node tests/general_actor_upgrade_v1.mjs --compiler "$ATTO_LLVM" --sanitize $s; done
+      - name: Cranelift's language tests on LLVM
+        if: matrix.part == 'language'
+        run: cargo test --manifest-path xt/Cargo.toml --no-fail-fast
+      - name: Shared library programs on LLVM
+        if: matrix.part == 'library'
+        run: |
+          set -euo pipefail
+          cd _common
+          cargo run --release --manifest-path tools/atto-guests/Cargo.toml -- run --backend cranelift --compiler "env ATTO_NATIVE_RUNTIME=$GITHUB_WORKSPACE/src/main/cpp/oreslang/runtime sh $GITHUB_WORKSPACE/_cranelift/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/xt/target/debug/orescranelift" --revision refresh --out out.tsv || true
+          grep -vP '\tpass' out.tsv || true
+          test "$(grep -cP '\tpass' out.tsv)" -ge 125
