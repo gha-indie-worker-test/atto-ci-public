@@ -1,7 +1,7 @@
-name: atto-spin receivers native 8befa083
+name: atto-spin ownership native 39fe713e
 on:
   push:
-    branches: ['mirror/spin-receivers-native']
+    branches: ['mirror/spin-ownership-native']
 permissions:
   contents: read
 jobs:
@@ -15,20 +15,20 @@ jobs:
         include:
           - backend: llvm
             repository: atto-source.llvm
-            revision: b1602db1cf15a772323ac8f00bdc22a199f22638
-            tree: 190afa3be5864a82e8503d186e8571daea9697a2
-            runtime: 7120cab91f03cfa5e05005b4673d8de81ebc1805
-            runtime_tree: faf0f802cda5c486682948903bb7fe8330b98593
+            revision: 52427609ea7b00096bec67826a03421009c9af68
+            tree: 2110112d39eab5d95596f54b552ab903219a160e
+            runtime: 52427609ea7b00096bec67826a03421009c9af68
+            runtime_tree: 2110112d39eab5d95596f54b552ab903219a160e
           - backend: cranelift
             repository: atto-source.cranelift
-            revision: 9ed426325d631c81312a8ef9a0a0e0e3fd79194e
-            tree: 3537cfad1ade4f17cc1851696e8e4bbc52cbb31d
-            runtime: 7120cab91f03cfa5e05005b4673d8de81ebc1805
-            runtime_tree: faf0f802cda5c486682948903bb7fe8330b98593
+            revision: ff8a370958d9d9c757e7492e354310f5ba689e54
+            tree: 03a2c302ce0d8fc57ad0f15f3b42e1dd98fbcd9b
+            runtime: 52427609ea7b00096bec67826a03421009c9af68
+            runtime_tree: 2110112d39eab5d95596f54b552ab903219a160e
           - backend: net
             repository: atto-source.net
-            revision: 0a8b8bc603f45a5141bdbdd072010800ea57b41b
-            tree: b75352b10aead64342d96a45d2a0a780051d4b33
+            revision: fe41b475783de0b6c5096c40452d0ae45c4dd4ff
+            tree: db4b921015ad40735adce9392b5bc5cc1fb602f0
     env:
       BACKEND: ${{ matrix.backend }}
       COMPILER_REPOSITORY: ${{ matrix.repository }}
@@ -36,12 +36,12 @@ jobs:
       COMPILER_TREE: ${{ matrix.tree }}
       RUNTIME_REVISION: ${{ matrix.runtime }}
       RUNTIME_TREE: ${{ matrix.runtime_tree }}
-      SPIN_REVISION: 8befa083942215e88ea0a14972918402f847b7a8
+      SPIN_REVISION: 39fe713ee79a96daa57ddee4a9d79dd92a959c7d
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-spin
-          ref: 8befa083942215e88ea0a14972918402f847b7a8
+          ref: 39fe713ee79a96daa57ddee4a9d79dd92a959c7d
           submodules: recursive
           persist-credentials: false
       - name: Install native toolchain
@@ -60,5 +60,14 @@ jobs:
             echo "$HOME/.dotnet10" >> "$GITHUB_PATH"
             echo "DOTNET_ROOT=$HOME/.dotnet10" >> "$GITHUB_ENV"
           fi
+      - name: Check ownership words in signatures
+        if: matrix.backend == 'cranelift'
+        run: |
+          set -euo pipefail
+          for mode in --test ''; do
+            rustc --edition 2021 $mode -o "$RUNNER_TEMP/check-signatures" scripts/check-signatures.rs
+            [[ -z $mode ]] || "$RUNNER_TEMP/check-signatures"
+          done
+          git ls-files -z -- '*.atto' | xargs -0 "$RUNNER_TEMP/check-signatures"
       - name: Build pinned native compiler and execute Spin application
         run: bash scripts/ci-native-portable.sh
