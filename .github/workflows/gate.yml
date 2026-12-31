@@ -1,75 +1,25 @@
-name: "java full suite vs main + teardown repeats: 6afa5814e / 8b45fa4f2"
+name: "java NativeHttpTest repeats: 6afa5814e / 8b45fa4f2"
 on: push
 permissions:
   contents: read
 jobs:
-  suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [candidate, base]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    env:
-      SHA: ${{ matrix.side == 'candidate' && '6afa5814e2063ae443c6d3160180fb55681a1708' || '8b45fa4f2232e4b027c0fd0c443543b15d0cd5e8' }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.java, ref: "${{ env.SHA }}", persist-credentials: false}
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
-        with: {distribution: temurin, java-version: '25'}
-      - run: |
-          set +e; set -uo pipefail
-          test "$(git rev-parse HEAD)" = "$SHA" || exit 1
-          T=$(cd src/test/java && find . \( -name '*Test.java' -o -name 'Test*.java' -o -name '*Tests.java' -o -name '*TestCase.java' \) | sed 's|^\./||; s|\.java$||' | LC_ALL=C sort | awk -v s=${{ matrix.shard }} 'NR % 8 == s' | paste -sd,)
-          for t in 1 2 3; do mvn -B -q test-compile > c.log 2>&1 && break; [ $t = 3 ] && { tail -40 c.log; exit 1; }; sleep 30; done
-          timeout 35m mvn -B -q surefire:test -Dmaven.test.failure.ignore=true -Dsurefire.failIfNoSpecifiedTests=false -Dtest="$T" \
-            -DargLine="-Xmx5g -Djunit.jupiter.execution.timeout.default=120s -Djunit.jupiter.execution.timeout.thread.mode.default=SEPARATE_THREAD" > t.log 2>&1
-          rc=$?
-          mkdir -p out
-          python3 -I - > out/r.txt <<"PY"
-          import glob, xml.etree.ElementTree as E
-          for f in sorted(glob.glob('target/surefire-reports/TEST-*.xml')):
-              for c in E.parse(f).getroot().iter('testcase'):
-                  s = 'FAIL' if c.find('failure') is not None or c.find('error') is not None else 'SKIP' if c.find('skipped') is not None else 'PASS'
-                  print(s, c.get('classname') + '.' + c.get('name'))
-          PY
-          echo "mvn rc=$rc; classes asked: $(tr ',' '\n' <<<"$T" | wc -l)"; cut -d' ' -f1 out/r.txt | sort | uniq -c
-          test "$(wc -l < out/r.txt)" -gt 0 && test $rc -eq 0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with: {name: "${{ matrix.side }}-${{ matrix.shard }}", path: out/r.txt}
-  compare:
-    needs: suite
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with: {path: a}
-      - run: |
-          set -euo pipefail
-          for s in candidate base; do cat a/$s-*/r.txt | LC_ALL=C sort -u > $s.txt; echo "$s: $(cut -d' ' -f1 $s.txt | sort | uniq -c | paste -sd' ')"; done
-          grep '^FAIL' candidate.txt > cf.txt || true; grep '^FAIL' base.txt > bf.txt || true
-          echo "== fails on candidate only"; LC_ALL=C comm -23 cf.txt bf.txt | tee new.txt
-          echo "== fails on base only"; LC_ALL=C comm -13 cf.txt bf.txt
-          echo "== in base but missing from candidate"; LC_ALL=C comm -13 <(cut -d' ' -f2- candidate.txt | LC_ALL=C sort -u) <(cut -d' ' -f2- base.txt | LC_ALL=C sort -u)
-          test ! -s new.txt
   repeat:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        sha: [6afa5814e2063ae443c6d3160180fb55681a1708, 8b45fa4f2232e4b027c0fd0c443543b15d0cd5e8]
         part: [a, b, c, d, e, f]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.java, ref: 6afa5814e2063ae443c6d3160180fb55681a1708, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.java, ref: "${{ matrix.sha }}", persist-credentials: false}
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with: {distribution: temurin, java-version: '25'}
       - run: |
-          set +e; set -uo pipefail; bad=0
+          set +e; set -uo pipefail
           for t in 1 2 3; do mvn -B -q test-compile > c.log 2>&1 && break; [ $t = 3 ] && { tail -40 c.log; exit 1; }; sleep 30; done
           for i in $(seq 1 25); do
-            mvn -B -q surefire:test -Dtest='DirectorInventoryTest' > r.log 2>&1; rc=$?; [ $rc = 0 ] || bad=1
+            mvn -B -q surefire:test -Dtest='NativeHttpTest' > r.log 2>&1; rc=$?
             echo "REPEAT $i rc=$rc $(LC_ALL=C grep -aE '^\[ERROR\] +[A-Za-z]+Test\.' r.log | sort -u | cut -c1-260 | paste -sd'|' -)"
-          done; exit $bad
+          done
