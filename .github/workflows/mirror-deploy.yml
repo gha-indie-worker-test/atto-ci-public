@@ -1,0 +1,34 @@
+name: mirror deploy command cli 60dce187 deploy 91fed684 papers 7631af66
+on: {push: {branches: ['mirror/deploy-command-*']}}
+permissions: {contents: read}
+jobs:
+  cli:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["--workspace --exclude oreslang-cli", "-p oreslang-cli"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-cli, ref: 60dce18742ddf50434daa8337a38abaa275198b3, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = 60dce18742ddf50434daa8337a38abaa275198b3 && echo SOURCE_HEAD=60dce18742ddf50434daa8337a38abaa275198b3
+      - run: cargo fmt --all --check
+      - run: cargo test --locked ${{ matrix.part }}
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-deploy.rs, ref: 91fed68456034fd46b44b3539c590b342ed3132d, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = 91fed68456034fd46b44b3539c590b342ed3132d && echo SOURCE_HEAD=91fed68456034fd46b44b3539c590b342ed3132d
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  papers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-lang.github.io, ref: 7631af667d098b5a8cc08fe82af18bdae1b02dd3, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = 7631af667d098b5a8cc08fe82af18bdae1b02dd3 && echo SOURCE_HEAD=7631af667d098b5a8cc08fe82af18bdae1b02dd3
+      - run: node scripts/check-whitepapers.mjs
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697
+        with: {source: ./, destination: ./_site}
+      - run: node scripts/check-whitepapers-build.mjs
