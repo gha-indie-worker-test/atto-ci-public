@@ -1,0 +1,34 @@
+name: net actor image
+on:
+  push:
+    branches: ["mirror/net-actor-image"]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: 62a0fab316939baad77f315abd8408c3ccdf6946, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - run: bash ci/test-actor-image.sh
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [62a0fab316939baad77f315abd8408c3ccdf6946, 1a448dab75df568602c2701d33df34dc3f1378d5]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: dotnet run --project verification/Ores.Net.Tests -c Release
