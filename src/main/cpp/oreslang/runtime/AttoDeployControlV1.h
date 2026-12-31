@@ -1,0 +1,106 @@
+#pragma once
+/*
+ * Local control endpoint for `atto deploy` (one process, one host).
+ *
+ * Lets a separate controller process drive the cohorts of a running Atto
+ * process over a Unix socket: inspect, stage, traffic, promote, abort, and
+ * look up the receipt of an operation whose reply was lost. Every mutation goes
+ * through atto_actor_cohort_operation_*_v1; this file adds no routing rules.
+ * Wire format: docs/ATTO_DEPLOY_CONTROL_V1.md.
+ *
+ * The host drives it by calling poll; it owns no thread. All calls on one
+ * endpoint must come from one thread at a time. That thread must not be an
+ * actor carrier: staging reads and loads a file, and a slow client can hold a
+ * poll for up to ATTO_DEPLOY_CONTROL_IO_MS.
+ *
+ * Authority: the socket's directory must belong to this user with no group or
+ * other access, and the connecting process must run as the same user. Anyone
+ * who can run code as that user can deploy. Staged images need an expected
+ * SHA-256. This is not a remote or multi-tenant API.
+ */
+#include "oreslang/runtime/AttoActorDeployV1.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define ATTO_DEPLOY_CONTROL_MAX_COHORTS 64u
+#define ATTO_DEPLOY_CONTROL_MAX_REQUEST 4096u
+#define ATTO_DEPLOY_CONTROL_IO_MS 2000
+
+typedef struct AttoDeployControlV1 AttoDeployControlV1;
+
+/* Create the socket. A socket file left by a dead process is replaced; a live
+ * one gives BUSY. INVALID_ARGUMENT: relative or too long path, or a directory
+ * that other users can access. */
+AttoDeployStatusV1 atto_deploy_control_open_v1(const char* socket_path, AttoDeployControlV1** out);
+
+/* Offer a cohort under a name ([A-Za-z0-9._-], 1 to 63 bytes). It must have no
+ * candidate yet, and must outlive the last poll. BUSY: the name is taken. */
+AttoDeployStatusV1 atto_deploy_control_add_cohort_v1(
+    AttoDeployControlV1* control, const char* name, const char* actor_type, AttoActorCohortV1* cohort);
+
+/* What "healthy" means for this cohort during an automatic canary, beyond
+ * messages that fail: see AttoCanaryPolicyV1.healthy. It must be quick and must
+ * not call the cohort. BUSY while a canary runs. */
+AttoDeployStatusV1 atto_deploy_control_set_health_v1(
+    AttoDeployControlV1* control, const char* name, AttoDeployHealthV1 healthy, void* context);
+
+/* --- surviving a restart (optional) ---------------------------------------
+ *
+ * With a store, each promoted image is copied into `directory` and recorded
+ * there, and the next process starts its actors from it:
+ *
+ *   atto_deploy_control_use_store_v1(control, "/var/lib/shop/deploy", BUILD);
+ *   atto_deploy_control_restore_v1(control, "pricing", "Pricing", &image);
+ *   if (!image) image = built_in;           // nothing recorded, or not usable
+ *   ... spawn with atto_actor_image_{init,handler}_v1(image), open the cohort
+ *       with image, atto_deploy_control_add_cohort_v1(control, "pricing", ...)
+ *   atto_deploy_control_started_v1(control);   // once the service is healthy
+ *
+ * Only the code survives. Actor state, receipts and unpromoted versions do not. */
+
+/* A recorded image that was started this often without a started_v1 call is not
+ * started again, so that a version that crashes on start cannot do so forever. */
+#define ATTO_DEPLOY_CONTROL_START_ATTEMPTS 3u
+
+/* Call before adding cohorts. The directory must be private to this user, like
+ * the socket's. BUSY: another process uses it. `base_build` names the build of
+ * this program ([A-Za-z0-9._-], 1 to 127 bytes), such as its commit. Records
+ * made on another build are dropped: an ordinary release replaces deploys. */
+AttoDeployStatusV1 atto_deploy_control_use_store_v1(
+    AttoDeployControlV1* control, const char* directory, const char* base_build);
+
+/* Load the image recorded for a cohort, checked against its recorded SHA-256.
+ * OK with NULL: start the built-in version. Any other status also gives NULL:
+ * the record or image is damaged, or the store cannot be written; the host
+ * decides whether to start the built-in version or stop. The endpoint owns the
+ * image and keeps it loaded until close. */
+AttoDeployStatusV1 atto_deploy_control_restore_v1(
+    AttoDeployControlV1* control, const char* name, const char* actor_type, AttoActorImageV1** out);
+
+/* The process is healthy: restored images may be started again next time. */
+AttoDeployStatusV1 atto_deploy_control_started_v1(AttoDeployControlV1* control);
+
+/* Wait up to timeout_ms for one connection and answer its one request, then
+ * unload images that nothing uses any more. Automatic canaries started through
+ * the socket advance only during this call, so keep calling it. 1: a connection was handled.
+ * 0: none came. -1: the socket failed. */
+int atto_deploy_control_poll_v1(AttoDeployControlV1* control, int timeout_ms);
+
+/* Images loaded through this endpoint that are still in memory. */
+size_t atto_deploy_control_images_v1(const AttoDeployControlV1* control);
+
+/* Remove the socket and free the endpoint. Close the cohorts and join their
+ * actors first: an image still in use stays loaded for good and is counted in
+ * the result. */
+size_t atto_deploy_control_close_v1(AttoDeployControlV1* control);
+
+#ifdef ATTO_DEPLOY_CONTROL_TESTING
+/* Run the next `count` mutations but close the connection without replying. */
+void atto_deploy_control_drop_replies_v1(AttoDeployControlV1* control, unsigned count);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
