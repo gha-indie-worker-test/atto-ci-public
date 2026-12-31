@@ -1,0 +1,36 @@
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const a (_ BitVec 64))
+(declare-const b (_ BitVec 64))
+(define-fun split-eq ((v (_ BitVec 64)) (k (_ BitVec 64))) Bool
+  (and (= ((_ extract 63 32) v) ((_ extract 63 32) k))
+       (= ((_ extract 31 0) v) ((_ extract 31 0) k))))
+; Full-width equality is equivalent to comparing both halves.
+(push)
+(assert (not (= (= x a) (split-eq x a))))
+(check-sat)
+(pop)
+; Two alternatives preserve the complete membership predicate.
+(push)
+(assert (not (= (or (= x a) (= x b)) (or (split-eq x a) (split-eq x b)))))
+(check-sat)
+(pop)
+; Disjoint first/second/default selection agrees with ordered branching.
+(push)
+(assert (not (= (ite (= x a) #b01 (ite (= x b) #b10 #b00))
+                (ite (split-eq x a) #b01 (ite (split-eq x b) #b10 #b00)))))
+(check-sat)
+(pop)
+; Concrete low-word collision is a satisfiable negative control.
+(push)
+(assert (= x #x0000000100000005))
+(assert (= a #x0000000000000005))
+(assert (= ((_ extract 31 0) x) ((_ extract 31 0) a)))
+(assert (distinct x a))
+(check-sat)
+(pop)
+; Signed endpoints are distinct even though equality is sign-agnostic.
+(push)
+(assert (split-eq #x8000000000000000 #x7fffffffffffffff))
+(check-sat)
+(pop)

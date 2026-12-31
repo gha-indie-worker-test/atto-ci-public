@@ -1,0 +1,28 @@
+name: "net compiled cohort d1c90ed36731eea7004d2612e932331a58bc1203"
+on: push
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: {dotnet-version: '10.0.x'}
+      - run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=d1c90ed36731eea7004d2612e932331a58bc1203"
+          dotnet run --project verification/Ores.Net.Tests -c Release > suite.log 2>&1 || { tail -60 suite.log; exit 1; }
+          grep -E 'SUITE_LEDGER|PASS (AttoStdlibShardRoute|AttoActorCohort|AttoActorCanary)|RECEIPTS_V1_PASS' suite.log
+          grep -q '^PASS AttoStdlibShardRouteGuestTests vectors=156' suite.log
+          grep -q '^PASS AttoActorCanaryV1Tests' suite.log
+          grep -q '^ATTO_DEPLOY_RECEIPTS_V1_PASS scenarios=8' suite.log
+          grep -q 'SUITE_LEDGER ran=145 failed=0' suite.log
+      - run: |
+          set -euo pipefail
+          dotnet publish verification/Ores.Net.ActorCounterProbe -c Release -r linux-x64 --self-contained true -o out > publish.log 2>&1 || { tail -40 publish.log; exit 1; }
+          ./out/Ores.Net.ActorCounterProbe > probe.log 2>&1 || { tail -40 probe.log; exit 1; }
+          grep '^PASS actor-' probe.log
+          grep -q '^PASS actor-generation-cohort' probe.log
