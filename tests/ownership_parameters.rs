@@ -1,0 +1,181 @@
+//! `mut` and `rebind` parameters, after atto-spec
+//! decisions/2026-12-31-ownership-operators-call-site-only.md.
+use atto_compiler::compile;
+
+const PRELUDE: &str = "define class P as pub let int v = 42; pub fnc get(): int { return self.v; } end
+define class Tool as
+  let int seen = 0;
+  constructor(rebind P p) { self.seen = p.v; }
+  pub fnc get(): int { return self.seen; }
+  pub fnc read(rebind P p): int { return p.v; }
+  pub fnc write(mut P p): void { p.v = 7; }
+  pub fnc same(rebind P p): P { return p; }
+  pub static fnc make(rebind P p): P { return p; }
+end
+fnc plain(P p): int { return p.v; }
+fnc read(rebind P p): int { return p.v; }
+fnc read_mut(mut P p): int { return p.v; }
+fnc write(mut P p): void { p.v = p.v + 1; }
+fnc keep(rebind P p): P { return p; }
+fnc keep_mut(mut P p): P { return take! p; }
+fnc keep_sometimes(rebind P p, bool yes): P { if yes { return p; } return new P(); }
+fnc second(rebind P a, rebind P b): P { val x = a.v; return b; }
+fnc two(rebind P a, rebind P b): int { return a.v + b.v; }
+fnc write_two(mut P a, rebind P b): int { a.v = 1; return b.v; }
+fnc through(rebind P p): int { return read(p); }
+fnc through_keep(rebind P p): P { return keep(take! p); }
+fnc lent_twice(rebind P p): int { return read(p) + read(p); }
+fnc even(rebind P p, int n): int { if n == 0 { return p.v; } return odd(p, n - 1); }
+fnc odd(rebind P p, int n): int { if n == 0 { return 0; } return even(p, n - 1); }
+";
+
+fn check(decls: &str, body: &str) -> Result<Vec<u8>, atto_compiler::Diagnostic> {
+    compile(&format!("{PRELUDE}{decls}\npub fnc main(): int {{ {body} }}"))
+}
+
+/// Compiles, and the compiled program returns 42.
+fn passes(decls: &str, body: &str) {
+    use std::{io::Write, process::{Command, Stdio}};
+    let wasm = check(decls, body).unwrap_or_else(|e| panic!("{decls}\n{body}\n{e}"));
+    let js = "const b=require('node:fs').readFileSync(0); const m=new WebAssembly.Instance(new WebAssembly.Module(b),{}); process.stdout.write(String(m.exports.main()));";
+    let mut child = Command::new("node").args(["-e", js]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(&wasm).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "42", "{decls}\n{body}");
+}
+
+fn fails(decls: &str, body: &str, code: &str) {
+    match check(decls, body) {
+        Ok(_) => panic!("must be rejected with {code}: {decls}\n{body}"),
+        Err(e) => assert_eq!(e.code, code, "{decls}\n{body}\n{e}"),
+    }
+}
+
+#[test]
+fn a_parameter_that_only_reads_can_be_lent() {
+    for body in [
+        "val a = new P(); return read(a);",
+        "val a = new P(); return read(borrow! a);",
+        "val a = new P(); return read(a) + read(a) - a.v;",
+        "val a = new P(); return read(take! a);",
+        "return read(new P());",
+        "return read(keep(new P()));",
+        "val a = new P(); return two(a, a) - 42;",
+        "val a = new P(); return through(a) + lent_twice(a) - 84;",
+        "val a = new P(); return even(a, 4);",
+        "val a = new P(); return read_mut(borrow! a);",
+        "val k = new Tool(new P()); val a = new P(); return k.read(a) + a.v - 42;",
+    ] {
+        passes("", body);
+    }
+}
+
+#[test]
+fn a_parameter_that_writes_takes_an_exclusive_loan() {
+    passes("", "val a = new P(); write(borrow! a); write(borrow! a); return a.v - 2;");
+    passes("", "val a = new P(); val b = new P(); return write_two(borrow! a, b);");
+    fails("", "val a = new P(); return write_two(borrow! a, a);", "E_BORROW");
+    fails("", "val a = new P(); return write_two(borrow! a, take! a);", "E_BORROW");
+    fails("fnc f(rebind P p): void { p.v = 1; }", "return 0;", "E_IMMUTABLE");
+    fails("fnc f(rebind P p): void { write(borrow! p); }", "val a = new P(); f(a); return 0;", "E_IMMUTABLE");
+    passes("fnc f(mut P p): void { write(borrow! p); write(borrow! p); }", "val a = new P(); f(borrow! a); return a.v - 2;");
+    passes("fnc f(rebind mut P p): void { p.v = 42; }", "val a = new P(); f(borrow! a); return a.v;");
+    passes("fnc f(p: mut P): void { p.v = 42; }", "val a = new P(); f(borrow! a); return a.v;");
+    passes("fnc f(rebind p: mut P): void { p.v = 42; }", "val a = new P(); f(borrow! a); return a.v;");
+    passes("", "val t = new Tool(new P()); val a = new P(); t.write(borrow! a); return a.v + 35;");
+    passes("", "write(new P()); return 42;");
+    fails("", "val a = new P(); write(a); return 0;", "E_BORROW_MUT_REQUIRED");
+    fails("", "val a = new P(); write(borrow! a); write(take! a); return a.v;", "E_MOVED");
+    fails("", "val a = new P(); val w = borrow! a; write(borrow! a); return w.v;", "E_BORROW");
+    fails("", "val a = new P(); val w = borrow! a; write(borrow! w); return w.v;", "E_BORROW");
+    fails("fnc f(rebind P p): P { block { val w = borrow! mut p; w.v = 1; } return p; }", "return 0;", "E_IMMUTABLE");
+    passes("fnc f(mut P p): P { block { val w = borrow! mut p; w.v = 1; } return p; }",
+        "val a = new P(); val b = f(take! a); return b.v + 41;");
+    fails("fnc f(mut mut P p): void { p.v = 1; }", "return 0;", "E_SYNTAX");
+    fails("fnc f(mut p: mut P): void { p.v = 1; }", "return 0;", "E_SYNTAX");
+}
+
+#[test]
+fn a_parameter_that_keeps_needs_take() {
+    for body in [
+        "val a = new P(); val b = keep(take! a); return b.v;",
+        "val b = keep(new P()); return b.v;",
+        "val a = new P(); val b = keep_mut(take! a); return b.v;",
+        "val a = new P(); val b = keep_sometimes(take! a, true); return b.v;",
+        "val a = new P(); val b = through_keep(take! a); return b.v;",
+        "val a = new P(); val b = new P(); val c = second(a, take! b); return a.v + c.v - 42;",
+        "val a = new P(); val b = Tool.make(take! a); return b.v;",
+        "val k = new Tool(new P()); val a = new P(); val b = k.same(take! a); return b.v;",
+    ] {
+        passes("", body);
+    }
+    for call in ["keep(a)", "keep(borrow! a)", "keep_mut(a)", "keep_sometimes(a, false)", "through_keep(a)",
+                 "second(new P(), a)", "Tool.make(a)", "new Tool(new P()).same(a)"] {
+        fails("", &format!("val a = new P(); val b = {call}; return 0;"), "E_OWNERSHIP");
+    }
+}
+
+#[test]
+fn a_value_given_up_is_gone() {
+    for call in ["read(take! a)", "plain(take! a)", "read_mut(take! a)", "keep(take! a).v"] {
+        fails("", &format!("val a = new P(); val x = {call}; return a.v;"), "E_MOVED");
+    }
+    fails("", "val a = new P(); return two(take! a, a);", "E_MOVED");
+    fails("", "val a = new P(); return two(a, take! a);", "E_BORROW");
+    fails("", "val a = new P(); let n = 0; while n < 2 { val x = read(take! a); set n <- n + 1; } return 0;", "E_MOVED");
+}
+
+#[test]
+fn a_loan_cannot_leave_the_body() {
+    // Each body keeps `p`, so lending is refused and giving it up works.
+    for (decl, call) in [
+        ("fnc f(rebind P p): P { if p.v > 0 { return p; } return new P(); }", "f"),
+        ("fnc f(rebind P p): P { val q = p; return q; }", "f"),
+        ("fnc f(rebind P p): P { val q = take! p; return q; }", "f"),
+        ("fnc g(rebind P p): P { return f(take! p); } fnc f(rebind P p): P { return p; }", "g"),
+    ] {
+        fails(decl, &format!("val a = new P(); val b = {call}(a); return 0;"), "E_OWNERSHIP");
+        passes(decl, &format!("val a = new P(); val b = {call}(take! a); return b.v;"));
+    }
+}
+
+#[test]
+fn scalars_can_be_rebound() {
+    passes("fnc f(rebind int n): int { set n <- n + 1; return n; }", "val a = 41; return f(a);");
+    passes("fnc f(rebind n: int): int { set n <- n + 1; return n; }", "return f(41);");
+    fails("fnc f(int n): int { set n <- n + 1; return n; }", "return f(41);", "E_IMMUTABLE");
+    fails("fnc f(mut int n): int { set n <- n + 1; return n; }", "return f(41);", "E_IMMUTABLE");
+    fails("fnc f(rebind P p): void { set p <- new P(); }", "return 0;", "E_IMMUTABLE");
+}
+
+#[test]
+fn rebind_is_only_a_modifier_in_front_of_a_parameter() {
+    passes("fnc f(int rebind): int { return rebind; }", "return f(42);");
+    passes("fnc f(rebind: int): int { return rebind; }", "return f(42);");
+    passes("fnc f(int a, int rebind): int { val x = rebind; return x + a; }", "return f(0, 42);");
+}
+
+#[test]
+fn ownership_operators_do_not_belong_in_a_signature() {
+    for form in ["take! P p", "rebind take! P p", "mut borrow! P p", "borrow! P p", "share! P p"] {
+        fails(&format!("fnc f({form}): int {{ return 0; }}"), "return 0;", "E_SIGNATURE");
+    }
+}
+
+#[test]
+fn a_broken_body_reports_its_own_error() {
+    fails("fnc f(rebind P p): P { val int x = true; return p; }", "val a = new P(); val b = f(a); return 0;", "E_TYPE");
+}
+
+#[test]
+fn a_suspending_function_owns_its_marked_parameter() {
+    let program = |argument: &str| compile(&format!(
+        "{PRELUDE}susp fnc park(rebind P p): int {{ await sleeper(1); return p.v; }}
+pub susp fnc main(): int {{ val a = new P(); return await park({argument}); }}"
+    ));
+    program("take! a").unwrap();
+    program("new P()").unwrap();
+    for argument in ["a", "borrow! a"] {
+        assert_eq!(program(argument).unwrap_err().code, "E_BORROW_ACROSS_SUSPENSION");
+    }
+}
