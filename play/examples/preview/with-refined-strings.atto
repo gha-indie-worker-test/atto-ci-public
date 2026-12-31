@@ -1,0 +1,103 @@
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// Zorde string checks from atto-common-source@18dfa911, stdlib/core.
+// The proposed alias in atto-spec/language/zorde-string-refinements-v1.md is
+// denote type Z = string with length < 4 and length > 1;
+// Check the predicate on UTF-8 bytes. A status code alone cannot create a Z.
+// Count Unicode scalar values, including combining marks, without normalization.
+
+// unicode.atto
+// Pure UTF-8 transition kernel, extracted from Zorde's scalar scanner rules.
+// 0 = scalar boundary; 1..3 = ordinary continuation count;
+// 4 = E0, 5 = ED, 6 = F0, 7 = F4 special first continuation.
+// -1 is sticky invalid. The caller must start at 0 and finish at 0.
+// Scalar count increases only on a transition to 0. No construction authority.
+pub fnc utf8_step(int state, int octet) -> int {
+  if octet < 0 || octet > 255 do return -1; fi
+  if state < 0 || state > 7 do return -1; fi
+  if state == 0 do
+    if octet <= 127 do return 0; fi
+    if octet >= 194 && octet <= 223 do return 1; fi
+    if octet == 224 do return 4; fi
+    if octet == 237 do return 5; fi
+    if octet >= 225 && octet <= 239 do return 2; fi
+    if octet == 240 do return 6; fi
+    if octet == 244 do return 7; fi
+    if octet >= 241 && octet <= 243 do return 3; fi
+    return -1;
+  fi
+  if octet < 128 || octet > 191 do return -1; fi
+  if state <= 3 do return state - 1; fi
+  if state == 4 && octet >= 160 do return 1; fi
+  if state == 5 && octet <= 159 do return 1; fi
+  if state == 6 && octet >= 144 do return 2; fi
+  if state == 7 && octet <= 143 do return 2; fi
+  return -1;
+}
+
+// zorde.atto
+// Pure scalar pieces of the Zorde string predicate. No descriptor construction.
+// Numeric status matches the existing dynamic refined-string facade:
+// 0 success, 1 invalid schema, 2 unsupported policy, 3 byte budget,
+// 4 malformed UTF-8, 5 short, 6 long, 7 ASCII policy.
+// The existing Han policy 6 remains in its current adapter until migrated.
+// These functions return ordinary data, not a checked type or proof.
+pub fnc zorde_string_preflight(int minimum, int maximum, int policy, int byte_count, int byte_budget) -> int {
+  if minimum < 0 || maximum < minimum || policy < 0 || policy > 6 do return 1; fi
+  if policy >= 4 do return 2; fi
+  if byte_count < 0 || byte_budget < 0 || byte_count > byte_budget do return 3; fi
+  return 0;
+}
+
+pub fnc zorde_ascii_octet(int policy, int octet) -> bool {
+  if octet < 0 || octet > 255 do return false; fi
+  if policy == 0 do return true; fi
+  if policy == 1 do return (octet >= 65 && octet <= 90) || (octet >= 97 && octet <= 122); fi
+  if policy == 2 do return octet >= 65 && octet <= 90; fi
+  if policy == 3 do return octet >= 97 && octet <= 122; fi
+  return false;
+}
+
+// Internal composition helper: metrics must come from one complete stable scan.
+// Deliberately no claim that a caller-provided metric is authentic.
+pub fnc zorde_string_finish(int minimum, int maximum, int scalar_count, int final_utf8_state, bool ascii_ok) -> int {
+  if minimum < 0 || maximum < minimum do return 1; fi
+  if final_utf8_state != 0 || scalar_count < 0 do return 4; fi
+  if scalar_count < minimum do return 5; fi
+  if scalar_count > maximum do return 6; fi
+  if !ascii_ok do return 7; fi
+  return 0;
+}
+
+// Scan up to eight bytes, least significant byte first.
+// Policy 0 accepts any valid text. Policy 1 requires ASCII letters.
+fnc validate(int packed, int size, int policy): int {
+  val status = zorde_string_preflight(2, 3, policy, size, 8);
+  if status != 0 do return status; fi
+  let cursor = 0;
+  let pending = 0;
+  let scalars = 0;
+  let ascii_ok = true;
+  while cursor < size do
+    val octet = (packed >>> (cursor * 8)) & 255;
+    set pending <- utf8_step(pending, octet);
+    if pending == 0 do set scalars <- scalars + 1; fi
+    set ascii_ok <- ascii_ok && zorde_ascii_octet(policy, octet);
+    set cursor <- cursor + 1;
+  done
+  return zorde_string_finish(2, 3, scalars, pending, ascii_ok);
+}
+
+pub fnc main(): int {
+  // "é😀" is C3 A9 F0 9F 98 80 in UTF-8. Six bytes complete two scalars.
+  val text = 195 + (169 <<< 8) + (240 <<< 16) + (159 <<< 24)
+           + (152 <<< 32) + (128 <<< 40);
+  guard validate(text, 6, 0) == 0 { return -1; }
+  guard validate(text, 5, 0) == 4 { return -2; } // incomplete emoji
+  guard validate(text, 6, 1) == 7 { return -3; } // outside ASCII
+  guard validate(97, 1, 0) == 5 { return -4; } // "a" is too short
+  guard validate(1684234849, 4, 0) == 6 { return -5; } // "abcd" is too long
+  return validate(6513249, 3, 1); // "abc" succeeds
+}
+// INVALID: trusting the byte count as the string length.
+// INVALID: forging validation evidence from caller-supplied scalar counts.

@@ -1,0 +1,27 @@
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// A converter receives whole Celsius degrees as application DATA.
+// sends never forbids outbound DATA. Local output is allowed, and the
+// supervisor's CONTROL lane remains separate from this mailbox.
+// See atto-spec/proposals/TYPED_ACTOR_MESSAGE_CONTRACTS_V1.md.
+define actor Thermometer receives int sends never as
+  receive(ActorMail<int> mail): void {
+    // Integer division truncates toward zero.
+    val fahrenheit = (mail.value * 9) / 5 + 32;
+    stdio.println(fahrenheit);
+    return;
+  }
+end
+
+pub fnc main(): int {
+  val thermometer = spawn Thermometer();
+  thermometer.send(-40);
+  thermometer.send(0);
+  thermometer.send(100);
+  return 0;
+}
+// INVALID: thermometer.send(true) violates receives int.
+// INVALID: sends void. Use sends never for an empty outbound DATA effect.
+// INVALID: receiving ActorMail<bool> under a receives int declaration.
+// A sends string contract would constrain outgoing mail to strings.
+// It would grant no right to contact another actor or forge CONTROL.

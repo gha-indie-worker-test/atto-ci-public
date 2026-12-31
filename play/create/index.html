@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>AttoLang · Multi-file project playground</title>
+  <link rel="stylesheet" href="/play/create/styles.css">
+  <script type="module" src="/play/create/project.js"></script>
+  <link rel="stylesheet" href="/play/editor-themes.css">
+  <script type="module" src="/play/src/editor-themes.js"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Playground navigation"><a href="/play/">Single-file playground</a> · <a href="/play/?create">Custom panel</a></nav>
+    <h1>Multi-file project playground</h1>
+    <p>Edit Atto source files and the project’s package manifest.</p>
+    <label class="editor-theme-control">Syntax theme <select data-editor-theme-picker><option value="atto">Atto (default)</option><option value="vscode">VS Code</option><option value="intellij">IntelliJ</option><option value="sublime">Sublime Text</option><option value="zed">Zed</option><option value="emacs">Emacs</option><option value="vim">Vim</option></select></label>
+  </header>
+  <main>
+    <section class="panel project-build" aria-labelledby="project-build-title">
+      <h2 id="project-build-title">Project compilation</h2>
+      <div class="build-actions">
+        <button id="check-project" type="button" disabled>Check compiler support</button>
+        <button id="compile-project" type="button" disabled>Compile project</button>
+        <button id="run-project" type="button" disabled>Run project</button>
+        <label for="project-profile">Compiler profile</label>
+        <select id="project-profile" disabled><option value="direct">Direct imports</option><option value="transitive" disabled>Transitive imports</option><option value="package" disabled>Package manifest</option></select>
+      </div>
+      <div class="build-actions">
+        <button id="load-grouped" type="button" disabled>Load grouped imports example</button>
+        <button id="load-transitive" type="button" disabled>Load transitive example</button>
+        <button id="load-package" type="button" disabled>Load package example</button>
+        <button id="load-module" type="button" disabled>Load module example</button>
+        <button id="load-all-kinds" type="button" disabled title="Needs a compiler that links every import kind">Load all import kinds example</button>
+      </div>
+      <p>Use Direct or Transitive imports to link file functions. Use Package manifest to resolve namespace exports and typed module imports.</p>
+      <p id="project-status" role="status" data-state="unchecked">Compiler support not checked.</p>
+      <pre id="project-output" aria-label="Project output" aria-live="polite"></pre>
+      <div id="project-diagnostics" aria-label="Diagnostic file navigation"></div>
+    </section>
+    <div class="project-actions">
+      <label for="new-file-path">New file path</label>
+      <input id="new-file-path" type="text" placeholder="src/helpers.atto" maxlength="256" spellcheck="false" autocomplete="off" autocapitalize="off" disabled>
+      <button id="add-project-file" type="button" disabled>Add file</button>
+      <button id="save-project" type="button" disabled>Save project</button>
+      <button id="download-project" type="button" disabled>Download ZIP</button>
+      <button id="export-project" type="button" disabled>Export project JSON</button>
+      <p id="project-file-status" role="status"></p>
+      <p id="export-status" role="status"></p>
+    </div>
+    <section aria-label="Source files" class="project-files" id="project-files">
+      <article class="panel"><label for="file-0">main.atto</label><p>Entry point</p><textarea id="file-0" data-project-file="main.atto" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">use namespace demo;
+import * as math from "./math.atto";
+import * as fee from "./fee.atto";
+import * as tax from "./tax.atto";
+import * as discount from "./discount.atto";
+import * as bonus from "./bonus.atto";
+
+pub fnc main(): int {
+  return math.double(20) + fee.amount() + tax.amount() - discount.amount() + bonus.amount();
+}</textarea></article>
+      <article class="panel"><label for="file-1">math.atto</label><p>Namespace · public function and private helper</p><textarea id="file-1" data-project-file="math.atto" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">use namespace math;
+
+fnc twice(int x): int {
+  return x+x;
+}
+pub fnc double(int x): int {
+  return twice(x);
+}</textarea></article>
+      <article class="panel"><label for="file-2">fee.atto</label><p>Separate file · public export</p><textarea id="file-2" data-project-file="fee.atto" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">use namespace fee;
+
+pub fnc amount(): int {
+  return 3;
+}</textarea></article>
+      <article class="panel"><label for="file-3">tax.atto</label><p>Same export name · distinct import binding</p><textarea id="file-3" data-project-file="tax.atto" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">use namespace tax;
+
+pub fnc amount(): int {
+  return 1;
+}</textarea></article>
+      <article class="panel"><label for="file-4">discount.atto</label><p>Qualified call · no implicit imports</p><textarea id="file-4" data-project-file="discount.atto" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">use namespace discount;
+
+pub fnc amount(): int {
+  return 2;
+}</textarea></article>
+      <article class="panel"><label for="file-5">bonus.atto</label><textarea id="file-5" data-project-file="bonus.atto" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">use namespace bonus;
+
+pub fnc amount(): int {
+  return 0;
+}</textarea></article>
+    </section>
+    <section aria-label="Package manifest" class="panel project-tools">
+      <label for="package-manifest">.atto.pkg.toml</label><p>Package identity and local namespace exports</p><textarea id="package-manifest" spellcheck="false" autocapitalize="off" autocomplete="off" rows="12">[package]
+name = "playground-demo"
+version = "0.1.0"
+
+[namespaces]
+bonus = "bonus.atto"
+</textarea>
+    </section>
+  </main>
+</body>
+</html>

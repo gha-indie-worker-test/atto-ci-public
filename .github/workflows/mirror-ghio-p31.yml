@@ -1,0 +1,17 @@
+name: mirror atto-lang.github.io paper 31 src ffdec8a31a540e566a490d8b854a2043e9bd6829
+on: {push: {branches: ['mirror/ghio-p31-*']}}
+permissions: {contents: read}
+jobs:
+  validate-publication:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Prove exact source tree
+        run: |
+          git rm -q --cached .github/workflows/mirror-ghio-p31.yml && rm .github/workflows/mirror-ghio-p31.yml
+          test "$(git write-tree)" = "d75261ec77616f5fae0fbc9f4a045e34b8157aec" && echo "SOURCE_HEAD=ffdec8a31a540e566a490d8b854a2043e9bd6829 TREE=d75261ec77616f5fae0fbc9f4a045e34b8157aec"
+      - run: node scripts/check-whitepapers.mjs
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697
+        with: {source: ./, destination: ./_site}
+      - run: node scripts/check-whitepapers-build.mjs

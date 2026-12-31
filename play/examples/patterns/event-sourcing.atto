@@ -1,0 +1,20 @@
+// DESIGN PATTERN — pinned browser guest
+// Event Sourcing — Replay deposits and withdrawals, then compare full replay with resuming from a checkpoint.
+// A match interprets event kinds. Immutable bindings keep earlier balances available.
+// Expect 65. Try replacing `val fee = 5` with `val fee = 10` to get 60.
+
+fnc apply(int balance, int kind, int amount): int {
+  return match kind over
+    on 1 -> balance + amount,
+    on 2 -> balance - amount,
+    on _ -> balance,
+  end
+}
+pub fnc main(): int {
+  val fee = 5;
+  val saved = apply(0, 1, 100);
+  val resumed = apply(apply(saved, 2, 30), 2, fee);
+  val full = apply(apply(apply(0, 1, 100), 2, 30), 2, fee);
+  guard full eq resumed { return -1; }
+  return resumed;
+}

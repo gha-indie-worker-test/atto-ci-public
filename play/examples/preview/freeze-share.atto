@@ -1,0 +1,25 @@
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// Snapshot a configuration field before sharing it. Only the scalar is
+// frozen here. The immutable snapshot grants no rights across a tenant boundary.
+// A mutable object graph needs a separate immutability proof.
+define class Config as
+  pub let int port = 8080;
+end
+
+pub fnc main(): int {
+  let mut config = new Config();
+  val port = config.port;
+  val frozen = freeze! take! port;
+  val shared_port = share! frozen;
+  val other = share! shared_port;
+  block {
+    val writer = borrow! mut config;
+    writer.port = 9000;
+  }
+  stdio.println(config.port);
+  return other;
+}
+// INVALID: freeze! config without proof that its graph is immutable
+// INVALID: share! of a writable alias
+// INVALID: cross-tenant transfer without authority

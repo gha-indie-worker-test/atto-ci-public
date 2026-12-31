@@ -1,0 +1,29 @@
+// Check the replacement against the cap before computing remaining bytes.
+// Expect 2. Try replacing `60, 8, 10, 64` with `60, 8, 14, 64` to get -1.
+// Core • resize within a byte budget
+// Inlined from atto-common-source@4b463d741a47, stdlib/core/byte_budget.atto
+pub fnc bytes_left(int used_bytes, int max_bytes): int {
+  if used_bytes < 0 do return -1; fi
+  if max_bytes < 0 do return -1; fi
+  if used_bytes > max_bytes do return -1; fi
+  return max_bytes - used_bytes;
+}
+
+pub fnc can_replace_bytes(int used_bytes, int old_bytes, int new_bytes, int max_bytes): bool {
+  if used_bytes < 0 do return false; fi
+  if old_bytes < 0 do return false; fi
+  if new_bytes < 0 do return false; fi
+  if max_bytes < 0 do return false; fi
+  if old_bytes > used_bytes do return false; fi
+  if used_bytes > max_bytes do return false; fi
+  return new_bytes <= max_bytes - (used_bytes - old_bytes);
+}
+
+pub fnc main(): int {
+  // Replace an 8-byte field in a 60-byte record under a 64-byte cap.
+  if can_replace_bytes(60, 8, 13, 64) do return -1; fi
+  if can_replace_bytes(60, 8, 10, 64) do
+    return bytes_left(60 - 8 + 10, 64);
+  fi
+  return -1;
+}

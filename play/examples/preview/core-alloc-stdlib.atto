@@ -1,0 +1,62 @@
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// A buffer upload needs room in the byte budget, a live allocation
+// generation and permission to write the selected range. No device I/O.
+// Pure functions inlined from atto-common-source@8f4bc92b for single-file use.
+
+// stdlib/core/byte_budget.atto
+pub fnc can_fit_bytes(int used_bytes, int extra_bytes, int max_bytes): bool {
+  if used_bytes < 0 do return false; fi
+  if extra_bytes < 0 do return false; fi
+  if max_bytes < 0 do return false; fi
+  if used_bytes > max_bytes do return false; fi
+  return extra_bytes <= max_bytes - used_bytes;
+}
+
+// stdlib/alloc/policy/arena_lifecycle.atto
+pub fnc arena_next_generation(int generation, int maximum) -> int {
+  if generation < 1 || maximum < 2 do return -1; fi
+  if generation >= maximum do return -1; fi
+  return generation + 1;
+}
+
+// stdlib/std/compute.atto
+pub fnc compute_buffer_range_fits(int offset, int count, int total): bool {
+  if offset < 0 || count < 0 || total < 0 do return false; fi
+  if offset > total do return false; fi
+  return count <= total - offset;
+}
+
+pub fnc compute_upload_admit(
+  int offset, int length, int buffer_length,
+  bool host_to_device_allowed, bool buffer_is_live
+): bool {
+  return buffer_is_live && host_to_device_allowed &&
+         compute_buffer_range_fits(offset, length, buffer_length);
+}
+
+fnc prepare(int size, int generation, bool permitted): Result<int, string> {
+  if !can_fit_bytes(48, size, 64) do return Err("over budget"); fi
+  val next = arena_next_generation(generation, 10);
+  if next < 0 do return Err("generation exhausted"); fi
+  if !compute_upload_admit(48, size, 64, permitted, true) do
+    return Err("upload denied");
+  fi
+  return Ok(next);
+}
+
+fnc report(int size, int generation, bool permitted): int {
+  return match prepare(size, generation, permitted) over
+    on Ok(next) -> next,
+    on Err(reason) -> -1
+  end;
+}
+
+pub fnc main(): int {
+  if report(17, 8, true) != -1 do return -2; fi
+  if report(16, 10, true) != -1 do return -3; fi
+  if report(16, 8, false) != -1 do return -4; fi
+  return report(16, 8, true);
+}
+// INVALID: wrapping a generation counter to reuse a stale identity
+// INVALID: using a library import as an implicit device grant
