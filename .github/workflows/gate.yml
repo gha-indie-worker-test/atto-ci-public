@@ -1,28 +1,66 @@
-name: Cranelift receivers 9dd19a5a and f1b1c7d7
+name: LLVM and .NET receivers 3c77232b c0dc7ecb
 on:
   push:
-    branches: ['mirror/receivers-landing']
+    branches: ['mirror/receivers-llvm-net']
 permissions:
   contents: read
 jobs:
-  cranelift:
-    name: cranelift ${{ matrix.side }}
+  llvm:
+    name: llvm ${{ matrix.side }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {side: main-head, revision: 9dd19a5aba5fbdf7b81a2202f9959f43ab11ff27}
-          - {side: main-base, revision: d117570206856b4d555985bc169e58762e9d646f}
-          - {side: landing-head, revision: f1b1c7d746a6be62b802b6d984e9df0b48fc8142}
-          - {side: landing-base, revision: d54f02de83a134bdfc38d0d42f01ffb1555bc991}
+          - {side: head, revision: 3c77232b6069dbb7aa127234137c2e83f7fee3c7}
+          - {side: base, revision: 0170a41f5ea13a0a3778b1880d16ef7560ab5b94}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: atto-lang/atto-source.cranelift
+          repository: atto-lang/atto-source.llvm
           ref: ${{ matrix.revision }}
           submodules: recursive
           persist-credentials: false
-      - run: rustup toolchain install 1.99.1 --profile minimal && echo RUSTUP_TOOLCHAIN=1.99.1 >> "$GITHUB_ENV"
-      - run: cargo test --locked --all-targets --no-fail-fast
+      - run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          sudo apt-get update && sudo apt-get install -y clang
+      - name: Check the files copied from Cranelift
+        run: |
+          python3 frontend/nominal_shared/tools/check_upstream_delta.py
+          python3 tests/test_nominal_upstream_delta.py
+      - if: ${{ !cancelled() }}
+        run: cargo +1.97.0 test --locked --no-fail-fast --manifest-path frontend/nominal_shared/Cargo.toml
+      - if: ${{ !cancelled() }}
+        run: |
+          set -e
+          cargo +1.97.0 build --locked --manifest-path nominal-compiler/Cargo.toml --bins
+          cargo +1.97.0 test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+      - if: ${{ !cancelled() }}
+        run: python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm
+  net:
+    name: net ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: head, revision: c0dc7ecbb7ec5d75bdd741f70fef5fd574563fe0}
+          - {side: base, revision: c3a35dfc4dd9f12ccfde0dc5d0d1e7edd0065c1f}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: ${{ matrix.revision }}
+          submodules: recursive
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+          curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --channel 10.0 --install-dir "$HOME/.dotnet10"
+          echo "$HOME/.dotnet10" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$HOME/.dotnet10" >> "$GITHUB_ENV"
+      - run: dotnet build verification/Ores.Net.Tests -c Release -v q --nologo
+      - run: dotnet verification/Ores.Net.Tests/bin/Release/net10.0/Ores.Net.Tests.dll
