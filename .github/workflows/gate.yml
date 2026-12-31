@@ -1,4 +1,4 @@
-name: atto-spin Java replay 070a57f7
+name: atto-spin Java replay a02d245b
 on:
   push:
     branches: ['mirror/spin-java-receivers']
@@ -16,13 +16,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-spin
-          ref: 070a57f7512ffe176cc8f729cb517505b6b976b7
+          ref: a02d245b24c6160a887421809e7c19dc72208ac4
           submodules: recursive
           persist-credentials: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with:
-          distribution: graalvm
-          java-version: '25'
+      - name: Install GraalVM CE 25.3.4.1
+        run: |
+          set -euo pipefail
+          f=graalvm-community-jdk-25i3-25.0.4.1_linux-x64_bin.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/$f"
+          echo "b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/graalvm"
+          tar xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/graalvm" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
       - name: Fetch the pinned compiler
         run: |
           set -euo pipefail
@@ -40,5 +46,5 @@ jobs:
         run: |
           set -euo pipefail
           export ORESLANG_SOURCE_DIR="$RUNNER_TEMP/atto-source.java"
-          (cd "$ORESLANG_SOURCE_DIR" && mvn -B -ntp -q -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt)
+          (cd "$ORESLANG_SOURCE_DIR" && mvn -B -ntp -q -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt && sh scripts/build-native-thread.sh)
           bash scripts/test.sh
