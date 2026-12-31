@@ -1,0 +1,25 @@
+name: "net keyed shards 02d089cb342652d8ed88f8bd5c07a1ac1d731e02"
+on: push
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@02d089cb342652d8ed88f8bd5c07a1ac1d731e02"
+        with: {persist-credentials: false}
+      - uses: actions/setup-dotnet@02d089cb342652d8ed88f8bd5c07a1ac1d731e02"
+        with: {dotnet-version: '10.0.x'}
+      - run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=02d089cb342652d8ed88f8bd5c07a1ac1d731e02"
+          dotnet run --project verification/Ores.Net.Tests -c Release > suite.log 2>&1 || { tail -60 suite.log; exit 1; }
+          grep -q '^PASS AttoKeyedActorShardsV1Tests' suite.log
+          grep -E 'SUITE_LEDGER' suite.log
+          grep -q 'SUITE_LEDGER ran=148 failed=0' suite.log
+      - run: |
+          set -euo pipefail
+          dotnet publish verification/Ores.Net.ActorCounterProbe -c Release -r linux-x64 -o out > p.log 2>&1 || { tail -40 p.log; exit 1; }
+          ./out/Ores.Net.ActorCounterProbe | tee probe.log | tail -3
+          grep -q 'resent request and shard move over linked' probe.log

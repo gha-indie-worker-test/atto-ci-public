@@ -1,0 +1,5 @@
+# Distinct-selector XOR membership
+
+A list is admitted only after exact typed duplicate rejection. Equality predicates over one saved scalar and distinct constants are pairwise disjoint. XOR of disjoint membership predicates equals OR; induction over the balanced tree gives membership of the admitted list. This eager fold is appropriate only for nonfaulting comparisons of the saved scalar, never arbitrary source boolean operands. The mutation witness shows why duplicate rejection is mandatory. Existing short-circuit source OR is unchanged.
+
+Local Z3 shared-library run: 2 UNSAT, 2 SAT (exact expected transcript). SHA-256 29e44099eeca90e011e9f7e768b86a2414de1e5cda2f5316f8277b2649fd603b. Independent local reference fold vs set membership: 4,096 lists, 210,944 comparisons, zero mismatches. These are model/reference results, not compiler execution. CfgProbe checks actual production routing, single SSA definition, comparison operands, return identity and bounded block count across lengths 1..64; execution pending.

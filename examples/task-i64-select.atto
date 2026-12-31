@@ -1,0 +1,26 @@
+pub suspends fnc main(): int {
+  val Channel<int> values = Channel.new<int>(0);
+  val TaskFuture<int> child = task<int> {
+    await sleep(5ms);
+    values << 19;
+    values << 22;
+    return 1;
+  };
+
+  val int fallback = await select {
+    when readch values: int received -> received,
+    when writech values, 999: -> 1000,
+    default: -> 5
+  };
+  val Future<int> pending = select {
+    when readch values: int received -> received,
+    when writech values, 999: -> 1000
+  };
+  rt cooperate;
+  val int first = await pending;
+  val int second = await select over
+    when readch values: int received -> received
+  end;
+  val int joined = await child;
+  return first + second + joined + fallback - 5;
+}

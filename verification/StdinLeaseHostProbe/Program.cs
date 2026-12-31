@@ -1,0 +1,51 @@
+using System;
+using System.Text;
+using Ores.Net.Runtime;
+using static Ores.Net.Runtime.StdinLeaseHost;
+using S = Ores.Net.Runtime.StdinLeaseHost.Status;
+using K = Ores.Net.Runtime.StdinLeaseHost.Kind;
+static void Check(bool b) { if (!b) throw new Exception("stdin lease invariant"); }
+static byte[] Bytes(string s) => Encoding.UTF8.GetBytes(s);
+var q = new StdinLeaseHost(8);
+var a = q.Acquire(K.Stream).Token;
+Check(q.Acquire(K.Read).Status == S.ConsumerBusy);
+Check(q.Request(a).Status == S.Pending && q.Request(a).Status == S.ReadBusy);
+var p = q.Start().Ticket;
+Check(q.Cancel(a) && q.State.Physical);
+var b = q.Acquire(K.Read).Token;
+Check(q.Request(b).Status == S.Pending && q.Start().Status == S.Pending);
+Check(q.Poll(a).Status == S.StaleLease && !q.Cancel(a));
+Check(q.Complete(p, Bytes("")) == S.Ok);
+var empty = q.Poll(b); Check(empty.Status == S.Record && empty.Record == "");
+Check(q.Complete(p, null) == S.StalePhysical);
+var c = q.Acquire(K.Stream).Token;
+Check(q.Request(c).Status == S.Pending);
+p = q.Start().Ticket; Check(q.Complete(p, Bytes("é")) == S.Ok);
+Check(q.Poll(c).Record == "é");
+Check(q.Request(c).Status == S.Pending);
+p = q.Start().Ticket; Check(q.Complete(p, null) == S.Ok);
+Check(q.Poll(c).Status == S.Eof);
+Check(q.Request(q.Acquire(K.Read).Token).Status == S.Eof);
+foreach (var bad in new byte[][] {new byte[]{255}, Bytes("12345"), new byte[]{0xed,0xa0,0x80}})
+{
+    var t = new StdinLeaseHost(4); var l = t.Acquire(K.Read).Token;
+    Check(t.Request(l).Status == S.Pending);
+    Check(t.Complete(t.Start().Ticket, bad) == S.Ok);
+    Check(t.Poll(l).Status == S.InvalidRecord);
+    Check(t.Request(t.Acquire(K.Read).Token).Status == S.InvalidRecord);
+}
+var u = new StdinLeaseHost(4); var v = new StdinLeaseHost(4);
+var ul = u.Acquire(K.Read).Token; var vl = v.Acquire(K.Read).Token;
+Check(u.Request(ul).Status == S.Pending && v.Request(vl).Status == S.Pending);
+var up = u.Start().Ticket; var vp = v.Start().Ticket;
+Check(v.Complete(up,null) == S.StalePhysical && v.Poll(ul).Status == S.StaleLease);
+Check(u.Cancel(ul));
+var payload = Bytes("😀"); Check(u.Complete(up,payload) == S.Ok);
+payload[0] = 0; Check(u.State.StagedBytes == 4);
+ul = u.Acquire(K.Stream).Token; Check(u.Request(ul).Record == "😀");
+Check(u.Request(ul).Status == S.Pending); up = u.Start().Ticket;
+u.Revoke(); Check(!u.Quiescent && u.Acquire(K.Read).Status == S.Revoked);
+Check(u.Complete(up,Bytes("late")) == S.Ok && u.Quiescent && !u.State.Staged);
+Check(v.Complete(vp,null,true) == S.Ok && v.Poll(vl).Status == S.SourceFailure);
+Check(v.Request(v.Acquire(K.Read).Token).Status == S.SourceFailure);
+Console.WriteLine("PASS .NET native host stdin lease: cancellation, EOF, strict UTF-8, ownership, revocation, sticky failure");
