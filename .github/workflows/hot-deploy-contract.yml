@@ -1,0 +1,116 @@
+name: "577 Hot deploy contract (shared core/actor reference)"
+on:
+  push:
+    branches: ["mirror/common-577-stdlib-wave4"]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: ee52ed217abc08f28897bc5f747801b657cd0488
+          persist-credentials: false
+      - name: Verify exact commit
+        env:
+          EXPECTED: ee52ed217abc08f28897bc5f747801b657cd0488
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Vectors, state machine and layer admission
+        run: |
+          set -euo pipefail
+          node --test tests/hot-deploy-route.test.mjs tests/hot-deploy-lease.test.mjs tests/canary-control.test.mjs tests/deploy-receipt.test.mjs tests/library-layers.test.mjs tests/code-lease-guest-source.test.mjs
+          node src/library-layers.mjs .
+      - name: Replay code-image lease inductive safety obligations (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          result="$(z3 verification/formal/code-lease-v1.smt2)"
+          printf '%s\n' "$result"
+          test "$(printf '%s\n' "$result" | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+      - name: Explore deployment route and invocation lease interleavings (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node formal/deployment-route-frame-lease-interleavings-v1.mjs > "$RUNNER_TEMP/deployment-lease-model.json"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (r.baseline.states !== 213 || r.baseline.attempts !== 5538 || r.baseline.accepted !== 1100 || r.baseline.denied !== 4438) throw Error("baseline coverage changed");
+            const expected = {stalePublication:"stale or nonmonotonic publication",routeRetiring:"published image is not live",earlyUnload:"frame retained unavailable image",dropParkPin:"pin conservation",resumeNewImage:"mixed generation within frame"};
+            if (Object.keys(r.mutations).length !== Object.keys(expected).length) throw Error("mutation coverage changed");
+            for (const [k,v] of Object.entries(expected)) if (r.mutations[k]?.why !== v || !r.mutations[k]?.trace?.length) throw Error("missing negative control: " + k);
+            console.log("DEPLOYMENT_LEASE_MODEL_ONLY_PASS states=213 transitions=5538 mutants=5");
+          ' "$RUNNER_TEMP/deployment-lease-model.json"
+      - name: Explore cancellation and physical frame quiescence (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node formal/deployment-cancel-physical-quiescence-v1.mjs > "$RUNNER_TEMP/deployment-cancel-model.json"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const b = r.baseline;
+            if (b.states !== 30105 || b.attempts !== 1505250 || b.accepted !== 137760 || b.denied !== 1367490) throw Error("baseline coverage changed");
+            const expected = {staleGeneration:"stale frame generation accepted",wakeAfterCancel:"cancelled frame resumed",cancelDropsPin:"frame released before physical quiescence",observerDropsPin:"frame released before physical quiescence",releaseWithCallback:"frame released before physical quiescence"};
+            if (Object.keys(r.mutations).length !== Object.keys(expected).length) throw Error("mutation coverage changed");
+            for (const [k,v] of Object.entries(expected)) if (r.mutations[k]?.why !== v || !r.mutations[k]?.trace?.length) throw Error("missing negative control: " + k);
+            console.log("DEPLOYMENT_CANCEL_MODEL_ONLY_PASS states=30105 transitions=1505250 mutants=5");
+          ' "$RUNNER_TEMP/deployment-cancel-model.json"
+      - name: Explore repeated wake epochs and callback quiescence (MODEL_ONLY)
+        run: node formal/deployment-wake-epoch-v1.mjs
+      - name: Explore retained publication failure atomicity (MODEL_ONLY)
+        run: node formal/retained-route-publication-failure-atomicity-v1.mjs
+      - name: Verify retained route inductive bounds (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          model=verification/formal/retained-route-induction.smt2
+          test "$(git hash-object --no-filters "$model")" = "$(git rev-parse "HEAD:$model")"
+          timeout 60 z3 -smt2 "$model" > "$RUNNER_TEMP/route-induction.actual" 2> "$RUNNER_TEMP/route-induction.stderr"
+          test ! -s "$RUNNER_TEMP/route-induction.stderr"
+          { for i in {1..8}; do echo unsat; done; for i in {1..4}; do echo sat; done; } > "$RUNNER_TEMP/route-induction.expected"
+          diff -u "$RUNNER_TEMP/route-induction.expected" "$RUNNER_TEMP/route-induction.actual"
+          cat "$RUNNER_TEMP/route-induction.actual"
+      - name: Replay serialized continuation histories (SYNTHETIC_ONLY)
+        run: |
+          set -euo pipefail
+          node formal/deployment-continuation-history-v1.mjs --self-test > "$RUNNER_TEMP/continuation-history.json"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+            if(r.permutations!==720 || r.accepted!==12 || r.rejected!==708 || r.negativeControls!==19 || r.positiveAdditional!==4) throw Error("history coverage changed");
+            console.log(JSON.stringify(r));
+          ' "$RUNNER_TEMP/continuation-history.json"
+      - name: Check bounded concurrent continuation histories (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node formal/deployment-continuation-linearizability-v1.mjs --self-test > "$RUNNER_TEMP/continuation-linearizability.json"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+            if(r.cases!==2520 || r.legal!==1302 || r.illegal!==1218 || r.additional!==4 || r.outcomeCases!==720 || r.outcomeLegal!==146 || r.outcomeIllegal!==574 || r.outcomeControls!==8) throw Error("history coverage changed");
+            console.log(JSON.stringify(r));
+          ' "$RUNNER_TEMP/continuation-linearizability.json"
+      - name: Explore worker claims and cleanup quarantine (MODEL_ONLY)
+        run: node formal/deployment-worker-claim-cleanup-v1.mjs
+      - name: Check bounded pending continuation histories (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node formal/deployment-pending-continuation-v1.mjs --self-test > "$RUNNER_TEMP/pending.json"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+            if(r.cases!==1158 || r.legal+r.illegal!==1158 || r.controls!==6) throw Error("pending coverage changed");
+            console.log(JSON.stringify(r));
+          ' "$RUNNER_TEMP/pending.json"
+      - name: Differentially check pending image-unload histories (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          test "$(node formal/deployment-pending-history-differential-v1.mjs --self-test)" = '{"cases":1158,"legal":414,"illegal":744,"extended":90,"controls":10}'
+      - name: Explore multi-pool retirement and quarantine (MODEL_ONLY)
+        run: node formal/deployment-multi-pool-quarantine-v1.mjs

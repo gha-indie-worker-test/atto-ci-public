@@ -1,0 +1,120 @@
+name: "577 Freestanding library layer admission (structural only)"
+on:
+  push:
+    branches: ["mirror/common-577-stdlib-wave4"]
+permissions:
+  contents: read
+jobs:
+  library-boundary:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: ee52ed217abc08f28897bc5f747801b657cd0488
+          persist-credentials: false
+      - name: Verify exact commit/tree
+        env:
+          EXPECTED: ee52ed217abc08f28897bc5f747801b657cd0488
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Unit test dependency and import rules with negative mutations
+        run: node --test tests/library-layers.test.mjs tests/zorde-core-primitives.test.mjs tests/zorde-borrowed-view-model.test.mjs
+      - name: Run boundary vectors for shared policy units and JSON text objects (host evaluator, not guest execution)
+        run: node --test tests/shared-policy-units.test.mjs tests/json-text-object.test.mjs
+      - name: Explore checked promotion transaction and negative mutations
+        run: node tests/zorde-promotion-transaction-model.mjs
+      - name: Verify original and compact emission profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          mkdir "$work/original" "$work/compact" "$work/repeat"
+          ATTO_GUEST_EMIT_DIR="$work/original" node tests/zorde-core-guest.mjs
+          # Canonical imperative do/fi syntax from 1cc7a8c8 changed these exact source bytes.
+          test "$(sha256sum "$work/original/positive.atto" | cut -d' ' -f1)" = 7a13676c6fe51a0b82f7e356ba4469849416c19639c62cdb6393ed2dfaa180ac
+          test "$(sha256sum "$work/original/negative-control.atto" | cut -d' ' -f1)" = 5e2f71358329ae6fc805056288af03269c6f4bd09e71ffd1eef0f13d08467e63
+          ATTO_GUEST_COMPACT_EMIT_DIR="$work/compact" node tests/zorde-core-guest.mjs
+          ATTO_GUEST_COMPACT_EMIT_DIR="$work/repeat" node tests/zorde-core-guest.mjs
+          for name in positive negative-control; do
+            cmp "$work/compact/$name.atto" "$work/repeat/$name.atto"
+            test "$(grep -c '^fnc case_' "$work/compact/$name.atto")" = 40
+            test "$(grep -c '^fnc compact_group_' "$work/compact/$name.atto")" = 6
+            sha256sum "$work/compact/$name.atto"
+          done
+          if cmp -s "$work/compact/positive.atto" "$work/compact/negative-control.atto"; then exit 1; fi
+      - name: Execute bounded source equivalence certificate
+        run: node --test tests/zorde-packed-source-equivalence.test.mjs
+      - name: Audit every canonical Atto source in the current tree
+        run: node src/library-layers.mjs .
+      - name: Check pinned shared source assembly, drift rejection and share ratio (tools/atto-stdlib)
+        working-directory: tools/atto-stdlib
+        run: |
+          cargo --version
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+  zorde-checked-promotion-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: ee52ed217abc08f28897bc5f747801b657cd0488
+          persist-credentials: false
+      - name: Execute abstract promotion model and check ordered solver results
+        env:
+          EXPECTED: ee52ed217abc08f28897bc5f747801b657cd0488
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse 'HEAD^{tree}'
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y z3
+          fi
+          z3 --version
+          model=tests/formal/zorde-checked-promotion.smt2
+          git hash-object "$model"
+          output="$(mktemp)"
+          trap 'rm -f "$output"' EXIT
+          timeout 60 z3 -smt2 "$model" | tee "$output"
+          diff -u <(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat) <(grep -E '^(sat|unsat|unknown)$' "$output")
+          if grep -Eiq '^\(error|^error|^unsupported' "$output"; then exit 1; fi
+          model=tests/formal/zorde-chunk-accounting.smt2
+          git hash-object "$model"
+          timeout 60 z3 -smt2 "$model" | tee "$output"
+          diff -u <(printf '%s\n' unsat unsat unsat unsat sat sat sat sat) <(grep -E '^(sat|unsat|unknown)$' "$output")
+          if grep -Eiq '^\(error|^error|^unsupported' "$output"; then exit 1; fi
+          model=tests/formal/zorde-utf8-transition.smt2
+          git hash-object "$model"
+          timeout 60 z3 -smt2 "$model" | tee "$output"
+          diff -u <(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat) <(grep -xE 'sat|unsat|unknown' "$output")
+          if grep -Eiq '^\(error|^error|^unsupported' "$output"; then exit 1; fi
+          model=tests/formal/zorde-packed-scan.smt2
+          git hash-object "$model"
+          test "$(sha256sum "$model" | cut -d' ' -f1)" = 8fc6e99b43bcab10603a9ecfa112e247be8a4fe217d47fcdc073bee7725ea7eb
+          timeout 60 z3 -smt2 "$model" | tee "$output"
+          diff -u <(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat) <(grep -xE 'sat|unsat|unknown' "$output")
+          if grep -Eiq '^\(error|^error|^unsupported' "$output"; then exit 1; fi
+          model=tests/formal/zorde-division-free-quotient.smt2
+          git hash-object "$model"
+          test "$(sha256sum "$model" | cut -d' ' -f1)" = 63c09db08a5986aa7f1774aa4f3b3d3e254ea353517c49928a22960a2e4aeeb9
+          timeout 60 z3 -smt2 "$model" | tee "$output"
+          diff -u <(printf '%s\n' unsat unsat unsat sat sat) <(grep -xE 'sat|unsat|unknown' "$output")
+          if grep -Eiq '^\(error|^error|^unsupported' "$output"; then exit 1; fi
+          model=formal/core-cmp-i64-v1.smt2
+          git hash-object "$model"
+          timeout 60 z3 -smt2 "$model" | tee "$output"
+          diff -u formal/core-cmp-i64-v1.expected <(grep -xE 'sat|unsat|unknown' "$output")
+          if grep -Eiq '^\(error|^error|^unsupported' "$output"; then exit 1; fi
+          git diff --exit-code HEAD --
