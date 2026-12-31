@@ -1,0 +1,30 @@
+name: Tooling MCP qualification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Receipt and toolchains
+        run: |
+          git rev-parse HEAD
+          git hash-object src/main.rs src/facts.rs formal/session_model.py
+          rustc --version
+          cargo --version
+      - name: Bounded lifecycle reference
+        run: |
+          python3 formal/session_model.py
+          python3 -O formal/session_model.py
+      - name: Native tests
+        run: |
+          cargo test --locked
+          cargo test --locked --release
+      - name: Contract with the real borrow checker
+        run: |
+          cargo install --locked --root "$RUNNER_TEMP/checker" --git https://github.com/atto-lang/atto-borrow-checker.rs --rev 8792f0eb3459b3a837327174c9ab2af5c28b6384 atto-borrow-check
+          ATTO_BORROW_CHECK="$RUNNER_TEMP/checker/bin/atto-borrow-check" cargo test --locked --test borrow_checker -- --ignored
