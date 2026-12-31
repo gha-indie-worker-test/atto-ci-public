@@ -1,7 +1,7 @@
-name: atto-spin 42 native eac4548d
+name: atto-spin receivers native 8befa083
 on:
   push:
-    branches: ['mirror/spin-42-native']
+    branches: ['mirror/spin-receivers-native']
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [head, text-mut-self]
         backend: [llvm, cranelift, net]
         include:
           - backend: llvm
@@ -37,23 +36,14 @@ jobs:
       COMPILER_TREE: ${{ matrix.tree }}
       RUNTIME_REVISION: ${{ matrix.runtime }}
       RUNTIME_TREE: ${{ matrix.runtime_tree }}
-      SPIN_REVISION: eac4548d1b2dba019fc4da5800d75eb4f3fff5c2
+      SPIN_REVISION: 8befa083942215e88ea0a14972918402f847b7a8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-spin
-          ref: eac4548d1b2dba019fc4da5800d75eb4f3fff5c2
+          ref: 8befa083942215e88ea0a14972918402f847b7a8
           submodules: recursive
           persist-credentials: false
-      - name: Declare mut self on append_text
-        if: matrix.variant == 'text-mut-self'
-        run: |
-          set -euo pipefail
-          sed -i 's/pub append_text(Array/pub append_text(mut self, Array/' src/render/bounded_html_text.atto
-          grep -n 'append_text(mut self, Array' src/render/bounded_html_text.atto
-          git -c user.name=ci -c user.email=ci@example.invalid commit -qam 'variant'
-          git rev-parse 'HEAD^{tree}'
-          echo "SPIN_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Install native toolchain
         run: |
           set -euo pipefail
