@@ -1,0 +1,61 @@
+name: mirror github.io 408 411 427 quiz combined 523c487d
+on: {push: {branches: ['mirror/ghio-merge-20261231*']}}
+permissions: {contents: read}
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [523c487d0c4159a84c07ff0072894d09904d099e, 1317e6d429a16c04e7a2b23ee6fdaed695f8bb69, 71c0880536e861b3df4f75d0fa94e85d10ea1774, c709dc7175a7252fd30df97ecd530811377bd05b, dad33649ed25c80befafd8865351d39dd769d716]
+        suite: [scripts-browser, scripts-rest, play, e2e, project-arch, site]
+        include:
+          - {ref: 523c487d0c4159a84c07ff0072894d09904d099e, suite: playwright}
+          - {ref: 523c487d0c4159a84c07ff0072894d09904d099e, suite: placement}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-lang.github.io, ref: '${{ matrix.ref }}', persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" && echo "SOURCE_HEAD=$(git rev-parse HEAD) TREE=$(git rev-parse HEAD^{tree})"
+          echo "CHROME_BIN=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - if: matrix.suite == 'scripts-browser'
+        run: node --test .github/scripts/quiz-browser.test.mjs .github/scripts/survey-browser.test.mjs
+      - if: matrix.suite == 'scripts-rest'
+        run: node --test $(ls .github/scripts/*.test.mjs | grep -v -- -browser.test.mjs)
+      - if: matrix.suite == 'play'
+        run: npm --prefix play test && npm --prefix play run test:browser
+      - if: matrix.suite == 'e2e'
+        run: npm --prefix play run test:e2e
+      - if: matrix.suite == 'project-arch'
+        run: |
+          npm --prefix play run test:project
+          node --test play/architecture/tests/*.test.mjs
+          node play/architecture/scripts/verify.mjs
+          node play/architecture/scripts/smoke-node.mjs
+          node scripts/check-whitepapers.mjs
+      - if: matrix.suite == 'site'
+        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697
+        with: {source: ./, destination: ./_whitepapers-build}
+      - if: matrix.suite == 'site'
+        env: {SOURCE_COMMIT: '${{ matrix.ref }}', APPROVED_COMPILER_SHA256: '', ATTO_RENDERED_SITE_ROOT: _whitepapers-build}
+        run: |
+          node scripts/check-whitepapers-build.mjs
+          node --test .github/scripts/public-page-coverage.test.mjs
+          node .github/scripts/package-playground.mjs
+          ATTO_STATIC_ROOT="$PWD/_site/play" npm --prefix play run test:e2e
+          ATTO_STATIC_ROOT="$PWD/_site/play" npm --prefix play run test:project
+          ATTO_QUIZ_STATIC_ROOT="$PWD/_site" node --test .github/scripts/quiz-browser.test.mjs
+          cmp play/public/atto_compiler.wasm _site/play/public/atto_compiler.wasm
+          node .github/scripts/verify-staged-release.mjs
+      - if: matrix.suite == 'playwright'
+        working-directory: tests/e2e-playwright
+        run: npm ci && npx playwright install --with-deps && npm test
+      - if: matrix.suite == 'placement'
+        run: |
+          (cd "$RUNNER_TEMP" && npm init -y >/dev/null && npm i --silent playwright@1)
+          cp .github/scripts/quiz-placement.mjs "$RUNNER_TEMP/quiz-placement.mjs"
+          python3 -m http.server 8173 >/dev/null 2>&1 & sleep 2
+          CHROMIUM_PATH="$CHROME_BIN" node "$RUNNER_TEMP/quiz-placement.mjs"
