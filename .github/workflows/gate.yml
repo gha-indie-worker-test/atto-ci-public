@@ -1,0 +1,26 @@
+name: Static actor pilot
+on:
+  push:
+    branches: ["mirror/**"]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [fixtures/m4/shared_actor_counter.atto, fixtures/actor_counter.atto, fixtures/actor_counter_guard.atto, fixtures/actor_counter_caret.atto]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - env:
+          ATTO_EXPECTED_CARRIER_HEAD: ${{ github.sha }}
+          ATTO_STATIC_GUEST_FIXTURE: ${{ matrix.fixture }}
+        run: bash ci/verify-static-actor-native-image.sh
