@@ -1,0 +1,21 @@
+name: wasm actor memory dc0298ac
+on: push
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  RUST_MIN_STACK: "16777216"
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.rs, ref: dea03ee9329e3673faf6e17ce26b3e2ad2b6aec8, persist-credentials: false}
+      - name: conformance
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release --lib --target wasm32-unknown-unknown 2>&1 | tail -2
+          cargo build --locked --bin attoc 2>&1 | tail -1
+          ATTOC=$PWD/target/debug/attoc node tests/conformance.mjs 2>&1 | tail -60
