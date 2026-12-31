@@ -1,25 +1,56 @@
-name: "java NativeHttpTest repeats: 6afa5814e / 8b45fa4f2"
-on: push
+name: rs overflow gate
+on:
+  push:
+    branches: [mirror/rs-overflow]
 permissions:
   contents: read
 jobs:
-  repeat:
+  test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        sha: [6afa5814e2063ae443c6d3160180fb55681a1708, 8b45fa4f2232e4b027c0fd0c443543b15d0cd5e8]
-        part: [a, b, c, d, e, f]
+        side: [cand, base]
+        shard: [lib, node, 0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.java, ref: "${{ matrix.sha }}", persist-credentials: false}
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
-        with: {distribution: temurin, java-version: '25'}
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: ${{ matrix.side == 'cand' && '2df9c8628a7c413d679205168f4873655cb06945' || 'b8165c18cfde8c228055ed41d8ddda09f5ed29d5' }}
+          persist-credentials: false
       - run: |
-          set +e; set -uo pipefail
-          for t in 1 2 3; do mvn -B -q test-compile > c.log 2>&1 && break; [ $t = 3 ] && { tail -40 c.log; exit 1; }; sleep 30; done
-          for i in $(seq 1 25); do
-            mvn -B -q surefire:test -Dtest='NativeHttpTest' > r.log 2>&1; rc=$?
-            echo "REPEAT $i rc=$rc $(LC_ALL=C grep -aE '^\[ERROR\] +[A-Za-z]+Test\.' r.log | sort -u | cut -c1-260 | paste -sd'|' -)"
-          done
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.85.1
+          node --version
+      - name: run
+        env:
+          SHARD: ${{ matrix.shard }}
+          RUST_MIN_STACK: "16777216"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          set +e
+          mkdir -p out
+          case "$SHARD" in
+            lib) cargo test --locked --no-fail-fast --lib --bins > out/log.txt 2>&1; echo "exit $?" ;;
+            node)
+              cargo build --locked --bin attoc > out/log.txt 2>&1 || { tail -40 out/log.txt; exit 1; }
+              mkdir -p target/release; cp target/debug/attoc target/release/attoc
+              export ATTOC=$PWD/target/debug/attoc
+              ls tests/*.mjs | xargs -P 4 -I{} sh -c 'timeout 180 node --test {} > "out/$(basename {}).log" 2>&1; echo "{} rc=$?"' | sort > out/node.txt
+              cat out/node.txt ;;
+            *)
+              args=$(ls tests/*.rs | awk -v s=$SHARD 'NR%5==s{sub("tests/","");sub("\\.rs$","");printf "--test %s ",$0}')
+              cargo test --locked --no-fail-fast $args > out/log.txt 2>&1; echo "exit $?" ;;
+          esac
+          grep -hE '^test .* \.\.\. (FAILED|ok)|^error' out/log.txt | sort > out/tests.txt
+          grep -E 'FAILED|^error' out/tests.txt
+          wc -l out/tests.txt
+          df -h / | tail -1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: out-${{ matrix.side }}-${{ matrix.shard }}
+          path: out
