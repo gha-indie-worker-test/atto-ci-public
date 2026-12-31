@@ -1,0 +1,43 @@
+name: "rs Integer.div_trunc full suite against main"
+on:
+  push:
+    branches: ["mirror/rs-div-trunc-20261231"]
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["c21d6f744c848cea69f2da42910b1165baa85790", "705daa8a1bb4f1b08f3810282b0cf0bb40a49c97"]
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: ${{ matrix.side }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Run shard
+        env:
+          SIDE: ${{ matrix.side }}
+          SHARD: ${{ matrix.shard }}
+          CARGO_PROFILE_DEV_DEBUG: 0
+          CARGO_PROFILE_TEST_DEBUG: 0
+        run: |
+          set -uo pipefail
+          test "$(git rev-parse HEAD)" = "$SIDE"
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+          args=""; i=0
+          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
+          if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
+          cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
+          grep -E '^error' log.txt | head -20
+          echo "TOTAL $(grep -E '^test result' log.txt | awk '{p+=$4; f+=$6} END {print p" passed "f" failed"}') rc=$rc"
+          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
+          grep -q '^test result' log.txt
