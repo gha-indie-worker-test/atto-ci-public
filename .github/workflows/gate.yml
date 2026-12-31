@@ -1,64 +1,46 @@
-name: atto-spin implicit receivers native b019aa28
+name: atto-spin Java replay 070a57f7
 on:
   push:
-    branches: ['mirror/spin-implicit-receivers']
+    branches: ['mirror/spin-java-receivers']
 permissions:
   contents: read
 jobs:
-  native-spin:
+  java:
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        backend: [llvm, cranelift, net]
-        include:
-          - backend: llvm
-            repository: atto-source.llvm
-            revision: e70f25fe65f059e2265db491e2b33e58bbce5fb5
-            tree: db43e76fdcea9f594a56001e7ad703fa19739496
-            runtime: e70f25fe65f059e2265db491e2b33e58bbce5fb5
-            runtime_tree: db43e76fdcea9f594a56001e7ad703fa19739496
-          - backend: cranelift
-            repository: atto-source.cranelift
-            revision: 98eb2b9b4100349655b0a466190243dcb866b292
-            tree: a92fcefdac669f96051f61f5963c97e36f30ab6c
-            runtime: e70f25fe65f059e2265db491e2b33e58bbce5fb5
-            runtime_tree: db43e76fdcea9f594a56001e7ad703fa19739496
-          - backend: net
-            repository: atto-source.net
-            revision: 51c70672d0589f2b5a49d16e81690c4b7447d684
-            tree: dfe7c17ca1f31645d57104c323da65d9b8c4f68a
-    env:
-      BACKEND: ${{ matrix.backend }}
-      COMPILER_REPOSITORY: ${{ matrix.repository }}
-      COMPILER_REVISION: ${{ matrix.revision }}
-      COMPILER_TREE: ${{ matrix.tree }}
-      RUNTIME_REVISION: ${{ matrix.runtime }}
-      RUNTIME_TREE: ${{ matrix.runtime_tree }}
-      SPIN_REVISION: b019aa284e4d2ab4f7d085ca4e5a74daeff3e7ce
+        suite: [replay, integration]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-spin
-          ref: b019aa284e4d2ab4f7d085ca4e5a74daeff3e7ce
+          ref: 070a57f7512ffe176cc8f729cb517505b6b976b7
           submodules: recursive
           persist-credentials: false
-      - name: Install native toolchain
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ github.token }}
+      - name: Fetch the pinned compiler
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y clang-18 libclang-rt-18-dev libsqlite3-dev zlib1g-dev
-          echo CLANG=clang-18 >> "$GITHUB_ENV"
-          echo CXX=clang++-18 >> "$GITHUB_ENV"
-          if [[ "$BACKEND" != net ]]; then
-            rustup toolchain install 1.99.1 --profile minimal
-            echo RUSTUP_TOOLCHAIN=1.99.1 >> "$GITHUB_ENV"
-          else
-            curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
-            bash "$RUNNER_TEMP/dotnet-install.sh" --channel 10.0 --install-dir "$HOME/.dotnet10"
-            echo "$HOME/.dotnet10" >> "$GITHUB_PATH"
-            echo "DOTNET_ROOT=$HOME/.dotnet10" >> "$GITHUB_ENV"
-          fi
-      - name: Build pinned native compiler and execute Spin application
-        run: bash scripts/ci-native-portable.sh
+          c="$RUNNER_TEMP/atto-source.java"
+          git init -q "$c"
+          git -C "$c" remote add origin https://github.com/atto-lang/atto-source.java.git
+          git -C "$c" fetch -q --depth=1 origin "$(cat JAVA_SPEC_TIP_REF)"
+          git -C "$c" checkout -q --detach FETCH_HEAD
+          git -C "$c" submodule update --init --recursive
+      - name: Replay every guest and the compiler receiver tests
+        if: matrix.suite == 'replay'
+        run: bash scripts/replay-spec-tip-java.sh --compiler-tests "$RUNNER_TEMP/atto-source.java"
+      - name: Run the integration suite
+        if: matrix.suite == 'integration'
+        run: |
+          set -euo pipefail
+          export ORESLANG_SOURCE_DIR="$RUNNER_TEMP/atto-source.java"
+          (cd "$ORESLANG_SOURCE_DIR" && mvn -B -ntp -q -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt)
+          bash scripts/test.sh
