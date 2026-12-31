@@ -1,0 +1,36 @@
+name: Direct Result disposition Rust Wasm guests
+on:
+  pull_request:
+    paths:
+      - 'src/check.rs'
+      - 'tests/direct_result_disposition.rs'
+      - '.github/workflows/direct-result-disposition.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: direct-result-disposition-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  direct-result:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute typed rejection and actual Wasm guest controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          rustc -Vv
+          cargo -V
+          node --version
+          cargo test --locked --test direct_result_disposition -- --nocapture
+          cargo test --locked --test core_option_result_scalar -- --nocapture
