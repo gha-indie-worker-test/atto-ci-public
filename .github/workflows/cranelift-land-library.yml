@@ -1,0 +1,58 @@
+name: "cranelift integration: library guests and general actors"
+on:
+  push:
+    branches: ["mirror/cranelift-land-library-20261231"]
+concurrency:
+  group: cranelift-land-library
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Second row: the generics branch merged on the runner.
+        merge: ["", "c619702b8c94fcbc3f1bbbbc345a3944105dcc1e"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 61615bb4228005d6df34ac823615b1493b261292, path: cranelift, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: d59e18ef6a2751339d75704467c596ab7ba06dff, path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: 81f98065748a330ceee82d3aa358f241e2dc7e1b, path: common, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          if [ -n "${{ matrix.merge }}" ]; then
+            git -C cranelift -c user.name=ci -c user.email=ci@example.invalid merge --no-edit "${{ matrix.merge }}"
+          fi
+          (cd cranelift && cargo build --locked --release)
+          cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          echo "ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime" >> "$GITHUB_ENV"
+          echo "COMPILER=$PWD/cranelift/target/release/orescranelift" >> "$GITHUB_ENV"
+          echo "BUILDER=$(find "$PWD/llvm" -name build-native-source-cli.sh | head -1)" >> "$GITHUB_ENV"
+          echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
+      - name: Library guests
+        if: always()
+        run: |
+          printf 'cranelift\t%s\t{out}\tstdout\n' "$PWD/cranelift/scripts/compile-nominal-aot.sh {compiler} {src} {out}" >> common/contracts/stdlib-guests-v1/backends.tsv
+          (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "$COMPILER" --revision local --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
+          echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l) pass"
+          awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"
+          test -s "$RUNNER_TEMP/guests.tsv"
+      - name: Identity
+        if: always()
+        run: python3 cranelift/tests/native_nominal_identity.py --compiler "$COMPILER" --runtime "$ATTO_NATIVE_RUNTIME" --sanitize
+      - name: General actors
+        if: always()
+        run: python3 cranelift/tests/native_nominal_mail_actors.py --compiler "$COMPILER" --native-builder "$BUILDER" --sanitize
+      - name: Named arguments
+        if: always()
+        run: python3 cranelift/tests/native_nominal_named_arguments.py --backend cranelift --compiler "$COMPILER" --runtime "$ATTO_NATIVE_RUNTIME"
+      - name: Loop scratch
+        if: always()
+        run: python3 cranelift/tests/native_nominal_scoped_loop_scratch.py --backend cranelift --compiler "$COMPILER" --native-builder "$BUILDER"
