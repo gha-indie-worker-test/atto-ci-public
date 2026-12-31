@@ -1,0 +1,20 @@
+name: "java shardpool 5baf26de399b5555e01562eea6299a86b09f17e3"
+on: push
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: '25'}
+      - run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=5baf26de399b5555e01562eea6299a86b09f17e3"
+          T='AttoKeyedActorShardsGuestTest,AttoActorCanaryGuestTest,AttoActorCohortGuestTest,AttoHotDeployContractV1Test,AttoStdlibShardRouteGuestTest'
+          mvn -B -q test -Dsurefire.failIfNoSpecifiedTests=false -Dtest="$T" > t.log 2>&1 || { grep -aE 'ERROR|FAIL' t.log | head -40; exit 1; }
+          for i in 1 2 3 4 5 6 7 8 9 10; do mvn -B -o -q surefire:test -Dtest=AttoKeyedActorShardsGuestTest,AttoActorCanaryGuestTest > r.log 2>&1 || { grep -aE 'ERROR|FAIL' r.log | head -20; exit 1; }; echo "REPEAT $i ok"; done
+          grep -ho '<testsuite [^>]*' target/surefire-reports/TEST-*.xml | grep -oE ' (name|time|tests|errors|failures)="[^"]*"' | paste -sd' ' -
