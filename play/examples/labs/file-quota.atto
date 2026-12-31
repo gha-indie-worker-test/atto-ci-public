@@ -1,0 +1,27 @@
+// Reclaim the previous length before testing the exact quota boundary and one byte beyond it.
+// Expect 40. Try replacing `quota = 100` with `quota = 110` to get 50.
+// atto-common-source@18dfa911 stdlib/std/fs_text_policy.atto
+// The host still has to authorize the write. Count UTF-8 bytes throughout.
+// Replace old file content under a tenant-wide size limit. No mutation occurs.
+// Host must prove old_bytes and used_bytes are for the SAME tenant/file snapshot.
+pub fnc fs_text_replacement_admissible(int old_bytes, int new_bytes, int used_bytes, int total_limit): bool {
+  if old_bytes < 0 do return false; fi
+  if new_bytes < 0 do return false; fi
+  if used_bytes < 0 do return false; fi
+  if total_limit < 0 do return false; fi
+  if old_bytes > used_bytes do return false; fi
+  if used_bytes > total_limit do return false; fi
+  if new_bytes > total_limit do return false; fi
+  return new_bytes <= total_limit - (used_bytes - old_bytes);
+}
+
+pub fnc main(): int {
+  // A 20-byte file is part of an 80-byte snapshot. Replacing it frees 20.
+  val used = 80;
+  val old = 20;
+  val quota = 100;
+  val room = quota - (used - old);
+  guard fs_text_replacement_admissible(old, room, used, quota) { return -1; }
+  guard !fs_text_replacement_admissible(old, room + 1, used, quota) { return -2; }
+  return room;
+}

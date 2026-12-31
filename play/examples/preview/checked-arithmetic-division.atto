@@ -1,0 +1,35 @@
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// See atto-spec/language/cross-backend-semantics-reconciliation-v1.md.
+// A divisor of two rules out both zero and signed minimum divided by -1.
+// The browser compiler rejects an unproved divisor until it can deliver
+// both ordinary errors. Check each intermediate result in signed i64.
+fnc half(int numerator): int {
+  return numerator / 2;
+}
+
+fnc increment_then_half(int numerator): int {
+  return (numerator + 1) / 2;
+}
+
+pub fnc main(): int {
+  // Both quotients truncate toward zero.
+  val positive: int = half(5);
+  val negative: int = half(-5);
+  val checked: int = increment_then_half(83);
+  val xor_bits: int = 12 ^^ 10;
+  val left_bit: int = 1 <<< 63;
+  val boolean_xor: bool = Xor(true, false);
+  if positive eq 2 && negative eq -2 && xor_bits eq 6 && boolean_xor && left_bit < 0 do
+    ^ checked;
+  fi
+  return 1;
+}
+
+// Use explicit floating operands for a fractional result.
+// INVALID: val overflow: int = 9223372036854775807 + 1; // checked fault.
+// INVALID: val masked: int = 1 <<< 64; // shift count must be 0..63.
+// INVALID: val xor_bool = true ^^ false; // Boolean XOR is Xor(bool,bool).
+// INVALID: return 12 ^ 10; // ^ is return, NEVER infix XOR.
+// INVALID: 8 << 2; // << is typed channel/stream I/O, not shift.
+// Profiles lacking both typed division error paths must reject unproved inputs.

@@ -1,0 +1,17 @@
+// PREVIEW ONLY: yield to another task after a successful buffered send.
+// The prefix read preserves the entire outcome, including EOF and errors.
+pub susp fnc roundTrip(Channel<int> messages): Result<Option<int>, IoError> using io, suspend {
+  match messages << 7 over
+    on Ok() -> {
+      rt cooperate;
+      return (<< messages);
+    }
+    on Err(error) -> { return Err(error); }
+  end
+}
+pub susp fnc main(): Result<Option<int>, IoError> using io, suspend {
+  match new Channel<int>(4) over
+    on Ok(ch) -> { return roundTrip(ch); }
+    on Err(error) -> { return Err(error); }
+  end
+}

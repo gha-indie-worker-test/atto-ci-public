@@ -1,0 +1,19 @@
+// Validate the length before subtracting the field width. The last valid offset depends on both.
+// Expect 12. Try replacing `16, 12, 4` with `16, 12, 5` to get -1.
+// Core • validate a packet field
+// Inlined from atto-common-source@4b463d741a47, stdlib/core/byte_bounds.atto
+pub fnc byte_range_valid(int length, int offset, int width) -> bool {
+  if length < 0 do return false; fi
+  if offset < 0 do return false; fi
+  if width < 0 do return false; fi
+  if width > length do return false; fi
+  // Subtract only after validating width, avoiding offset+width overflow.
+  return offset <= length - width;
+}
+
+pub fnc main(): int {
+  // Test the last complete four-byte field and a truncated one.
+  if byte_range_valid(16, 13, 4) do return -1; fi
+  if byte_range_valid(16, 12, 4) do return 12; fi
+  return -1;
+}

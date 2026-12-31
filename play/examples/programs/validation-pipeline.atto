@@ -1,0 +1,33 @@
+// The ? operator returns the first error early, so the success path reads straight down.
+// Expect 230. Try replacing `price_order(2, 100)` with `price_order(0, 100)` to get -1.
+// Errors • validation pipeline
+fnc check_quantity(int quantity): Result<int, string> {
+  if quantity < 1 do return Err("quantity must be positive"); fi
+  if quantity > 50 do return Err("too many items"); fi
+  return Ok(quantity);
+}
+
+fnc check_price(int cents): Result<int, string> {
+  if cents <= 0 do return Err("price must be positive"); fi
+  return Ok(cents);
+}
+
+fnc price_order(int quantity, int cents): Result<int, string> {
+  val count: int = check_quantity(quantity)?;
+  val price: int = check_price(cents)?;
+  // Add 15 percent tax in whole cents.
+  return Ok(count * price * 115 / 100);
+}
+
+pub fnc main(): int {
+  match price_order(2, 100) over
+    on Ok(total) -> {
+      stdio.println("accepted");
+      return total;
+    }
+    on Err(message) -> {
+      stdio.println(message);
+      return -1;
+    }
+  end
+}

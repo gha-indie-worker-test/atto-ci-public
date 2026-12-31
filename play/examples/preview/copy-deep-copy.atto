@@ -1,0 +1,25 @@
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// This example has one flat object with an immutable string field value.
+// A general deep graph copy must preserve cycles and internal alias topology.
+// Resource graphs and rollback on failure need separate compiler support.
+define class Profile as
+  pub let string name = "original";
+end
+
+pub fnc main(): int {
+  val scalar = 42;
+  val duplicated_scalar = copy! scalar;
+  val Profile original = new Profile();
+  let mut Profile clone = copy!! original;
+  block {
+    val writer = borrow! mut clone;
+    writer.name = "different";
+  }
+  stdio.println(original.name);
+  stdio.println(clone.name);
+  return duplicated_scalar;
+}
+// INVALID: borrowing original and treating that view as an independently writable clone
+// INVALID: copy!! of an unverified resource graph
+// INVALID: retaining a mutable edge to the original object

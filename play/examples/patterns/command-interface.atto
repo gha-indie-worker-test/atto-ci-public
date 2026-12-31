@@ -1,0 +1,24 @@
+// DESIGN PATTERN — pinned browser guest
+// Command — concrete receiver — Post a deposit through a command and verify that reversing it restores the opening balance.
+// A constructor binds the deposit amount. The invoker checks undo before reporting the posted balance.
+// Expect 54. Try replacing `Deposit(12)` with `Deposit(8)` to get 50.
+
+define interface Command as
+  mtd execute(int balance): int;
+  mtd undo(int balance): int;
+end
+define class Deposit implements Command as
+  final int amount;
+  constructor(int amount) { self.amount = amount; }
+  pub execute(int balance): int { return balance + self.amount; }
+  pub undo(int balance): int { return balance - self.amount; }
+end
+fnc invoke(Deposit command, int balance): int {
+  val posted = command.execute(balance);
+  guard command.undo(posted) eq balance { return -1; }
+  return posted;
+}
+pub fnc main(): int {
+  val command = new Deposit(12);
+  return invoke(command, 42);
+}

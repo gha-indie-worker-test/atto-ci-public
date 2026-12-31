@@ -1,0 +1,26 @@
+// Even with zero active turns, a remaining loan or incomplete drop prevents release.
+// Expect 1. Try replacing `true, true, 0, 0, 0, 0, 0` with `true, false, 0, 0, 0, 0, 0` to get 0.
+// Alloc • wait for the last loan
+// Inlined from atto-common-source@4b463d741a47, stdlib/alloc/policy/arena_lifecycle.atto
+pub fnc arena_quiescent(int active_turns, int loans, int continuations,
+                        int io_leases, int producer_admissions) -> bool {
+  if active_turns < 0 || loans < 0 || continuations < 0 do return false; fi
+  if io_leases < 0 || producer_admissions < 0 do return false; fi
+  return active_turns == 0 && loans == 0 && continuations == 0 &&
+         io_leases == 0 && producer_admissions == 0;
+}
+
+pub fnc arena_can_free(bool admission_sealed, bool drops_complete,
+                       int active_turns, int loans, int continuations,
+                       int io_leases, int producer_admissions) -> bool {
+  if admission_sealed == false || drops_complete == false do return false; fi
+  return arena_quiescent(active_turns, loans, continuations,
+                         io_leases, producer_admissions);
+}
+
+pub fnc main(): int {
+  // Sealing admission and finishing drops still leaves a loan outstanding.
+  if arena_can_free(true, true, 0, 1, 0, 0, 0) do return -1; fi
+  if arena_can_free(true, true, 0, 0, 0, 0, 0) do return 1; fi
+  return 0;
+}
