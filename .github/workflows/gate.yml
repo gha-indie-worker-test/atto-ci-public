@@ -1,0 +1,45 @@
+name: exception-control 588b62b23 99aca5f1a
+on: push
+permissions:
+  contents: read
+env:
+  CL_SHA: 588b62b2306e222d2048d44fc7a91da3edf3f9ac
+  LL_SHA: 99aca5f1aebad9d4e969ae9d22cf9a4b862078ed
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  gate:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        part: [exc-cranelift, exc-llvm, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, runtime]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.cranelift, ref: 588b62b2306e222d2048d44fc7a91da3edf3f9ac, path: cl, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: 99aca5f1aebad9d4e969ae9d22cf9a4b862078ed, path: ll, persist-credentials: false}
+      - name: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          test "$(git -C cl rev-parse HEAD)" = "$CL_SHA"; test "$(git -C ll rev-parse HEAD)" = "$LL_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld libsqlite3-dev python3 >/dev/null
+          export CLANG=clang CC=clang CXX=clang++
+          B=$PWD/ll/scripts/build-native-source-cli.sh; O=$RUNNER_TEMP/rt
+          cl() { (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; }
+          ll() { (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; }
+          exc() { ATTO_RUNTIME_OBJECTS=$O JOBS=4 bash cl/tests/native_exception_control.sh $1 $C $B $RUNNER_TEMP/w
+                  SANITIZE=1 ATTO_RUNTIME_OBJECTS=$O JOBS=4 bash cl/tests/native_exception_control.sh $1 $C $B $RUNNER_TEMP/ws; }
+          mail() { ATTO_RUNTIME_OBJECTS=$O python3 cl/tests/native_nominal_mail_actors.py --compiler $C --native-builder $B --backend $1 --rounds 1 --carriers 2,4 --jobs 4; }
+          case "${{ matrix.part }}" in
+            exc-cranelift) cl; exc cranelift ;;
+            exc-llvm) ll; exc llvm ;;
+            mail-cranelift) cl; mail cranelift ;;
+            mail-llvm) ll; mail llvm ;;
+            unit-cranelift) cd cl; cargo test --no-fail-fast ;;
+            unit-llvm) cd ll; cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast; cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast ;;
+            runtime) cd ll; rc=0; for t in actor-reply actor-state-v2 channel-probe-v2 cli-root http-root-exit pipe-v1 transfer-v2; do if bash scripts/test-native-source-$t.sh >$RUNNER_TEMP/$t.log 2>&1; then echo "ok $t"; else echo "FAIL $t"; tail -20 $RUNNER_TEMP/$t.log; rc=1; fi; done; exit $rc ;;
+          esac
