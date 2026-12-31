@@ -1,0 +1,27 @@
+name: rs ownership parameters acf123639
+on: push
+permissions: { contents: read }
+env: { RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0' }
+jobs:
+  suite:
+    strategy: { fail-fast: false, matrix: { include: [ { side: head, sha: acf1236397933e4113051524d0b9fa1763b5413f }, { side: base, sha: 3a299d0703b7cb77ccaa0f857cd7e6c0d1464c5d } ] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - run: |
+          test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          rustup toolchain install 1.85.1 --profile minimal -c clippy --target wasm32-unknown-unknown && rustup default 1.85.1
+      - if: matrix.side == 'head'
+        run: |
+          cargo clippy --locked --lib --bin attoc --test ownership_parameters -- -D warnings
+          cargo build --locked --lib --target wasm32-unknown-unknown
+          cargo test --locked --test ownership_parameters
+          cargo test --locked --features local-owner-permissions --test ownership_parameters --test local_owner_permissions
+      - if: always()
+        run: |
+          cargo test --locked --no-fail-fast > "$RUNNER_TEMP/out.txt" 2>&1; echo "suite exit $?"
+          grep -E '^test .*(ok|FAILED|ignored)' "$RUNNER_TEMP/out.txt" | sort > suite.txt; wc -l suite.txt; grep FAILED suite.txt || true
+          grep -E '^(error|test result: FAILED)' "$RUNNER_TEMP/out.txt" | sort | uniq -c | head -40; test -s suite.txt && ! grep -q FAILED suite.txt
+        shell: bash {0}
