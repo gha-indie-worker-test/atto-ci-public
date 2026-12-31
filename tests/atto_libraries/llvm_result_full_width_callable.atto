@@ -1,0 +1,16 @@
+// expect-exit: 42
+// A real native tagged sum must retain every bit across callable boundaries.
+fnc pass_result(Result<int, int> r): Result<int, int> { return r; }
+fnc check(int x): int {
+  val Result<int, int> ok = pass_result(Ok(x));
+  val Result<int, int> err = pass_result(Err(x));
+  if !ok.is_ok() do return 0; fi
+  if !err.is_err() do return 0; fi
+  if ok.unwrap_or(17) != x do return 0; fi
+  if err.unwrap_or(17) != 17 do return 0; fi
+  return 1;
+}
+pub fnc main(): int {
+  val int passed = check(0) + check(9223372036854775807) + check(-9223372036854775807 - 1);
+  return passed == 3 ? 42 : 1;
+}
