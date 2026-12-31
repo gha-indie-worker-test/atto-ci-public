@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         side: [candidate, base]
-        part: [a, b]
+        part: [a, b, c, d, e, f]
     env:
       SHA: ${{ matrix.side == 'candidate' && '95c6a91a30faf7338b421794e8f1392053dccc6c' || 'c67f3f54509d40663eb4a3720ba30449b83d1fb2' }}
     steps:
@@ -22,8 +22,7 @@ jobs:
           set +e; set -uo pipefail
           test "$(git rev-parse HEAD)" = "$SHA" || exit 1
           mvn -B -q test-compile > c.log 2>&1 || { tail -40 c.log; exit 1; }
-          mvn -B -q surefire:test -Dtest='PanicUnwindDeferTest,TrapResultSemanticsTest,ActorLogicalStackOverflowTest,SourceActor*Test' > f.log 2>&1; echo "focused rc=$?"; LC_ALL=C grep -aE '^\[ERROR\] +[A-Za-z]+Test\.' f.log | sort -u | head -20
-          for i in 1 2 3 4 5 6 7 8 9 10; do
-            mvn -B -q surefire:test -Dtest='DirectorInventoryTest,WebSocketActorMailboxDeliveryTest,PanicUnwindDeferTest' > r.log 2>&1; rc=$?
+          for i in $(seq 1 25); do
+            mvn -B -q surefire:test -Dtest='DirectorInventoryTest' > r.log 2>&1; rc=$?
             echo "REPEAT $i rc=$rc $(LC_ALL=C grep -aE '^\[ERROR\] +[A-Za-z]+Test\.' r.log | sort -u | cut -c1-260 | paste -sd'|' -)"
           done
