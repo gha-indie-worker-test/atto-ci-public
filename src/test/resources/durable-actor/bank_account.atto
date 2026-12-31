@@ -1,0 +1,18 @@
+// A bank account that survives crashes. Amounts are in cents.
+define durable actor BankAccount implements EventSourced<int, int, int> as
+  state { let int balance = 0; }
+
+  // Turns a requested change into the event to store, or refuses it.
+  pure decide(int balance, int change): Result<Array<int>, string> {
+    if (change == 0) { return Ok([]); }
+    const int after = balance + change;
+    if (after < 0) { return Err("insufficient funds"); }
+    if (after > 1000000) { return Err("balance limit"); }
+    return Ok([change]);
+  }
+
+  // Used for new events and for replay, so both give the same balance.
+  pure apply_event(int balance, int change): int {
+    return balance + change;
+  }
+end
