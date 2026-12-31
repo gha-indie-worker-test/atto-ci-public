@@ -1,0 +1,42 @@
+name: Mirror gate - general actor hot upgrade
+on: [push]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["0", "1"]
+        pair: [llvm-llvm, cranelift-cranelift, llvm-cranelift, cranelift-llvm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 744a5fb22d81cf97fe5d48032dff77fef715081f
+          path: _cranelift
+          persist-credentials: false
+      - name: Upgrade live actors
+        run: |
+          set -euo pipefail
+          echo "SOURCE_REPO=atto-lang/atto-source.llvm SOURCE_SHA=9d467f70d3bccd34eacaebdf198a9ec1018a7d8d CRANELIFT_SHA=9adc0c736c3b251f8f38a1d3d6e5ddbb783a9aaa"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          pair=${{ matrix.pair }}
+          L=$PWD/nominal-compiler/target/release/atto-llvm C=$PWD/_cranelift/target/debug/orescranelift E=emit-hosted-nominal-object-v1
+          if [[ $pair == *llvm* ]]; then cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm; fi
+          if [[ $pair == *cranelift* ]]; then (cd _cranelift && cargo build --locked --bin orescranelift); fi
+          case $pair in
+            llvm-llvm) args=(--compiler $L) ;;
+            cranelift-cranelift) args=(--compiler $C --emit $E) ;;
+            llvm-cranelift) args=(--compiler $L --image-compiler $C --image-emit $E) ;;
+            cranelift-llvm) args=(--compiler $C --emit $E --image-compiler $L) ;;
+          esac
+          export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime
+          node tests/general_actor_upgrade_v1.mjs "${args[@]}" --sanitize ${{ matrix.sanitize }}
+          if [[ $pair == llvm-llvm ]]; then python3 _cranelift/tests/native_nominal_mail_actors.py --backend llvm --compiler $L --native-builder scripts/build-native-source-cli.sh --rounds 1; fi
+          if [[ $pair == cranelift-cranelift ]]; then python3 _cranelift/tests/native_nominal_mail_actors.py --compiler $C --native-builder scripts/build-native-source-cli.sh --rounds 1; fi
