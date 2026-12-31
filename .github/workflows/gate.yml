@@ -1,26 +1,25 @@
-name: "java teardown race: main / #4064 / #3996"
+name: "java teardown race: capture cause on 1aea543c0"
 on: push
 permissions:
   contents: read
 jobs:
-  repeat:
+  diag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        sha: [1aea543c0d8199c268de7363c15e33947592cf92, 43053701c80750245f196931ec26cc28d11ab613, 800680c7fb1a5fe05eb0d1e1a54d9be59e761258]
-        part: [a, b, c, d]
+        part: [a, b, c]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.java, ref: "${{ matrix.sha }}", persist-credentials: false}
+        with: {repository: atto-lang/atto-source.java, ref: 1aea543c0d8199c268de7363c15e33947592cf92, persist-credentials: false}
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with: {distribution: temurin, java-version: '25'}
       - run: |
           set +e; set -uo pipefail
-          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}" || exit 1
+          perl -0pi -e 's/(            Throwable finalFailure = incomplete;\n)/            incomplete.printStackTrace();\n$1/' src/main/java/dev/oreslang/runtime/OresContext.java
+          git diff --stat
           for t in 1 2 3; do mvn -B -q test-compile > c.log 2>&1 && break; [ $t = 3 ] && { tail -40 c.log; exit 1; }; sleep 30; done
           for i in $(seq 1 25); do
-            mvn -B -q surefire:test -Dtest='DirectorInventoryTest' > r.log 2>&1; rc=$?
-            echo "REPEAT $i rc=$rc $(LC_ALL=C grep -aE '^\[ERROR\] +[A-Za-z]+Test\.' r.log | sort -u | cut -c1-260 | paste -sd'|' -)"
-          done
+            mvn -B -q surefire:test -Dtest='DirectorInventoryTest' > r.log 2>&1 || { echo "HIT $i"; LC_ALL=C grep -aE -A14 '^(java\.lang\.IllegalState|Caused by|.*Suppressed)' r.log | cut -c1-240 | head -90; }
+          done; echo DONE
