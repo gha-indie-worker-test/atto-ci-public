@@ -1,0 +1,30 @@
+name: java-starvation-repeat
+on: push
+permissions: { contents: read }
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: main, sha: 8b45fa4f2232e4b027c0fd0c443543b15d0cd5e8 }
+          - { side: head, sha: 8b8ace7e44cb9c69e432615a7aacb0e0dc331579 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: graalvm, java-version: '25' }
+      - name: Repeat one test under load
+        run: |
+          set +e
+          f=$(find src/test -name OresSchedulerControlStarvationTest.java)
+          n=$(grep -n 'void freshlySubmittedWorkStartsWithinABoundedNumberOfFloodTurns' $f | cut -d: -f1)
+          sed -i "$((n-3)),$((n-1))s/@Test/@org.junit.jupiter.api.RepeatedTest(300)/" $f
+          sed -i -E 's/@Timeout\([^)]*\)/@Timeout(900)/' $f; git diff --stat
+          for i in 1 2 3; do (timeout 900 sh -c 'while :; do :; done' &) ; done
+          mvn -B -ntp test -Dtest='OresSchedulerControlStarvationTest#freshlySubmitted*' > "$RUNNER_TEMP/log" 2>&1; echo "mvn=$?"
+          grep -aE 'Tests run:' "$RUNNER_TEMP/log" | tail -1
+          grep -aE '^\[ERROR\]   ' "$RUNNER_TEMP/log" | cut -c1-160 | sed 's/[0-9][0-9]*/N/g' | sort | uniq -c | head
+          exit 0
