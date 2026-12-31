@@ -1,0 +1,29 @@
+name: LLVM full test suite
+on:
+  push:
+    branches: ["mirror/**"]
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Put the source workflows back for tests that read them
+        run: cp -n mirror-workflows/* .github/workflows/ && rm -rf mirror-workflows
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 ninja-build
+      - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - run: cmake --build build --parallel 4 -- -k 0
+      - name: Test
+        run: |
+          rc=0; ctest --test-dir build --timeout 240 --parallel 3 -I ${{ matrix.shard }},,4 --output-on-failure --output-junit "$RUNNER_TEMP/r.xml" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+          sed -n '/tests passed/,$p' "$RUNNER_TEMP/log"
+          echo "=== failing output"; grep -B2 -A25 -E '\*\*\*(Failed|Timeout|Exception|Not Run)' "$RUNNER_TEMP/log" | tail -n 1500 | cut -c1-300
+          exit $rc
