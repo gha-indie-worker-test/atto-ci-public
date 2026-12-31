@@ -1,0 +1,76 @@
+name: "Cranelift 1216 type contracts, full suite"
+on: [push]
+permissions:
+  contents: read
+env:
+  SIDE: 53d37644cc88960a399aa2f7d7d0bf5469942596
+  RUST_MIN_STACK: "16777216"
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "53d37644cc88960a399aa2f7d7d0bf5469942596", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24' }
+      - name: Run shard
+        env: { SHARD: "${{ matrix.shard }}" }
+        run: |
+          set +e -uo pipefail
+          test "$(git rev-parse HEAD)" = "$SIDE" || exit 1
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          args=""; i=0
+          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
+          if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
+          cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
+          grep -E '^error' log.txt | head -20
+          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6}} END {print p" passed "f" failed"}') rc=$rc"
+          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
+          grep -q '^test result' log.txt && exit $rc
+  actors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "53d37644cc88960a399aa2f7d7d0bf5469942596", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: d59e18ef6a2751339d75704467c596ab7ba06dff, path: _llvm, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24' }
+      - name: Node contracts, file pins and live actors
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SIDE"
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --locked --bin orescranelift
+          node --test tests/*.test.mjs | tail -12
+          C=$PWD/target/debug/orescranelift B=$PWD/_llvm/scripts/build-native-source-cli.sh
+          for s in "" --sanitize; do python3 tests/native_nominal_mail_actors.py --compiler $C --native-builder $B --rounds 1 $s; done
+          python3 tests/native_nominal_named_arguments.py --backend cranelift --compiler $C --runtime _llvm/src/main/cpp/oreslang/runtime
+          python3 tests/native_nominal_scoped_loop_scratch.py --backend cranelift --compiler $C --native-builder $B
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "53d37644cc88960a399aa2f7d7d0bf5469942596", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "9d467f70d3bccd34eacaebdf198a9ec1018a7d8d", path: _llvm, persist-credentials: false }
+      - name: Upgrade live actors
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SIDE"
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --locked --bin orescranelift
+          C=$PWD/target/debug/orescranelift; cd _llvm; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime
+          node tests/general_actor_upgrade_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }}
