@@ -1,0 +1,90 @@
+// Deterministic byte hashing (core layer). NOT cryptographic, and not safe
+// against chosen-key flooding: never use it for untrusted map keys.
+// The state is a residue below 1000000007. An invalid state or octet gives -1.
+define module hash as
+  pub fnc initial_state(): int { return 17; }
+
+  pub fnc step_byte(int state, int octet): int {
+    if state < 0 || state >= 1000000007 do return -1; fi
+    if octet < 0 || octet > 255 do return -1; fi
+    // At most 31000000441, so five conditional subtractions always suffice.
+    let mut int next = state * 31 + octet;
+    if next >= 16000000112 do set next <- next - 16000000112; fi
+    if next >= 8000000056 do set next <- next - 8000000056; fi
+    if next >= 4000000028 do set next <- next - 4000000028; fi
+    if next >= 2000000014 do set next <- next - 2000000014; fi
+    if next >= 1000000007 do set next <- next - 1000000007; fi
+    return next;
+  }
+
+  pub fnc two_bytes(int first, int second): int {
+    val int head = step_byte(initial_state(), first);
+    if head < 0 do return -1; fi
+    return step_byte(head, second);
+  }
+
+  pub fnc from_bool(bool value): int {
+    if value do return step_byte(initial_state(), 1); fi
+    return step_byte(initial_state(), 0);
+  }
+end
+// Guest vectors for stdlib/core/hash.atto, checked against an independent
+// arbitrary-precision reference. Append this file to the unit, compile, and
+// call main(): 42 is success, 1000 + n names the failing check.
+
+pub fnc t_step_byte(int a0, int a1): int {
+  return hash.step_byte(a0, a1);
+}
+
+pub fnc t_two_bytes(int a0, int a1): int {
+  return hash.two_bytes(a0, a1);
+}
+fnc batch0(): int {
+  if t_step_byte(569091883, 173) != 641848427 do return 1; fi
+  if t_step_byte(647068409, 217) != 59120756 do return 2; fi
+  if t_step_byte(716946664, 242) != 225346672 do return 3; fi
+  if t_step_byte(834267775, 30) != 862300880 do return 4; fi
+  if t_step_byte(1000000006, 166) != 135 do return 5; fi
+  if t_step_byte(752787213, 235) != 336403677 do return 6; fi
+  if t_step_byte(26890833, 68) != 833615891 do return 7; fi
+  if t_step_byte(1000000007, 102) != (0 - 1) do return 8; fi
+  if t_step_byte(961557472, 162) != 808281591 do return 9; fi
+  if t_step_byte(209423569, 44) != 492130641 do return 10; fi
+  if t_step_byte((0 - 1), 145) != (0 - 1) do return 11; fi
+  if t_step_byte(494107909, 116) != 317345190 do return 12; fi
+  if t_step_byte(252879927, 126) != 839277814 do return 13; fi
+  if t_step_byte(764902422, 225) != 711975146 do return 14; fi
+  if t_two_bytes(96, 98) != 19411 do return 15; fi
+  if t_two_bytes(256, 96) != (0 - 1) do return 16; fi
+  if t_two_bytes(174, 113) != 21844 do return 17; fi
+  if t_two_bytes(87, 193) != 19227 do return 18; fi
+  if t_two_bytes(240, 17) != 23794 do return 19; fi
+  if t_two_bytes(109, 249) != 19965 do return 20; fi
+  if t_two_bytes(169, 256) != (0 - 1) do return 21; fi
+  if t_two_bytes(133, (0 - 220)) != (0 - 1) do return 22; fi
+  if t_two_bytes((0 - 3), 23) != (0 - 1) do return 23; fi
+  if t_two_bytes(43, (0 - 3)) != (0 - 1) do return 24; fi
+  if t_two_bytes(20, 99) != 17056 do return 25; fi
+  if t_two_bytes(115, 204) != 20106 do return 26; fi
+  if t_two_bytes(240, 84) != 23861 do return 27; fi
+  if t_two_bytes(29, 119) != 17355 do return 28; fi
+  return 0;
+}
+pub fnc main(): int {
+  let mut int bad = 0;
+  set bad <- batch0();
+  if bad != 0 do return 1000 + bad; fi
+  // Golden vectors from atto-platform-conformance core-math-hash-cell-v1.
+  if hash.step_byte(17, 42) != 569 do return 201; fi
+  if hash.step_byte(569, 7) != 17646 do return 202; fi
+  if hash.step_byte(17, 0) != 527 do return 203; fi
+  if hash.step_byte(17, 1) != 528 do return 204; fi
+  if hash.step_byte(1000000006, 255) != 224 do return 205; fi
+  if hash.step_byte((0 - 1), 2) != (0 - 1) do return 206; fi
+  if hash.step_byte(17, 256) != (0 - 1) do return 207; fi
+  if hash.step_byte(1000000007, 0) != (0 - 1) do return 208; fi
+  if hash.initial_state() != 17 do return 220; fi
+  if hash.from_bool(true) != 528 do return 221; fi
+  if hash.from_bool(false) != 527 do return 222; fi
+  return 42;
+}

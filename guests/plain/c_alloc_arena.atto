@@ -1,0 +1,117 @@
+// core/mem: alignment arithmetic for power-of-two alignments.
+define module mem as
+  pub fnc is_power_of_two(int value): bool {
+    if value <= 0 do return false; fi
+    return (value & (value - 1)) == 0;
+  }
+  pub fnc log2_floor(int value): int {
+    let int k = 0;
+    let int p = 1;
+    loop {
+      if p >= 4611686018427387904 do break; fi
+      if (p <<< 1) > value do break; fi
+      set p <- p <<< 1;
+      set k <- k + 1;
+    }
+    return k;
+  }
+  pub fnc align_down(int value, int align): Option<int> {
+    if value < 0 || align <= 0 do return None; fi
+    val int mask = align - 1;
+    if (align & mask) != 0 do return None; fi
+    return Some(value & (0 - align));
+  }
+  pub fnc align_up(int value, int align): Option<int> {
+    if value < 0 || align <= 0 do return None; fi
+    val int mask = align - 1;
+    if (align & mask) != 0 || value > 9223372036854775807 - mask do return None; fi
+    return Some((value + mask) & (0 - align));
+  }
+  pub fnc is_aligned(int value, int align): bool {
+    if value < 0 || align <= 0 do return false; fi
+    val int mask = align - 1;
+    return (align & mask) == 0 && (value & mask) == 0;
+  }
+end
+
+// alloc/arena: deterministic bump placement over an explicit
+// (used, capacity) cursor. No hidden heap, no GC; reset frees everything.
+define module arena as
+  pub fnc place(int used, int capacity, int size, int align): Option<int> {
+    if used < 0 || capacity < used || size < 0 do return None; fi
+    match mem.align_up(used, align) over
+      on Some(at) -> {
+        if at > capacity do return None; fi
+        if size > capacity - at do return None; fi
+        return Some(at);
+      }
+      on None -> { return None; }
+    end
+  }
+  pub fnc advance(int used, int capacity, int size, int align): int {
+    match arena.place(used, capacity, size, align) over
+      on Some(at) -> { return at + size; }
+      on None -> { return used; }
+    end
+  }
+  pub fnc remaining(int used, int capacity): int {
+    if used < 0 || capacity < 0 do
+      return 0;
+    fi
+
+    if used >= capacity do
+      return 0;
+    fi
+
+    return capacity - used;
+  }
+  pub fnc reset(): int { return 0; }
+end
+
+// core/option: helpers over the prelude Option<int>.
+define module option as
+  pub fnc is_some(Option<int> subject): bool {
+    match subject over
+      on Some(v) -> { return true; }
+      on None -> { return false; }
+    end
+  }
+  pub fnc is_none(Option<int> subject): bool {
+    match subject over
+      on Some(v) -> { return false; }
+      on None -> { return true; }
+    end
+  }
+  pub fnc unwrap_or(Option<int> subject, int fallback): int {
+    match subject over
+      on Some(v) -> { return v; }
+      on None -> { return fallback; }
+    end
+  }
+  pub fnc or(Option<int> left, Option<int> right): Option<int> {
+    match left over
+      on Some(v) -> { return Some(v); }
+      on None -> { return right; }
+    end
+  }
+  pub fnc from_bool(bool present, int value): Option<int> {
+    if present do return Some(value); fi
+    return None;
+  }
+  pub fnc ok_or(Option<int> subject, int code): Result<int, int> {
+    match subject over
+      on Some(v) -> { return Ok(v); }
+      on None -> { return Err(code); }
+    end
+  }
+end
+
+// expect-exit: 42
+pub fnc main(): int {
+  let int used = arena.reset();
+  used = arena.advance(used, 64, 3, 1);
+  val int second = option.unwrap_or(arena.place(used, 64, 8, 8), 0);
+  used = arena.advance(used, 64, 8, 8);
+  val int overflow = option.is_none(arena.place(used, 64, 100, 8)) ? 1 : 0;
+  return second + used + overflow + arena.remaining(used, 64) - 32 + 1;
+}

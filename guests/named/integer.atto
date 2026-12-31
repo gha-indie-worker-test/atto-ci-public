@@ -1,0 +1,239 @@
+// Integer division, factors and roots (core layer). Results that do not exist
+// or do not fit are None or -1 as stated; nothing here traps or overflows.
+define module integer as
+  // Truncated quotient, or -1 unless divisor > 0.
+  fnc quotient_positive(int value, int divisor): int {
+    if divisor <= 0 do return -1; fi
+    return Integer.div_trunc(value, divisor);
+  }
+
+  // Quotient rounded toward negative infinity. None unless divisor > 0.
+  pub fnc floor_div(int value, int divisor): Option<int> {
+    if divisor <= 0 do return None; fi
+    val int quotient = Integer.div_trunc(value, divisor);
+    if value < 0 && quotient * divisor != value do return Some(quotient - 1); fi
+    return Some(quotient);
+  }
+
+  // Quotient rounded toward positive infinity. None unless divisor > 0.
+  pub fnc ceil_div(int value, int divisor): Option<int> {
+    if divisor <= 0 do return None; fi
+    val int quotient = Integer.div_trunc(value, divisor);
+    if value > 0 && quotient * divisor != value do return Some(quotient + 1); fi
+    return Some(quotient);
+  }
+
+  // Remainder in 0 .. divisor - 1, or -1 unless divisor > 0.
+  pub fnc floor_mod(int value, int divisor): int {
+    if divisor <= 0 do return -1; fi
+    val int rest = value - Integer.div_trunc(value, divisor) * divisor;
+    if rest < 0 do return rest + divisor; fi
+    return rest;
+  }
+
+  // Greatest common divisor of two nonnegative values; gcd(0, 0) is 0.
+  // -1 if either value is negative.
+  pub fnc gcd(int a, int b): int {
+    if a < 0 || b < 0 do return -1; fi
+    let mut int x = a;
+    let mut int y = b;
+    while y > 0 do
+      val int rest = floor_mod(x, y);
+      set x <- y;
+      set y <- rest;
+    done
+    return x;
+  }
+
+  // Least common multiple of two nonnegative values. None if either is
+  // negative or the result does not fit.
+  pub fnc lcm(int a, int b): Option<int> {
+    if a < 0 || b < 0 do return None; fi
+    if a == 0 || b == 0 do return Some(0); fi
+    val int common = gcd(a, b);
+    if common <= 0 do return None; fi
+    val int part = quotient_positive(a, common);
+    if b > quotient_positive(9223372036854775807, part) do return None; fi
+    return Some(part * b);
+  }
+
+  // Largest r with r * r <= value, or -1 for a negative value.
+  pub fnc isqrt(int value): int {
+    if value < 0 do return -1; fi
+    let mut int rest = value;
+    let mut int root = 0;
+    let mut int bit = 4611686018427387904;
+    while bit > 0 do
+      if rest >= root + bit do
+        set rest <- rest - root - bit;
+        set root <- Integer.div_trunc(root, 2) + bit;
+      else
+        set root <- Integer.div_trunc(root, 2);
+      fi
+      set bit <- Integer.div_trunc(bit, 4);
+    done
+    return root;
+  }
+
+  // The midpoint rounded toward negative infinity, without overflow.
+  pub fnc midpoint(int a, int b): int {
+    let mut int low = a;
+    let mut int high = b;
+    if a > b do
+      set low <- b;
+      set high <- a;
+    fi
+    if low >= 0 || high < 0 do return low + Integer.div_trunc(high - low, 2); fi
+    val int sum = low + high;
+    val int half = Integer.div_trunc(sum, 2);
+    if sum < 0 && half * 2 != sum do return half - 1; fi
+    return half;
+  }
+end
+// Guest vectors for stdlib/core/integer.atto, checked against an independent
+// arbitrary-precision reference. Append this file to the unit, compile, and
+// call main(): 42 is success, 1000 + n names the failing check.
+
+pub fnc t_floor_div(int a0, int a1): int {
+  return match integer.floor_div(a0, a1) over
+    on Some(v) -> v,
+    on None -> -999999999999
+  end;
+}
+
+pub fnc t_ceil_div(int a0, int a1): int {
+  return match integer.ceil_div(a0, a1) over
+    on Some(v) -> v,
+    on None -> -999999999999
+  end;
+}
+
+pub fnc t_floor_mod(int a0, int a1): int {
+  return integer.floor_mod(a0, a1);
+}
+
+pub fnc t_gcd(int a0, int a1): int {
+  return integer.gcd(a0, a1);
+}
+
+pub fnc t_lcm(int a0, int a1): int {
+  return match integer.lcm(a0, a1) over
+    on Some(v) -> v,
+    on None -> -999999999999
+  end;
+}
+
+pub fnc t_isqrt(int a0): int {
+  return integer.isqrt(a0);
+}
+
+pub fnc t_midpoint(int a0, int a1): int {
+  return integer.midpoint(a0, a1);
+}
+fnc batch0(): int {
+  if t_floor_div((0 - 101267337), 64) != (0 - 1582303) do return 1; fi
+  if t_floor_div(64, 2147483648) != 0 do return 2; fi
+  if t_floor_div((0 - 9223372036854775807 - 1), 9) != (0 - 1024819115206086201) do return 3; fi
+  if t_floor_div(8, (0 - 51474168)) != (0 - 999999999999) do return 4; fi
+  if t_floor_div((0 - 5557782362), 639844) != (0 - 8687) do return 5; fi
+  if t_floor_div(1076544039, (0 - 3006315919)) != (0 - 999999999999) do return 6; fi
+  if t_floor_div((0 - 10684), 21) != (0 - 509) do return 7; fi
+  if t_floor_div(4294967295, 527099017386) != 0 do return 8; fi
+  if t_floor_div(537876796241, 9223372030926249001) != 0 do return 9; fi
+  if t_floor_div(2361969169, (0 - 791495477353303)) != (0 - 999999999999) do return 10; fi
+  if t_floor_div(2774, 4611686018427387904) != 0 do return 11; fi
+  if t_floor_div((0 - 814), (0 - 2561686)) != (0 - 999999999999) do return 12; fi
+  if t_floor_div(66800668, 2) != 33400334 do return 13; fi
+  if t_floor_div(17920586682169, 64) != 280009166908 do return 14; fi
+  if t_ceil_div(195821145801, 1209) != 161969517 do return 15; fi
+  if t_ceil_div(3, (0 - 220848454)) != (0 - 999999999999) do return 16; fi
+  if t_ceil_div((0 - 4788334692541691028), 9223372030926249001) != 0 do return 17; fi
+  if t_ceil_div(6339354383203861, 473596615) != 13385557 do return 18; fi
+  if t_ceil_div(8147602998653917, 97826) != 83286682464 do return 19; fi
+  if t_ceil_div((0 - 2), 6) != 0 do return 20; fi
+  if t_ceil_div((0 - 5), 2147483648) != 0 do return 21; fi
+  if t_ceil_div(36041399072694695, (0 - 86577032907533248)) != (0 - 999999999999) do return 22; fi
+  if t_ceil_div((0 - 2042), (0 - 1)) != (0 - 999999999999) do return 23; fi
+  if t_ceil_div(2, (0 - 41413154641610)) != (0 - 999999999999) do return 24; fi
+  if t_ceil_div(3492163, (0 - 4687186767984)) != (0 - 999999999999) do return 25; fi
+  if t_ceil_div((0 - 31622022970388), 2147483648) != (0 - 14725) do return 26; fi
+  if t_ceil_div((0 - 24211), 2) != (0 - 12105) do return 27; fi
+  if t_ceil_div((0 - 1907), (0 - 4008924)) != (0 - 999999999999) do return 28; fi
+  if t_floor_mod(2, (0 - 12)) != (0 - 1) do return 29; fi
+  if t_floor_mod(173180131199, 3839237486191527428) != 173180131199 do return 30; fi
+  if t_floor_mod((0 - 399836), 9223372036854775807) != 9223372036854375971 do return 31; fi
+  if t_floor_mod(64, 2147483648) != 64 do return 32; fi
+  if t_floor_mod(10, (0 - 1037000156657341)) != (0 - 1) do return 33; fi
+  if t_floor_mod((0 - 1), 252666173417731) != 252666173417730 do return 34; fi
+  if t_floor_mod(10, 7042766142353) != 10 do return 35; fi
+  if t_floor_mod(2298, (0 - 1)) != (0 - 1) do return 36; fi
+  if t_floor_mod(4294967296, 42516829) != 767567 do return 37; fi
+  if t_floor_mod((0 - 130777), 4938036037) != 4937905260 do return 38; fi
+  if t_floor_mod(63, 3) != 0 do return 39; fi
+  if t_floor_mod((0 - 7), 410064346454617) != 410064346454610 do return 40; fi
+  if t_floor_mod((0 - 2), 3) != 1 do return 41; fi
+  if t_floor_mod(97931, (0 - 9223372036854775807)) != (0 - 1) do return 42; fi
+  if t_gcd((0 - 7363672564785938), (0 - 441729838614605)) != (0 - 1) do return 43; fi
+  if t_gcd((0 - 7), (0 - 62)) != (0 - 1) do return 44; fi
+  if t_gcd(8893122789109689, (0 - 967589)) != (0 - 1) do return 45; fi
+  if t_gcd((0 - 41), 9223372036854775806) != (0 - 1) do return 46; fi
+  if t_gcd(171875168, (0 - 15778)) != (0 - 1) do return 47; fi
+  if t_gcd((0 - 1728855642126375), 3) != (0 - 1) do return 48; fi
+  if t_gcd(4492972300578098, (0 - 328198)) != (0 - 1) do return 49; fi
+  if t_gcd((0 - 2), 7) != (0 - 1) do return 50; fi
+  if t_gcd((0 - 224820981424351), 295270) != (0 - 1) do return 51; fi
+  if t_gcd((0 - 486530134998475), (0 - 530696954679369876)) != (0 - 1) do return 52; fi
+  if t_gcd((0 - 2), 7) != (0 - 1) do return 53; fi
+  if t_gcd(3037000500, 34734718) != 2 do return 54; fi
+  if t_gcd((0 - 4726698431919), 9223372036854775807) != (0 - 1) do return 55; fi
+  if t_gcd(4294967296, 4294967295) != 1 do return 56; fi
+  if t_lcm((0 - 13808831841901763), (0 - 7008906)) != (0 - 999999999999) do return 57; fi
+  if t_lcm(2, 91716) != 91716 do return 58; fi
+  if t_lcm((0 - 940179352727459946), 4294967295) != (0 - 999999999999) do return 59; fi
+  if t_lcm(3037000500, (0 - 168239631337245)) != (0 - 999999999999) do return 60; fi
+  if t_lcm(4294967295, 7) != 30064771065 do return 61; fi
+  if t_lcm(213526254154607, (0 - 4)) != (0 - 999999999999) do return 62; fi
+  if t_lcm((0 - 27361931332), 9223372036854775806) != (0 - 999999999999) do return 63; fi
+  if t_lcm((0 - 1653587597883935), (0 - 19145575399010)) != (0 - 999999999999) do return 64; fi
+  if t_lcm((0 - 42848695592960040), (0 - 25551)) != (0 - 999999999999) do return 65; fi
+  if t_lcm((0 - 1069455270), 9223372030926249001) != (0 - 999999999999) do return 66; fi
+  if t_lcm(4611686018427387904, (0 - 7)) != (0 - 999999999999) do return 67; fi
+  if t_lcm((0 - 3413405163458374), (0 - 1)) != (0 - 999999999999) do return 68; fi
+  if t_lcm(28234, 154911735777059038) != (0 - 999999999999) do return 69; fi
+  if t_lcm(1361036966170511, 63) != 12249332695534599 do return 70; fi
+  if t_isqrt(7) != 2 do return 71; fi
+  if t_isqrt(3110367533885) != 1763623 do return 72; fi
+  if t_isqrt((0 - 6831297852455457)) != (0 - 1) do return 73; fi
+  if t_isqrt((0 - 74776726)) != (0 - 1) do return 74; fi
+  if t_isqrt((0 - 1736480737547512)) != (0 - 1) do return 75; fi
+  if t_isqrt((0 - 719513383804)) != (0 - 1) do return 76; fi
+  if t_isqrt(2416) != 49 do return 77; fi
+  if t_isqrt(257) != 16 do return 78; fi
+  if t_isqrt(7644) != 87 do return 79; fi
+  if t_isqrt((0 - 4)) != (0 - 1) do return 80; fi
+  if t_isqrt(2) != 1 do return 81; fi
+  if t_isqrt((0 - 48)) != (0 - 1) do return 82; fi
+  if t_isqrt(7636132106507939) != 87384964 do return 83; fi
+  if t_isqrt((0 - 686325844808109771)) != (0 - 1) do return 84; fi
+  if t_midpoint(592464041624, 5900039641) != 299182040632 do return 85; fi
+  if t_midpoint(2147483648, (0 - 7532022)) != 1069975813 do return 86; fi
+  if t_midpoint(3037000500, 9223372036854775807) != 4611686019945888153 do return 87; fi
+  if t_midpoint((0 - 9223372036854775807), 64) != (0 - 4611686018427387872) do return 88; fi
+  if t_midpoint(2147483648, 1400784165903) != 701465824775 do return 89; fi
+  if t_midpoint(3037000500, (0 - 241218576)) != 1397890962 do return 90; fi
+  if t_midpoint(370, (0 - 7)) != 181 do return 91; fi
+  if t_midpoint((0 - 6071), 872048) != 432988 do return 92; fi
+  if t_midpoint(10, (0 - 7497169)) != (0 - 3748580) do return 93; fi
+  if t_midpoint(9223372036854775807, 10) != 4611686018427387908 do return 94; fi
+  if t_midpoint((0 - 44), (0 - 9223372036854775807)) != (0 - 4611686018427387926) do return 95; fi
+  if t_midpoint(63, 256019967427490451) != 128009983713745257 do return 96; fi
+  if t_midpoint((0 - 12659811), 2129898416894190702) != 1064949208440765445 do return 97; fi
+  if t_midpoint((0 - 7), (0 - 8614644230)) != (0 - 4307322119) do return 98; fi
+  return 0;
+}
+pub fnc main(): int {
+  let mut int bad = 0;
+  set bad <- batch0();
+  if bad != 0 do return 1000 + bad; fi
+  return 42;
+}

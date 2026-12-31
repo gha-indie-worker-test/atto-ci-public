@@ -1,0 +1,54 @@
+name: "llvm Integer.div_trunc full ctest against main"
+on:
+  push:
+    branches: ["mirror/llvm-div-trunc-20261231"]
+concurrency:
+  group: llvm-div-trunc
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["4524febd3a99e6820228032d78548bfcc3474290", "1e9c8f8e5b002f93329c332f073ab8dddb86fcb7"]
+    env:
+      SIDE: ${{ matrix.side }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: carrier
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: ${{ matrix.side }}
+          path: src
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3
+      - name: Build
+        working-directory: src
+        run: |
+          test "$(git rev-parse HEAD)" = "$SIDE"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > cfg.log
+          cmake --build build --parallel 4 > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - name: Shared library guests
+        if: always()
+        run: |
+          set -uo pipefail
+          C=src/build/oreslang-llvmc; ran=0
+          for d in plain named; do for g in carrier/guests/$d/*.atto; do ran=$((ran+1))
+            if ! $C "$g" > g.ll 2> g.err; then echo "GUEST $d/$(basename $g) NOCOMPILE $(head -c 200 g.err | tr '\n' ' ')"; continue; fi
+            for o in O0 O2; do if clang -$o g.ll -o g.bin 2> l.err; then timeout 20 ./g.bin; echo "GUEST $d/$(basename $g) $o exit=$?"; else echo "GUEST $d/$(basename $g) $o NOLINK $(head -c 160 l.err | tr '\n' ' ')"; fi; done
+          done; done; test $ran -gt 0
+      - name: Named integer harness
+        if: always()
+        working-directory: src
+        run: ctest --test-dir build -R 'remainder' --no-tests=error --output-on-failure -V | tail -15
+      - name: Full ctest
+        if: always()
+        working-directory: src
+        run: ctest --test-dir build --timeout 240 --parallel 4 > ct.log 2>&1; rc=$?; grep -E 'tests passed|tests failed' ct.log; sed -n '/The following tests FAILED/,$p' ct.log | head -60; exit $rc

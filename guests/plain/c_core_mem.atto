@@ -1,0 +1,83 @@
+// core/mem: alignment arithmetic for power-of-two alignments.
+define module mem as
+  pub fnc is_power_of_two(int value): bool {
+    if value <= 0 do return false; fi
+    return (value & (value - 1)) == 0;
+  }
+  pub fnc log2_floor(int value): int {
+    let int k = 0;
+    let int p = 1;
+    loop {
+      if p >= 4611686018427387904 do break; fi
+      if (p <<< 1) > value do break; fi
+      set p <- p <<< 1;
+      set k <- k + 1;
+    }
+    return k;
+  }
+  pub fnc align_down(int value, int align): Option<int> {
+    if value < 0 || align <= 0 do return None; fi
+    val int mask = align - 1;
+    if (align & mask) != 0 do return None; fi
+    return Some(value & (0 - align));
+  }
+  pub fnc align_up(int value, int align): Option<int> {
+    if value < 0 || align <= 0 do return None; fi
+    val int mask = align - 1;
+    if (align & mask) != 0 || value > 9223372036854775807 - mask do return None; fi
+    return Some((value + mask) & (0 - align));
+  }
+  pub fnc is_aligned(int value, int align): bool {
+    if value < 0 || align <= 0 do return false; fi
+    val int mask = align - 1;
+    return (align & mask) == 0 && (value & mask) == 0;
+  }
+end
+
+// core/option: helpers over the prelude Option<int>.
+define module option as
+  pub fnc is_some(Option<int> subject): bool {
+    match subject over
+      on Some(v) -> { return true; }
+      on None -> { return false; }
+    end
+  }
+  pub fnc is_none(Option<int> subject): bool {
+    match subject over
+      on Some(v) -> { return false; }
+      on None -> { return true; }
+    end
+  }
+  pub fnc unwrap_or(Option<int> subject, int fallback): int {
+    match subject over
+      on Some(v) -> { return v; }
+      on None -> { return fallback; }
+    end
+  }
+  pub fnc or(Option<int> left, Option<int> right): Option<int> {
+    match left over
+      on Some(v) -> { return Some(v); }
+      on None -> { return right; }
+    end
+  }
+  pub fnc from_bool(bool present, int value): Option<int> {
+    if present do return Some(value); fi
+    return None;
+  }
+  pub fnc ok_or(Option<int> subject, int code): Result<int, int> {
+    match subject over
+      on Some(v) -> { return Ok(v); }
+      on None -> { return Err(code); }
+    end
+  }
+end
+
+// expect-exit: 42
+pub fnc main(): int {
+  val int up = option.unwrap_or(mem.align_up(13, 8), 0);
+  val int down = option.unwrap_or(mem.align_down(13, 8), 0);
+  val int bad = option.is_none(mem.align_up(13, 6)) ? 1 : 0;
+  val int pow2 = (mem.is_power_of_two(64) ? 1 : 0) + (mem.is_power_of_two(0) ? 10 : 0);
+  val int aligned = (mem.is_aligned(24, 8) ? 1 : 0) + (mem.is_aligned(25, 8) ? 10 : 0);
+  return up + down + bad + pow2 + aligned + mem.log2_floor(1024) + 5;
+}

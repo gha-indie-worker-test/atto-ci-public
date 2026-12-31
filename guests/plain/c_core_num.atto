@@ -1,0 +1,121 @@
+// core/num: freestanding checked/saturating i64 arithmetic.
+// Plain `+`/`-`/`*` are checked and trap; these helpers return values.
+define module num as
+  pub fnc max_value(): int { return 9223372036854775807; }
+  pub fnc min_value(): int { return 0 - 9223372036854775807 - 1; }
+  pub fnc abs(int x): int {
+    if x < 0 do return 0 - x; fi
+    return x;
+  }
+  pub fnc signum(int x): int {
+    if x < 0 do return 0 - 1; fi
+    if x > 0 do return 1; fi
+    return 0;
+  }
+  pub fnc min(int a, int b): int {
+    if a < b do return a; fi
+    return b;
+  }
+  pub fnc max(int a, int b): int {
+    if a > b do return a; fi
+    return b;
+  }
+  pub fnc clamp(int value, int lower, int upper): int {
+    if value < lower do return lower; fi
+    if value > upper do return upper; fi
+    return value;
+  }
+  pub fnc checked_add(int a, int b): Option<int> {
+    if b > 0 do
+      if a > 9223372036854775807 - b do return None; fi
+    fi
+    if b < 0 do
+      if a < (0 - 9223372036854775807 - 1) - b do return None; fi
+    fi
+    return Some(a + b);
+  }
+  pub fnc checked_sub(int a, int b): Option<int> {
+    if b < 0 do
+      if a > 9223372036854775807 + b do return None; fi
+    fi
+    if b > 0 do
+      if a < (0 - 9223372036854775807 - 1) + b do return None; fi
+    fi
+    return Some(a - b);
+  }
+  pub fnc saturating_add(int a, int b): int {
+    if b > 0 do
+      if a > 9223372036854775807 - b do return 9223372036854775807; fi
+    fi
+    if b < 0 do
+      if a < (0 - 9223372036854775807 - 1) - b do return 0 - 9223372036854775807 - 1; fi
+    fi
+    return a + b;
+  }
+  pub fnc saturating_sub(int a, int b): int {
+    if b < 0 do
+      if a > 9223372036854775807 + b do return 9223372036854775807; fi
+    fi
+    if b > 0 do
+      if a < (0 - 9223372036854775807 - 1) + b do return 0 - 9223372036854775807 - 1; fi
+    fi
+    return a - b;
+  }
+  pub fnc pow(int base, int exponent): int {
+    let int result = 1;
+    let int i = 0;
+    loop {
+      if i >= exponent do break; fi
+      set result <- result * base;
+      set i <- i + 1;
+    }
+    return result;
+  }
+end
+
+// core/option: helpers over the prelude Option<int>.
+define module option as
+  pub fnc is_some(Option<int> subject): bool {
+    match subject over
+      on Some(v) -> { return true; }
+      on None -> { return false; }
+    end
+  }
+  pub fnc is_none(Option<int> subject): bool {
+    match subject over
+      on Some(v) -> { return false; }
+      on None -> { return true; }
+    end
+  }
+  pub fnc unwrap_or(Option<int> subject, int fallback): int {
+    match subject over
+      on Some(v) -> { return v; }
+      on None -> { return fallback; }
+    end
+  }
+  pub fnc or(Option<int> left, Option<int> right): Option<int> {
+    match left over
+      on Some(v) -> { return Some(v); }
+      on None -> { return right; }
+    end
+  }
+  pub fnc from_bool(bool present, int value): Option<int> {
+    if present do return Some(value); fi
+    return None;
+  }
+  pub fnc ok_or(Option<int> subject, int code): Result<int, int> {
+    match subject over
+      on Some(v) -> { return Ok(v); }
+      on None -> { return Err(code); }
+    end
+  }
+end
+
+// expect-exit: 42
+pub fnc main(): int {
+  val int a = num.abs(0 - 5) + num.signum(0 - 9) + num.min(3, 9) + num.max(3, 9);
+  val int b = (num.saturating_add(num.max_value(), 1) - num.max_value()) + num.clamp(100, 0, 10);
+  val int c = option.unwrap_or(num.checked_add(num.max_value(), 1), 7) + option.unwrap_or(num.checked_sub(10, 4), 0);
+  val int d = num.pow(2, 3) + (num.saturating_sub(num.min_value(), 1) - num.min_value());
+  return a + b + c + d - 5;
+}

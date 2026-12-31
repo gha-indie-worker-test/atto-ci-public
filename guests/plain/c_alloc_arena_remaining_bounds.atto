@@ -1,0 +1,164 @@
+// core/mem: alignment arithmetic for power-of-two alignments.
+define module mem as
+  pub fnc is_power_of_two(int value): bool {
+    if value <= 0 do return false; fi
+    return (value & (value - 1)) == 0;
+  }
+  pub fnc log2_floor(int value): int {
+    let int k = 0;
+    let int p = 1;
+    loop {
+      if p >= 4611686018427387904 do break; fi
+      if (p <<< 1) > value do break; fi
+      set p <- p <<< 1;
+      set k <- k + 1;
+    }
+    return k;
+  }
+  pub fnc align_down(int value, int align): Option<int> {
+    if value < 0 || align <= 0 do return None; fi
+    val int mask = align - 1;
+    if (align & mask) != 0 do return None; fi
+    return Some(value & (0 - align));
+  }
+  pub fnc align_up(int value, int align): Option<int> {
+    if value < 0 || align <= 0 do return None; fi
+    val int mask = align - 1;
+    if (align & mask) != 0 || value > 9223372036854775807 - mask do return None; fi
+    return Some((value + mask) & (0 - align));
+  }
+  pub fnc is_aligned(int value, int align): bool {
+    if value < 0 || align <= 0 do return false; fi
+    val int mask = align - 1;
+    return (align & mask) == 0 && (value & mask) == 0;
+  }
+end
+
+// alloc/arena: deterministic bump placement over an explicit
+// (used, capacity) cursor. No hidden heap, no GC; reset frees everything.
+define module arena as
+  pub fnc place(int used, int capacity, int size, int align): Option<int> {
+    if used < 0 || capacity < used || size < 0 do return None; fi
+    match mem.align_up(used, align) over
+      on Some(at) -> {
+        if at > capacity do return None; fi
+        if size > capacity - at do return None; fi
+        return Some(at);
+      }
+      on None -> { return None; }
+    end
+  }
+  pub fnc advance(int used, int capacity, int size, int align): int {
+    match arena.place(used, capacity, size, align) over
+      on Some(at) -> { return at + size; }
+      on None -> { return used; }
+    end
+  }
+  pub fnc remaining(int used, int capacity): int {
+    if used < 0 || capacity < 0 do
+      return 0;
+    fi
+
+    if used >= capacity do
+      return 0;
+    fi
+
+    return capacity - used;
+  }
+  pub fnc reset(): int { return 0; }
+end
+
+// core/num: freestanding checked/saturating i64 arithmetic.
+// Plain `+`/`-`/`*` are checked and trap; these helpers return values.
+define module num as
+  pub fnc max_value(): int { return 9223372036854775807; }
+  pub fnc min_value(): int { return 0 - 9223372036854775807 - 1; }
+  pub fnc abs(int x): int {
+    if x < 0 do return 0 - x; fi
+    return x;
+  }
+  pub fnc signum(int x): int {
+    if x < 0 do return 0 - 1; fi
+    if x > 0 do return 1; fi
+    return 0;
+  }
+  pub fnc min(int a, int b): int {
+    if a < b do return a; fi
+    return b;
+  }
+  pub fnc max(int a, int b): int {
+    if a > b do return a; fi
+    return b;
+  }
+  pub fnc clamp(int value, int lower, int upper): int {
+    if value < lower do return lower; fi
+    if value > upper do return upper; fi
+    return value;
+  }
+  pub fnc checked_add(int a, int b): Option<int> {
+    if b > 0 do
+      if a > 9223372036854775807 - b do return None; fi
+    fi
+    if b < 0 do
+      if a < (0 - 9223372036854775807 - 1) - b do return None; fi
+    fi
+    return Some(a + b);
+  }
+  pub fnc checked_sub(int a, int b): Option<int> {
+    if b < 0 do
+      if a > 9223372036854775807 + b do return None; fi
+    fi
+    if b > 0 do
+      if a < (0 - 9223372036854775807 - 1) + b do return None; fi
+    fi
+    return Some(a - b);
+  }
+  pub fnc saturating_add(int a, int b): int {
+    if b > 0 do
+      if a > 9223372036854775807 - b do return 9223372036854775807; fi
+    fi
+    if b < 0 do
+      if a < (0 - 9223372036854775807 - 1) - b do return 0 - 9223372036854775807 - 1; fi
+    fi
+    return a + b;
+  }
+  pub fnc saturating_sub(int a, int b): int {
+    if b < 0 do
+      if a > 9223372036854775807 + b do return 9223372036854775807; fi
+    fi
+    if b > 0 do
+      if a < (0 - 9223372036854775807 - 1) + b do return 0 - 9223372036854775807 - 1; fi
+    fi
+    return a - b;
+  }
+  pub fnc pow(int base, int exponent): int {
+    let int result = 1;
+    let int i = 0;
+    loop {
+      if i >= exponent do break; fi
+      set result <- result * base;
+      set i <- i + 1;
+    }
+    return result;
+  }
+end
+
+// expect-exit: 42
+pub fnc main(): int {
+  val int low = num.min_value();
+  val int high = num.max_value();
+
+  if arena.remaining(low, high) != 0 do return 1; fi
+  if arena.remaining(0 - 1, high) != 0 do return 2; fi
+  if arena.remaining(low, 0) != 0 do return 3; fi
+  if arena.remaining(low, 0 - 1) != 0 do return 4; fi
+  if arena.remaining(0, low) != 0 do return 5; fi
+  if arena.remaining(1, 0 - 1) != 0 do return 6; fi
+  if arena.remaining(0, 0) != 0 do return 7; fi
+  if arena.remaining(high, high) != 0 do return 8; fi
+  if arena.remaining(high, 1) != 0 do return 9; fi
+  if arena.remaining(0, high) != high do return 10; fi
+  if arena.remaining(high - 1, high) != 1 do return 11; fi
+  if arena.remaining(16, 64) != 48 do return 12; fi
+  return 42;
+}

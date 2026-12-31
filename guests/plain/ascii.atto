@@ -1,0 +1,351 @@
+// ASCII classification and case mapping on code units or Unicode scalars
+// (core layer). Values outside 0..127 belong to no class and map to themselves.
+define module ascii as
+  pub fnc is_ascii(int c): bool { return c >= 0 && c <= 127; }
+  pub fnc is_digit(int c): bool { return c >= 48 && c <= 57; }
+  pub fnc is_upper(int c): bool { return c >= 65 && c <= 90; }
+  pub fnc is_lower(int c): bool { return c >= 97 && c <= 122; }
+  pub fnc is_alpha(int c): bool { return is_upper(c) || is_lower(c); }
+  pub fnc is_alnum(int c): bool { return is_alpha(c) || is_digit(c); }
+  pub fnc is_control(int c): bool { return (c >= 0 && c <= 31) || c == 127; }
+  pub fnc is_graphic(int c): bool { return c >= 33 && c <= 126; }
+  pub fnc is_punctuation(int c): bool { return is_graphic(c) && is_alnum(c) == false; }
+
+  // Space, tab, line feed, form feed and carriage return. Vertical tab is not
+  // included, as in the WHATWG and Rust definitions.
+  pub fnc is_whitespace(int c): bool {
+    return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+  }
+
+  pub fnc is_hex_digit(int c): bool {
+    return is_digit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+  }
+
+  pub fnc to_upper(int c): int {
+    if is_lower(c) do return c - 32; fi
+    return c;
+  }
+
+  pub fnc to_lower(int c): int {
+    if is_upper(c) do return c + 32; fi
+    return c;
+  }
+
+  pub fnc eq_ignore_case(int a, int b): bool {
+    return to_lower(a) == to_lower(b);
+  }
+
+  // Digit value in bases 2 to 36, or -1 if c is not a digit of that base.
+  pub fnc digit_value(int c, int radix): int {
+    if radix < 2 || radix > 36 do return -1; fi
+    let mut int value = -1;
+    if is_digit(c) do set value <- c - 48; fi
+    if is_alpha(c) do set value <- to_lower(c) - 87; fi
+    if value >= radix do return -1; fi
+    return value;
+  }
+end
+// Guest vectors for stdlib/core/ascii.atto, checked against an independent
+// arbitrary-precision reference. Append this file to the unit, compile, and
+// call main(): 42 is success, 1000 + n names the failing check.
+
+pub fnc t_is_ascii(int a0): int {
+  if ascii.is_ascii(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_digit(int a0): int {
+  if ascii.is_digit(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_upper(int a0): int {
+  if ascii.is_upper(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_lower(int a0): int {
+  if ascii.is_lower(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_alpha(int a0): int {
+  if ascii.is_alpha(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_alnum(int a0): int {
+  if ascii.is_alnum(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_control(int a0): int {
+  if ascii.is_control(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_graphic(int a0): int {
+  if ascii.is_graphic(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_punctuation(int a0): int {
+  if ascii.is_punctuation(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_whitespace(int a0): int {
+  if ascii.is_whitespace(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_is_hex_digit(int a0): int {
+  if ascii.is_hex_digit(a0) do return 1; fi
+  return 0;
+}
+
+pub fnc t_to_upper(int a0): int {
+  return ascii.to_upper(a0);
+}
+
+pub fnc t_to_lower(int a0): int {
+  return ascii.to_lower(a0);
+}
+
+pub fnc t_eq_ignore_case(int a0, int a1): int {
+  if ascii.eq_ignore_case(a0, a1) do return 1; fi
+  return 0;
+}
+
+pub fnc t_digit_value(int a0, int a1): int {
+  return ascii.digit_value(a0, a1);
+}
+fnc batch0(): int {
+  if t_is_ascii(220) != 0 do return 1; fi
+  if t_is_ascii(192) != 0 do return 2; fi
+  if t_is_ascii(142) != 0 do return 3; fi
+  if t_is_ascii(53) != 1 do return 4; fi
+  if t_is_ascii(219) != 0 do return 5; fi
+  if t_is_ascii(169) != 0 do return 6; fi
+  if t_is_ascii(117) != 1 do return 7; fi
+  if t_is_ascii(90) != 1 do return 8; fi
+  if t_is_ascii(171) != 0 do return 9; fi
+  if t_is_ascii(54) != 1 do return 10; fi
+  if t_is_ascii(162) != 0 do return 11; fi
+  if t_is_ascii(144) != 0 do return 12; fi
+  if t_is_ascii(129) != 0 do return 13; fi
+  if t_is_ascii(201) != 0 do return 14; fi
+  if t_is_digit(244) != 0 do return 15; fi
+  if t_is_digit((0 - 14173567058)) != 0 do return 16; fi
+  if t_is_digit((0 - 10182784242)) != 0 do return 17; fi
+  if t_is_digit(212) != 0 do return 18; fi
+  if t_is_digit(200183652597) != 0 do return 19; fi
+  if t_is_digit(30) != 0 do return 20; fi
+  if t_is_digit(254) != 0 do return 21; fi
+  if t_is_digit(182) != 0 do return 22; fi
+  if t_is_digit(257) != 0 do return 23; fi
+  if t_is_digit(20) != 0 do return 24; fi
+  if t_is_digit(138) != 0 do return 25; fi
+  if t_is_digit(93) != 0 do return 26; fi
+  if t_is_digit(193) != 0 do return 27; fi
+  if t_is_digit(87) != 0 do return 28; fi
+  if t_is_upper(164) != 0 do return 29; fi
+  if t_is_upper(103) != 0 do return 30; fi
+  if t_is_upper(181) != 0 do return 31; fi
+  if t_is_upper(9223372036854775807) != 0 do return 32; fi
+  if t_is_upper(152) != 0 do return 33; fi
+  if t_is_upper(178) != 0 do return 34; fi
+  if t_is_upper(95) != 0 do return 35; fi
+  if t_is_upper(226) != 0 do return 36; fi
+  if t_is_upper(214) != 0 do return 37; fi
+  if t_is_upper(104) != 0 do return 38; fi
+  if t_is_upper(287352863550451688) != 0 do return 39; fi
+  if t_is_upper(213) != 0 do return 40; fi
+  if t_is_upper(98) != 0 do return 41; fi
+  if t_is_upper(210) != 0 do return 42; fi
+  if t_is_lower(91) != 0 do return 43; fi
+  if t_is_lower(116) != 1 do return 44; fi
+  if t_is_lower(248) != 0 do return 45; fi
+  if t_is_lower(2732280672233874) != 0 do return 46; fi
+  if t_is_lower(10295276999381992) != 0 do return 47; fi
+  if t_is_lower((0 - 9620161904048)) != 0 do return 48; fi
+  if t_is_lower(137) != 0 do return 49; fi
+  if t_is_lower(243) != 0 do return 50; fi
+  if t_is_lower(8) != 0 do return 51; fi
+  if t_is_lower(54) != 0 do return 52; fi
+  if t_is_lower(255) != 0 do return 53; fi
+  if t_is_lower(111) != 1 do return 54; fi
+  if t_is_lower(4611686018427387904) != 0 do return 55; fi
+  if t_is_lower(227) != 0 do return 56; fi
+  if t_is_alpha(60) != 0 do return 57; fi
+  if t_is_alpha(111) != 1 do return 58; fi
+  if t_is_alpha(19) != 0 do return 59; fi
+  if t_is_alpha(208) != 0 do return 60; fi
+  if t_is_alpha(86) != 1 do return 61; fi
+  if t_is_alpha(170) != 0 do return 62; fi
+  if t_is_alpha(42) != 0 do return 63; fi
+  if t_is_alpha(89) != 1 do return 64; fi
+  if t_is_alpha(48) != 0 do return 65; fi
+  if t_is_alpha(80) != 1 do return 66; fi
+  if t_is_alpha(127) != 0 do return 67; fi
+  if t_is_alpha(238) != 0 do return 68; fi
+  if t_is_alpha(76) != 1 do return 69; fi
+  if t_is_alpha(116) != 1 do return 70; fi
+  if t_is_alnum(14) != 0 do return 71; fi
+  if t_is_alnum(22) != 0 do return 72; fi
+  if t_is_alnum(186) != 0 do return 73; fi
+  if t_is_alnum(50) != 1 do return 74; fi
+  if t_is_alnum(243) != 0 do return 75; fi
+  if t_is_alnum(217) != 0 do return 76; fi
+  if t_is_alnum((0 - 2398772)) != 0 do return 77; fi
+  if t_is_alnum((0 - 2)) != 0 do return 78; fi
+  if t_is_alnum(58) != 0 do return 79; fi
+  if t_is_alnum(252) != 0 do return 80; fi
+  if t_is_alnum(210) != 0 do return 81; fi
+  if t_is_alnum(13) != 0 do return 82; fi
+  if t_is_alnum(183) != 0 do return 83; fi
+  if t_is_alnum(101) != 1 do return 84; fi
+  if t_is_control((0 - 175252540944832229)) != 0 do return 85; fi
+  if t_is_control(133) != 0 do return 86; fi
+  if t_is_control(251) != 0 do return 87; fi
+  if t_is_control(173) != 0 do return 88; fi
+  if t_is_control(66) != 0 do return 89; fi
+  if t_is_control(33) != 0 do return 90; fi
+  if t_is_control(127) != 1 do return 91; fi
+  if t_is_control(100) != 0 do return 92; fi
+  if t_is_control(48) != 0 do return 93; fi
+  if t_is_control(160) != 0 do return 94; fi
+  if t_is_control(159) != 0 do return 95; fi
+  if t_is_control(45) != 0 do return 96; fi
+  if t_is_control(76) != 0 do return 97; fi
+  if t_is_control(206) != 0 do return 98; fi
+  if t_is_graphic(70) != 1 do return 99; fi
+  if t_is_graphic(129) != 0 do return 100; fi
+  return 0;
+}
+fnc batch100(): int {
+  if t_is_graphic(225) != 0 do return 101; fi
+  if t_is_graphic(145) != 0 do return 102; fi
+  if t_is_graphic(119) != 1 do return 103; fi
+  if t_is_graphic(207) != 0 do return 104; fi
+  if t_is_graphic(36) != 1 do return 105; fi
+  if t_is_graphic(120) != 1 do return 106; fi
+  if t_is_graphic(141) != 0 do return 107; fi
+  if t_is_graphic(230) != 0 do return 108; fi
+  if t_is_graphic(195) != 0 do return 109; fi
+  if t_is_graphic(10) != 0 do return 110; fi
+  if t_is_graphic(53) != 1 do return 111; fi
+  if t_is_graphic(253) != 0 do return 112; fi
+  if t_is_punctuation(61) != 1 do return 113; fi
+  if t_is_punctuation(152) != 0 do return 114; fi
+  if t_is_punctuation(7) != 0 do return 115; fi
+  if t_is_punctuation(104) != 0 do return 116; fi
+  if t_is_punctuation(23) != 0 do return 117; fi
+  if t_is_punctuation(9) != 0 do return 118; fi
+  if t_is_punctuation(42) != 1 do return 119; fi
+  if t_is_punctuation(4) != 0 do return 120; fi
+  if t_is_punctuation(223) != 0 do return 121; fi
+  if t_is_punctuation(43) != 1 do return 122; fi
+  if t_is_punctuation(145) != 0 do return 123; fi
+  if t_is_punctuation(178) != 0 do return 124; fi
+  if t_is_punctuation(176) != 0 do return 125; fi
+  if t_is_punctuation(145) != 0 do return 126; fi
+  if t_is_whitespace(33) != 0 do return 127; fi
+  if t_is_whitespace(144) != 0 do return 128; fi
+  if t_is_whitespace(221) != 0 do return 129; fi
+  if t_is_whitespace(92) != 0 do return 130; fi
+  if t_is_whitespace(77) != 0 do return 131; fi
+  if t_is_whitespace(115) != 0 do return 132; fi
+  if t_is_whitespace(137) != 0 do return 133; fi
+  if t_is_whitespace(75) != 0 do return 134; fi
+  if t_is_whitespace(59) != 0 do return 135; fi
+  if t_is_whitespace(80) != 0 do return 136; fi
+  if t_is_whitespace(89) != 0 do return 137; fi
+  if t_is_whitespace(199) != 0 do return 138; fi
+  if t_is_whitespace(245) != 0 do return 139; fi
+  if t_is_whitespace(214) != 0 do return 140; fi
+  if t_is_hex_digit(15) != 0 do return 141; fi
+  if t_is_hex_digit(230) != 0 do return 142; fi
+  if t_is_hex_digit(114) != 0 do return 143; fi
+  if t_is_hex_digit(120) != 0 do return 144; fi
+  if t_is_hex_digit(247) != 0 do return 145; fi
+  if t_is_hex_digit(133) != 0 do return 146; fi
+  if t_is_hex_digit(236) != 0 do return 147; fi
+  if t_is_hex_digit((0 - 335)) != 0 do return 148; fi
+  if t_is_hex_digit(124) != 0 do return 149; fi
+  if t_is_hex_digit(0) != 0 do return 150; fi
+  if t_is_hex_digit(34) != 0 do return 151; fi
+  if t_is_hex_digit(210) != 0 do return 152; fi
+  if t_is_hex_digit(152) != 0 do return 153; fi
+  if t_is_hex_digit(106) != 0 do return 154; fi
+  if t_to_upper(166) != 166 do return 155; fi
+  if t_to_upper(9223372036854775806) != 9223372036854775806 do return 156; fi
+  if t_to_upper(147) != 147 do return 157; fi
+  if t_to_upper(221) != 221 do return 158; fi
+  if t_to_upper(78) != 78 do return 159; fi
+  if t_to_upper(102) != 70 do return 160; fi
+  if t_to_upper(206) != 206 do return 161; fi
+  if t_to_upper(185) != 185 do return 162; fi
+  if t_to_upper(135) != 135 do return 163; fi
+  if t_to_upper(13) != 13 do return 164; fi
+  if t_to_upper(248) != 248 do return 165; fi
+  if t_to_upper(256) != 256 do return 166; fi
+  if t_to_upper(207) != 207 do return 167; fi
+  if t_to_upper(220) != 220 do return 168; fi
+  if t_to_lower(22) != 22 do return 169; fi
+  if t_to_lower(34) != 34 do return 170; fi
+  if t_to_lower(167) != 167 do return 171; fi
+  if t_to_lower(33) != 33 do return 172; fi
+  if t_to_lower(210) != 210 do return 173; fi
+  if t_to_lower(205) != 205 do return 174; fi
+  if t_to_lower(219) != 219 do return 175; fi
+  if t_to_lower(81) != 113 do return 176; fi
+  if t_to_lower(211) != 211 do return 177; fi
+  if t_to_lower(208) != 208 do return 178; fi
+  if t_to_lower(242) != 242 do return 179; fi
+  if t_to_lower(248) != 248 do return 180; fi
+  if t_to_lower(85) != 117 do return 181; fi
+  if t_to_lower(41) != 41 do return 182; fi
+  if t_eq_ignore_case(109, (0 - 911945223498)) != 0 do return 183; fi
+  if t_eq_ignore_case(18, 148) != 0 do return 184; fi
+  if t_eq_ignore_case(101, 50933891958) != 0 do return 185; fi
+  if t_eq_ignore_case(191, 190) != 0 do return 186; fi
+  if t_eq_ignore_case(9, 134) != 0 do return 187; fi
+  if t_eq_ignore_case(37, 63) != 0 do return 188; fi
+  if t_eq_ignore_case(214, 101) != 0 do return 189; fi
+  if t_eq_ignore_case(253, 59) != 0 do return 190; fi
+  if t_eq_ignore_case(14, 184) != 0 do return 191; fi
+  if t_eq_ignore_case(81, 206) != 0 do return 192; fi
+  if t_eq_ignore_case(58, (0 - 7)) != 0 do return 193; fi
+  if t_eq_ignore_case(52, 245) != 0 do return 194; fi
+  if t_eq_ignore_case(234, 63) != 0 do return 195; fi
+  if t_eq_ignore_case(257, 168) != 0 do return 196; fi
+  if t_digit_value(227, 11) != (0 - 1) do return 197; fi
+  if t_digit_value(94, 27) != (0 - 1) do return 198; fi
+  if t_digit_value(42, 1) != (0 - 1) do return 199; fi
+  if t_digit_value(162, 0) != (0 - 1) do return 200; fi
+  return 0;
+}
+fnc batch200(): int {
+  if t_digit_value(196, 3) != (0 - 1) do return 201; fi
+  if t_digit_value(232, 8) != (0 - 1) do return 202; fi
+  if t_digit_value(28, 0) != (0 - 1) do return 203; fi
+  if t_digit_value(158, 1) != (0 - 1) do return 204; fi
+  if t_digit_value(9, 28) != (0 - 1) do return 205; fi
+  if t_digit_value(193, 25) != (0 - 1) do return 206; fi
+  if t_digit_value(133, 31) != (0 - 1) do return 207; fi
+  if t_digit_value(3, 9) != (0 - 1) do return 208; fi
+  if t_digit_value(185, 27) != (0 - 1) do return 209; fi
+  if t_digit_value(68, 13) != (0 - 1) do return 210; fi
+  return 0;
+}
+pub fnc main(): int {
+  let mut int bad = 0;
+  set bad <- batch0();
+  if bad != 0 do return 1000 + bad; fi
+  set bad <- batch100();
+  if bad != 0 do return 1000 + bad; fi
+  set bad <- batch200();
+  if bad != 0 do return 1000 + bad; fi
+  return 42;
+}
