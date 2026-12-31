@@ -1,0 +1,37 @@
+name: Mirror gate - atto-source.llvm hot deploy
+on: [push]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [0, 2]
+        form: [receive, on_message]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: d54fada86d88f87a55f9674d59690c8d59f125e7
+          path: _common
+          persist-credentials: false
+      - name: Build compiler and run hot deploy gate
+        env:
+          ATTO_GATE_OPTS: ${{ matrix.opt }}
+          ATTO_GATE_FORM: ${{ matrix.form }}
+        run: |
+          set -euo pipefail
+          echo "SOURCE_REPO=atto-lang/atto-source.llvm SOURCE_SHA=f7806d9952a24161d77e1cd450bf845c1e00bef2 COMMON_SHA=d54fada86d88f87a55f9674d59690c8d59f125e7"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev cmake ninja-build
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc"
+          scripts/test-atto-receive-actormail-v1.sh
+          CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/_common" timeout 1500 scripts/test-atto-actor-hot-deploy-v1.sh
