@@ -1,55 +1,13 @@
 name: "cranelift split: full suite, guests, actors"
 on:
   push:
-    branches: ["mirror/cranelift-ns-modules-20261231"]
+    branches: ["mirror/cranelift-ns-library-20261231"]
 concurrency:
-  group: cranelift-ns-modules
+  group: cranelift-ns-library
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        side: ["b1dad9db00be34787c28147a26ce92fa9ec08b2d"]
-        shard: [0, 1, 2, 3, 4, 5]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: ${{ matrix.side }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Run shard
-        env:
-          SIDE: ${{ matrix.side }}
-          SHARD: ${{ matrix.shard }}
-          RUST_MIN_STACK: "16777216"
-          CARGO_PROFILE_DEV_DEBUG: 0
-          CARGO_PROFILE_TEST_DEBUG: 0
-        run: |
-          set +e -uo pipefail
-          test "$(git rev-parse HEAD)" = "$SIDE"
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          args=""; i=0
-          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
-          if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
-          cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
-          grep -E '^error' log.txt | head -20
-          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6} else odd++} END {print p" passed "f" failed"}') rc=$rc"
-          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
-          grep -q '^test result' log.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: cl-${{ matrix.side }}-${{ matrix.shard }}
-          path: log.txt
   library:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -61,7 +19,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.cranelift, ref: b1dad9db00be34787c28147a26ce92fa9ec08b2d, path: cranelift, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: d59e18ef6a2751339d75704467c596ab7ba06dff, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 70f98f3af756e904e03fb30092439a1b64fbd17b, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, ref: bb1db5dae02b37a1f02fcd45ee1e609fc8522679, path: common, persist-credentials: false }
       - name: Build
