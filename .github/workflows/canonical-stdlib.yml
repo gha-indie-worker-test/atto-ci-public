@@ -1,7 +1,7 @@
-name: "578 Canonical stdlib byte identity (not guest execution)"
+name: "own Canonical stdlib byte identity (not guest execution)"
 on:
   push:
-    branches: ["mirror/common-584-div-trunc"]
+    branches: ["mirror/common-explicit-ownership"]
 permissions:
   contents: read
 jobs:
@@ -11,11 +11,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-common-source
-          ref: 10f39cb19df6fa1f79353116ca3c66e46e249d00
+          ref: 2e0bd9f9b308e1e52041094d018e1573aa9453a0
           persist-credentials: false
       - name: Verify exact source checkout
         env:
-          EXPECTED_HEAD: 10f39cb19df6fa1f79353116ca3c66e46e249d00
+          EXPECTED_HEAD: 2e0bd9f9b308e1e52041094d018e1573aa9453a0
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           git rev-parse HEAD
@@ -50,6 +50,10 @@ jobs:
         run: |
           rustc --edition=2021 --test -D warnings tests/stdlib_profiles.rs -o /tmp/atto-stdlib-profiles
           /tmp/atto-stdlib-profiles
+      - name: Ownership words
+        run: |
+          rustc --edition=2021 --test -D warnings tests/stdlib_ownership_spelling.rs -o /tmp/atto-ownership-spelling
+          /tmp/atto-ownership-spelling
       - name: Profile-aware vendoring and immutable source lock regressions
         run: |
           set -euo pipefail
@@ -67,7 +71,7 @@ jobs:
           cargo clippy --locked --manifest-path "$T" --all-targets -- -D warnings
           cargo test --locked --manifest-path "$T"
           # Raise the minimum when guests are added; it must not go down.
-          cargo run --locked --manifest-path "$T" -- coverage --min 73
+          cargo run --locked --manifest-path "$T" -- coverage --min 90
       - name: Shared C++20 allocator host test (NOT Atto guest)
         run: |
           cmake -S native -B /tmp/atto-common-native -DATTO_COMMON_SANITIZERS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
