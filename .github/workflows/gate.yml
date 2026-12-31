@@ -1,0 +1,19 @@
+name: gcc-key 7822ee52
+on: {push: {branches: ["mirror/gcc-key-7822ee52"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "7822ee5276d8c012cad25f8557d8fc2af0ecd018"}
+jobs:
+  gcc-key:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git sparse-checkout set src/main/cpp/oreslang/runtime tests/tenant-vm tools
+          git fetch -q --depth 1 --filter=blob:none origin $SHA && git checkout -q FETCH_HEAD && echo SOURCE=$(git rev-parse HEAD)
+      - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build clang lld
+      - run: |
+          cmake -S src/tests/tenant-vm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          cmake --build build -- -k 0 || true
+          ctest --test-dir build --no-tests=error --output-on-failure -j2 -E hostile || true
+          ctest --test-dir build --no-tests=error --output-on-failure -R 'artifact_key|^tenant_vm_test$'
