@@ -1,0 +1,68 @@
+name: atto-spec 1221 at a9667e7f15b7
+on:
+  push:
+    branches: ['mirror/spec-1221-*']
+permissions:
+  contents: read
+env:
+  SOURCE: a9667e7f15b7618341fdc1f870b58c5702dd3a17
+  BASE: 6e6e389c388e46287a9ec21c77e1751cad63c7d6
+jobs:
+  gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, lint, models, solver]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-spec
+          ref: ${{ env.SOURCE }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the exact PR commit
+        run: |
+          set -euo pipefail
+          true
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "SOURCE=$SOURCE TREE=$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - if: matrix.part == 'tests'
+        run: node --test tests/*.test.mjs
+      - if: matrix.part == 'lint'
+        run: |
+          set -euo pipefail
+          node tools/check-grammar.mjs
+          node tools/validate-obligations.mjs
+          node tools/generate-grammar-coverage.mjs
+          git diff --exit-code grammar/spec-coverage.json
+          git diff --name-only "$BASE...$SOURCE" > /tmp/changed.txt
+          cat /tmp/changed.txt
+          node tools/naming-lint.mjs $(grep -v '^$' /tmp/changed.txt)
+          python3 tools/spec-lint/verify_raw_checkout.py --self-test
+          python3 tools/spec-lint/verify_raw_checkout.py .
+          cargo test --locked --offline --manifest-path tools/spec-lint/Cargo.toml
+          cargo run --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml -- .
+      - if: matrix.part == 'models'
+        run: |
+          set -euo pipefail
+          for f in formal/unparenthesized-invocation-terminators-v1 formal/marker-free-call-evaluation-v1 \
+            formal/escape-sidecar-trigger-reference-v2 conformance/record-capture-delimiter-model \
+            research/2026-12/executable-trace-semantics tests/guarantee-resource-accounting-v1-model \
+            verification/theatre-transaction-protocol-v1 verification/theatre-transaction-isolation-v1 \
+            verification/theatre-transaction-recovery-v1 verification/theatre-lease-fencing-v1; do
+            echo "== $f"; node "$f.mjs"
+          done
+      - if: matrix.part == 'solver'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+          check() { z3 -T:60 "$1" | tee /tmp/actual; printf '%s\n' $2 | diff -u - /tmp/actual; }
+          check tests/guarantee-resource-accounting-v1.smt2 "unsat unsat unsat sat unsat unsat"
+          check formal/marker-free-receiver-resolution-v1.smt2 "unsat unsat unsat unsat unsat sat sat sat"
+          check formal/marker-free-named-binding-order-v1.smt2 "unsat unsat unsat unsat sat sat sat"
