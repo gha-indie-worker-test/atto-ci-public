@@ -1,0 +1,14 @@
+// Failure identity must follow source evaluation order, even when the final mathematical result would fit.
+fnc cancel(int a, int b): int { return (a + b) - b; }
+fnc zero_first(int a, int b): int { return (a / b) + (9223372036854775807 + a); }
+fnc overflow_first(int a, int b): int { return (9223372036854775807 + a) + (a / b); }
+
+pub fnc main(): int {
+  val cancelled = trap! cancel(9223372036854775807, 1);
+  val zero = trap! zero_first(1, 0);
+  val overflow = trap! overflow_first(1, 0);
+  guard cancelled.unwrap_err() is ArithmeticOverflowError { return 1; }
+  guard zero.unwrap_err() is DivisionByZeroError { return 2; }
+  guard overflow.unwrap_err() is ArithmeticOverflowError { return 3; }
+  return 42;
+}

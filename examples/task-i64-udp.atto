@@ -1,0 +1,13 @@
+pub suspends fnc main(): int {
+    val UdpSocket socket = await network.bind_udp("127.0.0.1", 0);
+    val TaskFuture<int> worker = task<int> {
+        await std.time.sleep(5ms);
+        rt cooperate;
+        return 38;
+    };
+    val UdpPacket packet = await socket.recv_from(4);
+    await socket.send_to(packet.source_port(), packet.bytes());
+    await socket.close();
+    val int child = await worker;
+    return packet.bytes().size + child;
+}

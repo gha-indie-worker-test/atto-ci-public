@@ -1,0 +1,22 @@
+define serial actor Counter as
+  let int count = 3;
+  receive(ActorMail<int> mail): void {
+    self.count += mail.value;
+    self.send(self.count);
+    return;
+  }
+end
+
+pub async routine main(): void {
+  val worker = spawn Counter() under workers;
+  await worker.get_ready();
+  worker.send(4);
+  val first = (await worker.outputs.next()).value.unwrap();
+  stdio.stdout.write(first.value);
+  worker.send(35);
+  val second = (await worker.outputs.next()).value.unwrap();
+  stdio.stdout.write(second.value);
+  stop worker;
+  await worker.get_done();
+  return;
+}
