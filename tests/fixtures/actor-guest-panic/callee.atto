@@ -1,0 +1,11 @@
+// The panic happens in an ordinary function called by the handler.
+fnc square(int n): int { return n * n; }
+fnc twice_square(int n): int { return square(n) + square(n); }
+define serial actor Fragile as {
+    let total: int = 0;
+    pub fnc on_message(int amount): int {
+        val next_total = self.handle_state(critical-read |s| -> s.total) + twice_square(amount);
+        self.handle_state(critical-write |s| -> { s.total = next_total; });
+        return self.handle_state(critical-read |s| -> s.total);
+    }
+}

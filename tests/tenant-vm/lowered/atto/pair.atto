@@ -1,0 +1,20 @@
+// Two fields that must always move together, each behind work that takes as long as the message says.
+// The reply is first minus second. Anything but zero means a restart brought back half of a commit.
+fnc one_after_work(int n, int total): int {
+  if (n eq 0) { return 1; } fi
+  return one_after_work(n - 1, total + n);
+}
+define serial actor Pair as {
+  let first: int = 0;
+  let second: int = 0;
+  pub fnc on_message(int n): int {
+    val next_first = self.handle_state(critical-read |s| -> s.first) + one_after_work(n, 0);
+    self.handle_state(critical-write |s| -> { s.first = next_first; });
+    val next_second = self.handle_state(critical-read |s| -> s.second) + one_after_work(n, 0);
+    self.handle_state(critical-write |s| -> { s.second = next_second; });
+    return self.handle_state(critical-read |s| -> s.first - s.second);
+  }
+}
+pub fnc main(): int {
+  return 0;
+}
