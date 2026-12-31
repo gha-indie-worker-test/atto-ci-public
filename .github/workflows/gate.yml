@@ -1,0 +1,113 @@
+name: general actor heap32 5853c91c
+on: push
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  gate:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        part: [llvm, llvm-asan, llvm-tsan, cranelift, cranelift-asan, heap, runtime, measure]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: 5853c91c4de7c9525a600188a9f757af15e1881d, path: ll, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.cranelift, ref: 9adc0c736c3b251f8f38a1d3d6e5ddbb783a9aaa, path: cl, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.part == 'measure'
+        with: {repository: atto-lang/atto-source.llvm, ref: 9d467f70d3bccd34eacaebdf198a9ec1018a7d8d, path: base, persist-credentials: false}
+      - name: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          test "$(git -C ll rev-parse HEAD)" = 5853c91c4de7c9525a600188a9f757af15e1881d
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld libsqlite3-dev python3 time >/dev/null
+          part=${{ matrix.part }}; san=0; case $part in *-asan) san=1 ;; esac
+          export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt CC=clang CXX=clang++ CLANG=clang
+          B=$PWD/ll/scripts/build-native-source-cli.sh; U=$PWD/ll/tests/general_actor_upgrade_v1.mjs; M=$PWD/cl/tests/native_nominal_mail_actors.py
+          llvm() { (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; }
+          sflag=(); if [ $san = 1 ]; then sflag=(--sanitize); fi
+          case $part in
+            llvm|llvm-asan) llvm
+              python3 $M --backend llvm --compiler $C --native-builder $B --rounds 2 "${sflag[@]}"
+              node $U --compiler $C --sanitize $san ;;
+            llvm-tsan) llvm
+              mkdir w; printf '#!/bin/sh\nexec clang -fsanitize=thread "$@"\n' > w/cc; printf '#!/bin/sh\nexec clang++ -fsanitize=thread "$@"\n' > w/cxx; chmod +x w/*
+              sudo sysctl -w vm.mmap_rnd_bits=28
+              export CLANG=$PWD/w/cc CXX=$PWD/w/cxx TSAN_OPTIONS=halt_on_error=1
+              python3 $M --backend llvm --compiler $C --native-builder $B --rounds 1
+              node $U --compiler $C --rounds 1 ;;
+            cranelift|cranelift-asan) (cd cl && cargo build --locked --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift
+              python3 $M --compiler $C --native-builder $B --rounds 1 "${sflag[@]}"
+              node $U --compiler $C --emit emit-hosted-nominal-object-v1 --sanitize $san --rounds 1 ;;
+            heap) cd ll
+              for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"; do for cxx in g++ clang++; do
+                for t in atto_actor_memory_v1_test actor_slab_heap_test "actor_slab_heap_golden_test tests/fixtures/actor_slab_heap_golden_v1.txt" "actor_slab_heap_golden_v2_test tests/fixtures/actor_slab_heap_golden_v3.txt" actor_slab_temporal_heap_test owned_actor_slab_region_pool_test scoped_actor_region_pool_neighbor_test; do
+                  set -- $t; std=c++17; case $1 in *temporal*|owned*) std=c++20 ;; esac
+                  $cxx -std=$std -Wall -Wextra -Wpedantic $flags -pthread -I src/main/cpp tests/$1.cpp -o $RUNNER_TEMP/t; $RUNNER_TEMP/t ${2:-} | tail -1; done; done; done ;;
+            runtime) cd ll; rc=0; unset ATTO_RUNTIME_OBJECTS; for t in actor-reply actor-state-v2 channel-probe-v2 cli-root http-root-exit pipe-v1 transfer-v2; do if bash scripts/test-native-source-$t.sh >$RUNNER_TEMP/$t.log 2>&1; then echo "ok $t"; else echo "FAIL $t"; tail -20 $RUNNER_TEMP/$t.log; rc=1; fi; done; exit $rc ;;
+            measure) llvm; getconf PAGESIZE; mkdir m; cd m
+              cat > held10.atto <<'ATTO'
+          define actor Holder as
+            let int count = 0;
+            let String text = "";
+            susp receive(ActorMail<int> mail): void using state.read, state.write {
+              val int n = mail.value;
+              self.handle_state(critical-write |s| -> { s.count += n; s.text = "some short text"; });
+              await process.sleep_async(3000);
+              self.handle_state(critical-write |s| -> { s.count += 1; });
+            }
+          end
+          fnc start(): void { val c = spawn Holder(); c.send(1); }
+          pub fnc main(): int {
+            for (let int i = 0; i < 10; set i++) { start(); }
+            return 0;
+          }
+          ATTO
+              cat > held1000.atto <<'ATTO'
+          define actor Holder as
+            let int count = 0;
+            let String text = "";
+            susp receive(ActorMail<int> mail): void using state.read, state.write {
+              val int n = mail.value;
+              self.handle_state(critical-write |s| -> { s.count += n; s.text = "some short text"; });
+              await process.sleep_async(3000);
+              self.handle_state(critical-write |s| -> { s.count += 1; });
+            }
+          end
+          fnc start(): void { val c = spawn Holder(); c.send(1); }
+          pub fnc main(): int {
+            for (let int i = 0; i < 1000; set i++) { start(); }
+            return 0;
+          }
+          ATTO
+              cat > busy.atto <<'ATTO'
+          define actor Sink as
+            let int count = 0;
+            let String text = "";
+            susp receive(ActorMail<int> mail): void using state.read, state.write {
+              val int n = mail.value;
+              self.handle_state(critical-write |s| -> { s.count += n; s.text = "some short text"; });
+              val int now = self.handle_state(critical-read |s| -> s.count);
+              if now eq 200000 do await process.sleep_async(1); stdio.println("all"); fi
+            }
+          end
+          pub susp fnc main(): int {
+            val c = spawn Sink();
+            for (let int r = 0; r < 500; set r++) {
+              for (let int i = 0; i < 400; set i++) { c.send(1); }
+              await process.sleep_async(6);
+            }
+            return 0;
+          }
+          ATTO
+              for g in held10 held1000 busy; do $C --emit-nominal-llvm-v1 $g.atto -o $g.ll; clang -Wno-override-module -O2 -c $g.ll -o $g.o
+                for v in base ll; do ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/$v bash ../$v/scripts/build-native-source-cli.sh $g.o $v/$g >/dev/null; done; done
+              for i in 1 2 3 4 5; do for g in held10 held1000 busy; do for v in base ll; do /usr/bin/time -f "$g $v maxrss_kb=%M user=%U sys=%S wall=%e" $v/$g/native-cli --carriers 4 -- >/dev/null; done; done; done 2>&1 | sort ;;
+          esac
