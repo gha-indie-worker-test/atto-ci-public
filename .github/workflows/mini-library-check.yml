@@ -1,0 +1,91 @@
+name: "mini library check"
+on:
+  push:
+    branches: ["mirror/mini-library-check-20261231"]
+permissions:
+  contents: read
+jobs:
+  native-stage0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact source commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          repository: atto-lang/atto-source.mini
+          fetch-depth: 0
+          ref: 6a6bc9f720e704812b531669c678cfae747cd1fa
+      - name: Verify commit and source tree
+        env:
+          EXPECTED_HEAD_SHA: 6a6bc9f720e704812b531669c678cfae747cd1fa
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse --verify HEAD)" = "$EXPECTED_HEAD_SHA"
+          SOURCE_TREE="$(git rev-parse 'HEAD^{tree}')"
+          test "$(git cat-file -t "$SOURCE_TREE")" = tree
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          echo "SOURCE_COMMIT=$EXPECTED_HEAD_SHA"
+          echo "SOURCE_TREE=$SOURCE_TREE"
+      - name: Fetch independently pinned PUBLIC common source and profile tool
+        run: |
+          set -euo pipefail
+          common="$RUNNER_TEMP/atto-common-source"
+          git init "$common"
+          git -C "$common" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git 1e29ec38b5fb2511d95f1b0c89dd3a8841130dc0
+          git -C "$common" checkout --detach FETCH_HEAD
+          test "$(git -C "$common" rev-parse HEAD)" = 1e29ec38b5fb2511d95f1b0c89dd3a8841130dc0
+          test "$(git -C "$common" rev-parse HEAD^{tree})" = dbf191b2f9bd37d3d22970831493f0d538a94a8c
+          printf 'ATTO_COMMON_TOOL_ROOT=%s\nATTO_COMMON_TOOL_COMMIT=1e29ec38b5fb2511d95f1b0c89dd3a8841130dc0\n' "$common" >> "$GITHUB_ENV"
+      - name: Verify committed lockfile and audit dependencies
+        run: |
+          set -euo pipefail
+          test -f Cargo.lock
+          cargo metadata --locked --format-version 1 > /dev/null
+          sha256sum Cargo.lock
+          bash ci/audit_profile.sh
+      - name: Test and build release compiler
+        run: |
+          set -euo pipefail
+          cargo test --locked
+          cargo build --locked --release
+      - name: Execute linked native guests and negative cases
+        run: bash ci/test_stage0.sh
+      - name: Verify canonical library layers and platform import guests
+        run: |
+          set -euo pipefail
+          tool=(--locked --manifest-path ci/library-check/Cargo.toml --target-dir target/library-check)
+          cargo test "${tool[@]}"
+          cargo run "${tool[@]}"
+      - name: Compare linked Mini and Rust WebAssembly return values
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          rust="$RUNNER_TEMP/atto-source.rs"
+          revision=c37d240432fcc98d19fd3a7878898f110f5857c1
+          git init "$rust"
+          git -C "$rust" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$revision"
+          git -C "$rust" checkout --detach FETCH_HEAD
+          test "$(git -C "$rust" rev-parse HEAD)" = "$revision"
+          (cd "$rust" && cargo build --locked -j1 --bin attoc --target-dir "$RUNNER_TEMP/wasm-build")
+          (cd "$rust" && ATTOC="$RUNNER_TEMP/wasm-build/debug/attoc" node tests/canonical_identity_v2.mjs)
+          python3 ci/test_return_parity.py --mini target/release/atto-mini --attoc "$RUNNER_TEMP/wasm-build/debug/attoc"
+      - name: Old and new check agree at the old pin
+        run: |
+          set -euo pipefail
+          git show b7c138e8dd1133fcf1ab3b8d485428115efa6619:ci/check_library_guests.py > ci/old_check.py
+          old=62e56dff9f4d93e5fc30b145763f19939f8624b7
+          python3 ci/old_check.py > "$RUNNER_TEMP/old.txt"
+          target/library-check/debug/atto-mini-library-check --common "$old" > "$RUNNER_TEMP/new.txt"
+          # Only the summary of the catalog is worded differently.
+          sed -E 's/^catalog entries ([0-9]+) adopted (.*)/catalog entries \1\nadopted \2/' "$RUNNER_TEMP/old.txt" > "$RUNNER_TEMP/a.txt"
+          sed -E 's/^(catalog entries [0-9]+),.*/\1/' "$RUNNER_TEMP/new.txt" > "$RUNNER_TEMP/b.txt"
+          diff "$RUNNER_TEMP/a.txt" "$RUNNER_TEMP/b.txt"
+          echo "PARITY $(wc -l < "$RUNNER_TEMP/b.txt") equal lines"
+      - name: The old check cannot read the new pin
+        run: |
+          sed -i "s/^COMMON = .*/COMMON = \"81f98065748a330ceee82d3aa358f241e2dc7e1b\"/" ci/old_check.py
+          if python3 ci/old_check.py; then echo "OLD accepts the new pin"; exit 1; else echo "OLD rejects the new pin"; fi
