@@ -1,0 +1,5 @@
+# Actor slab heap transcript v3
+
+The same 3,000-attempt v2 operation script (seed 99), with corrected release authority: raw Offset32 free cannot release a Handle32-owned allocation. Handle release verifies generation and marked live allocation, then retires the storage and slot. Raw/raw ABA remains possible and is not an authorized guest ownership model; equal numeric words in different heaps do not carry issuer identity. Keep the existing v1 and historical v2 artifacts unchanged. The v3 transcript contains 2,672 unsigned decimal words, LF-delimited, SHA-256 `cc245e3fa9c0342fdae5413f7c930ae8bcbd44454128ab5ee72b7ae2a2259dc2`.
+
+The actual Java and Rust emitters produced byte-identical outputs; LLVM GCC/Clang sanitizer runs and .NET CLR and Linux NativeAOT host runs independently matched the same digest. See manifest.json for exact source and job pins. These are host allocator results, not full compiler or guest qualification. Offset32-only heaps need no ownership sidecar; physical metadata overhead in mixed heaps must be separately charged. The legacy counters describe region layout, not full process physical memory.

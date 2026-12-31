@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "contract": "nb-bang-async-disposition-v1",
+  "authority": "https://github.com/atto-lang/atto-spec/pull/813",
+  "formal_model": "https://github.com/atto-lang/atto-formal-verification/pull/89",
+  "status": "not_executed",
+  "note": "Prospective source candidates, not verified grammar or executable parity. Channel construction, close, integer stdio conversion, task syntax and cancellation API require compiler-specific admission. A positive control must execute on the same exact compiler before a semantic rejection is credited; unrelated diagnostics and timeout are not passes. Runtime discriminators require separately instrumented bounded/rendezvous guest tests, not these scalar controls alone.",
+  "backend_evidence": {
+    "java": "not_executed",
+    "llvm": "not_executed",
+    "rs": "not_executed",
+    "rust": "not_executed",
+    "wasm": "not_executed",
+    "net": "not_executed",
+    "forge": "not_executed",
+    "cranelift": "not_executed",
+    "js": "not_executed",
+    "atto": "not_executed",
+    "hdl": "not_executed",
+    "realtime": "not_executed",
+    "wasmtime": "not_executed",
+    "mini": "not_executed"
+  },
+  "cases": [
+    {
+      "id": "read-command-capture",
+      "mode": "capture",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  nb! writech ch, 42;\n  const Future<int> f = nb! readch ch;\n  return await f;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "read-operator-capture",
+      "mode": "capture",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  nb! (ch << 42);\n  const Future<int> f = nb! (<< ch);\n  return await f;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "reverse-write",
+      "mode": "capture",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  nb! (42 >> ch);\n  return await (nb! readch ch);\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "write-completion",
+      "mode": "join",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  const Future<int> f = nb! readch ch;\n  await (nb! writech ch, 42);\n  return await f;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "read-completion",
+      "mode": "join",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  nb! writech ch, 42;\n  await (nb! readch ch);\n  return 42;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "task-completion",
+      "mode": "join",
+      "source": "pub susp fnc main(): int {\n  await task { return 7; };\n  return 42;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "task-value",
+      "mode": "value",
+      "source": "pub susp fnc main(): int {\n  const int v = await task { return 42; };\n  return v;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "task-discard",
+      "mode": "discard",
+      "source": "pub susp fnc main(): int {\n  task { stdio.out << \"task_finished\"; return 7; }\n  return 42;\n}\n",
+      "expect": {
+        "exit": 42,
+        "stdout_contains": "task_finished"
+      }
+    },
+    {
+      "id": "pump-forward",
+      "mode": "discard",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  nb! (stdio.out << ch);\n  writech ch, 42;\n  ch.close();\n  return 0;\n}\n",
+      "expect": {
+        "exit": 0,
+        "stdout_contains": "42"
+      }
+    },
+    {
+      "id": "pump-reverse",
+      "mode": "discard",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  nb! (ch >> stdio.out);\n  writech ch, 42;\n  ch.close();\n  return 0;\n}\n",
+      "expect": {
+        "exit": 0,
+        "stdout_contains": "42"
+      }
+    },
+    {
+      "id": "future-not-int",
+      "mode": "negative",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  const int v = nb! readch ch;\n  return v;\n}\n",
+      "expect": {
+        "reject": "Future-to-value"
+      },
+      "paired_control": "read-command-capture"
+    },
+    {
+      "id": "wrong-payload",
+      "mode": "negative",
+      "source": "pub susp fnc main(): int {\n  const Channel<int> ch = new Channel<int>();\n  nb! writech ch, true;\n  return 0;\n}\n",
+      "expect": {
+        "reject": "channel-payload-type"
+      },
+      "paired_control": "read-command-capture"
+    },
+    {
+      "id": "bang-select-retired",
+      "mode": "negative",
+      "source": "pub susp fnc main(): int {\n  const Future<int> f = nb! select<int> { default: -> 42 };\n  return await f;\n}\n",
+      "expect": {
+        "reject": "invalid-nb-bang-select"
+      },
+      "paired_control": "typed-future-select-control"
+    },
+    {
+      "id": "typed-future-select-control",
+      "mode": "capture",
+      "source": "pub susp fnc main(): int {\n  const Future<int> f = select<int> { default: -> 42 };\n  return await f;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    }
+  ],
+  "required_runtime_discriminators": [
+    "empty source and full sink: nb! returns before readiness; caller tail runs",
+    "zero-capacity rendezvous both directions",
+    "one read vs continuous channel transfer and channel-valued payload ambiguity",
+    "source closes and drains without closing destination",
+    "required unawaited task/pump completes after main return; stdio flushed",
+    "explicit join waits for completion and preserves error/drop effects",
+    "no Future result slot in discard mode, no task frame required for descriptor path; inspect actual compiler IR or allocation counters",
+    "quota exhaustion fails without suspension or silent loss",
+    "cancellation before and after commit: ownership preserved, no duplicate delivery",
+    "root shutdown versus descendant admission race; no early exit",
+    "handle drop never cancels required work; unobserved failures reach supervisor",
+    "fairness budget and no user code inside reactor/channel locks",
+    "reject escaping borrows and unsafe critical-write loan capture",
+    "bounded pending descriptors and physical retirement before scope settlement"
+  ]
+}

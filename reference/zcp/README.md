@@ -1,0 +1,3 @@
+# ZCP reference models
+
+Run from repository root: `rustc --edition=2021 --test reference/zcp/region_lifetime.rs -o /tmp/zcp-regions && /tmp/zcp-regions` and `rustc --edition=2021 --test reference/zcp/multi_operation.rs -o /tmp/zcp-multi && /tmp/zcp-multi`. Host tests only; NOT_EXECUTED at authoring. Completion tokens are abstract trusted acknowledgments, not real device integration. Add guest fixtures only after canonical syntax reconciliation. Borrowed comparison cases: equal prefixes, noncopyable fields, invalid escaping loan, conflicting mutation, unordered float policy and comparator laws.

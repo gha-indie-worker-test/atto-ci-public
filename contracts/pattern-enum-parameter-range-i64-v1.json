@@ -1,0 +1,291 @@
+{
+  "schema": "atto.pattern-enum.literal-parameter-range-i64.v1",
+  "status": "candidate-not-qualified",
+  "scope": "Exact literal parameter range sources, shared positive/negative subsets and scoped hosted receipts. No broad backend promotion. Generic JS regex or Rust no-artifact rejection alone does not establish diagnostic-class parity.",
+  "cases": [
+    {
+      "id": "inclusive-high",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(1,10) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(10); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "outside-fallback",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(1,10) -> 0, _ -> 42 end; } pub fnc main(): int { return classify(11); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "min-i64",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Below(0) -> 42, P.Exactly(0) -> 0, P.Above(0) -> 1 end; } pub fnc main(): int { return classify(-9223372036854775808); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "zero",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Below(0) -> 0, P.Exactly(0) -> 42, P.Above(0) -> 1 end; } pub fnc main(): int { return classify(0); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "max-i64",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Below(0) -> 0, P.Exactly(0) -> 1, P.Above(0) -> 42 end; } pub fnc main(): int { return classify(9223372036854775807); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "wide-split",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.AtMost(4294967296) -> 0, P.AtLeast(4294967297) -> 42 end; } pub fnc main(): int { return classify(4294967297); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "full-domain",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(-9223372036854775808,9223372036854775807) -> 42 end; } pub fnc main(): int { return classify(0); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "singleton",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(5,5) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "js-lazy-division",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Above(0) -> (1 / 0), P.AtMost(0) -> 42 end; } pub fnc main(): int { return classify(0); }",
+      "exit_or_return": 42,
+      "profile_note": "JS admits this lazy unselected literal division; native checked arithmetic profile denies it statically. Do not treat as common positive until error policy reconciled."
+    },
+    {
+      "id": "reversed",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(10,1) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "empty",
+      "js_observed_regex": "empty"
+    },
+    {
+      "id": "below-min",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Below(-9223372036854775808) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "empty",
+      "js_observed_regex": "empty"
+    },
+    {
+      "id": "above-max",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Above(9223372036854775807) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "empty",
+      "js_observed_regex": "empty"
+    },
+    {
+      "id": "overlap",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.AtMost(0) -> 42, P.AtLeast(0) -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap",
+      "js_observed_regex": "overlapping"
+    },
+    {
+      "id": "missing-zero",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Below(0) -> 42, P.Above(0) -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "exhaustiveness",
+      "js_observed_regex": "uncovered value 0"
+    },
+    {
+      "id": "dead-fallback",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(-9223372036854775808,9223372036854775807) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unreachable",
+      "js_observed_regex": "unreachable wildcard"
+    },
+    {
+      "id": "missing-arg",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(1) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "arity",
+      "js_observed_regex": "error:"
+    },
+    {
+      "id": "extra-arg",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(1,2,3) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "arity",
+      "js_observed_regex": "error:"
+    },
+    {
+      "id": "dynamic-arg",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(x,5) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported",
+      "js_observed_regex": "error:"
+    },
+    {
+      "id": "bool-arg",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(true,5) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "type",
+      "js_observed_regex": "error:"
+    },
+    {
+      "id": "overflow-arg",
+      "source": "define enum P as Exactly(int x) -> on x Between(int lo, int hi) -> on lo..hi Below(int limit) -> on < limit Above(int limit) -> on > limit AtMost(int limit) -> on <= limit AtLeast(int limit) -> on >= limit end fnc classify(int x): int { return match<int> x over P.Between(1,9223372036854775808) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "integer_range",
+      "js_observed_regex": "error:"
+    },
+    {
+      "id": "duplicate-param",
+      "source": "define enum P as A(int x,int x) -> on x..x end fnc classify(int x): int { return match<int> x over P.A(5,7) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "duplicate",
+      "js_observed_regex": "error:"
+    },
+    {
+      "id": "reordered-formals",
+      "source": "define enum P as A(int x,int y) -> on y..x end fnc classify(int x): int { return match<int> x over P.A(5,7) -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported",
+      "js_observed_regex": "error:"
+    },
+    {
+      "id": "parameter-alias",
+      "source": "define enum P as A(int x) -> on x B -> P.A end fnc classify(int x): int { return match<int> x over P.A -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unsupported",
+      "js_observed_regex": "error:"
+    }
+  ],
+  "backend_status": {
+    "atto-source.js": "not_executed",
+    "atto-source.rs": "not_executed",
+    "atto-runtime.wasm": "not_executed",
+    "atto-source.llvm": "not_executed",
+    "atto-source.java": "not_executed",
+    "atto-source.net": "not_executed",
+    "atto-source.forge": "not_executed",
+    "atto-source.cranelift": "not_executed",
+    "atto-source.atto": "not_executed",
+    "atto-source.hdl": "not_executed",
+    "atto-source.realtime": "not_executed"
+  },
+  "receipts": [
+    {
+      "backend": "atto-source.js",
+      "head": "e24178265c21150540208387aabdb503a89f1675",
+      "test_blob": "8a572679a296819b8841a563e74219c80a705d14",
+      "merge": "94081e6a74e74c24a99c7622ae540f2ee6ef8e1d",
+      "run": "https://github.com/athlet-o/atto-ci/actions/runs/47230263554/job/144695170794",
+      "positive_ids": [
+        "inclusive-high",
+        "outside-fallback",
+        "min-i64",
+        "zero",
+        "max-i64",
+        "wide-split",
+        "full-domain",
+        "singleton",
+        "js-lazy-division"
+      ],
+      "negative_ids": [
+        "reversed",
+        "below-min",
+        "above-max",
+        "overlap",
+        "missing-zero",
+        "dead-fallback",
+        "missing-arg",
+        "extra-arg",
+        "dynamic-arg",
+        "bool-arg",
+        "overflow-arg",
+        "duplicate-param",
+        "reordered-formals",
+        "parameter-alias"
+      ],
+      "scope": "actual emitted ESM, full npm test 3313 passed, zero failures, one skip"
+    },
+    {
+      "backend": "atto-source.rs",
+      "head": "b517be47d800d553a3ed0a30b9ef58b15a9ffcc5",
+      "test_blob": "f07d0ea413ae86191ed65be279bf76661cf4781d",
+      "merge": "5d8a31e248674bf7c594fba48b08f262a5f64b83",
+      "run": "https://github.com/athlet-o/atto-ci/actions/runs/47230635435/job/144696473673",
+      "positive_ids": [
+        "inclusive-high",
+        "outside-fallback",
+        "min-i64",
+        "zero",
+        "max-i64",
+        "wide-split",
+        "full-domain",
+        "singleton"
+      ],
+      "negative_ids": [
+        "reversed",
+        "below-min",
+        "above-max",
+        "overlap",
+        "missing-zero",
+        "dead-fallback",
+        "missing-arg",
+        "extra-arg",
+        "dynamic-arg",
+        "bool-arg",
+        "overflow-arg",
+        "duplicate-param",
+        "reordered-formals",
+        "parameter-alias"
+      ],
+      "scope": "actual Rust-generated Wasm guest, 96 positives, 123 no-artifact negatives; no exact diagnostic claim"
+    },
+    {
+      "backend": "atto-source.llvm",
+      "head": "ecc9d932a68670b5c694347b95c2f130dffbc0d7",
+      "test_blob": "b9495a36083c312a049bd5bfe352f7817bc057a8",
+      "merge": "d38796b86b0fb7e59c6bde363dddb8c29b92fb78",
+      "run": "https://github.com/agent-pontifex/atto-ci/actions/runs/47233252605/job/144705555073",
+      "positive_ids": [
+        "inclusive-high",
+        "outside-fallback",
+        "min-i64",
+        "zero",
+        "max-i64",
+        "wide-split",
+        "full-domain",
+        "singleton"
+      ],
+      "negative_ids": [
+        "reversed",
+        "below-min",
+        "above-max",
+        "overlap",
+        "missing-zero",
+        "dead-fallback",
+        "missing-arg",
+        "extra-arg",
+        "dynamic-arg",
+        "bool-arg",
+        "overflow-arg",
+        "duplicate-param",
+        "reordered-formals",
+        "parameter-alias"
+      ],
+      "source_relation": "byte-identical",
+      "scope": "82 positive ELF, 94 negative no-artifact, 8 strict AOT; some negative assertions only require compiler rejection"
+    },
+    {
+      "backend": "atto-source.java",
+      "head": "cdd9bceb972e5796af25e64d9d9f2597a2d64935",
+      "test_blob": "efd9b7859d949e1f7ecc8c9e6c14d83d2381dcfe",
+      "merge": "f51656f378a4784ddf506e5f4e6faf7229444ee5",
+      "run": "https://github.com/agent-pontifex/atto-ci/actions/runs/47233804050/job/144707492855",
+      "positive_ids": [
+        "inclusive-high",
+        "outside-fallback",
+        "min-i64",
+        "zero",
+        "max-i64",
+        "wide-split",
+        "full-domain",
+        "singleton"
+      ],
+      "negative_ids": [
+        "reversed",
+        "below-min",
+        "above-max",
+        "overlap",
+        "missing-zero",
+        "dead-fallback",
+        "missing-arg",
+        "extra-arg",
+        "dynamic-arg",
+        "bool-arg",
+        "overflow-arg",
+        "duplicate-param",
+        "reordered-formals",
+        "parameter-alias"
+      ],
+      "source_relation": "adapted semicolon arm syntax and JVM stdout harness",
+      "scope": "13 Java 25 Graal/JVM groups, 0 failures/errors/skips; 8 positive adapted stdout guests and 14 rejection fixtures; no Native Image claim"
+    }
+  ]
+}

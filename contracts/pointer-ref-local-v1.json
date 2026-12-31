@@ -1,0 +1,384 @@
+{
+  "schema": "atto.pointer-ref-local.v1",
+  "status": "TARGET_ONLY_NOT_EXECUTED",
+  "normative_source": "atto-lang/atto-spec#18",
+  "candidate_prototype": "atto-lang/atto-source.rs#264 (class handles only, NOT Pointer<int>)",
+  "description": "Exact user local pointer syntax and 36 target scenarios: release CFG, multiple readonly loans, raw-address rejection, provenance, capabilities and owned-vs-borrowed Pointer<T> authority. NOT compiler evidence.",
+  "typing": {
+    "rt ref local": "Pointer<T> compiler-minted nonallocating local-place checked capability",
+    "deref! ptr / rt deref ptr": "copy T when T is Copy, otherwise scoped immutable loan",
+    "unref! ptr / rt unref ptr": "consume unique Pointer<T> handle, release loan, leave existing referent owned and copied answer live",
+    "class handle separation": "CheckedRef<Class> can have owning-restoration semantics and is not Pointer<T>"
+  },
+  "backend_status": {
+    "atto-source.atto": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.cranelift": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.forge": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.hdl": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.java": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.js": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.llvm": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.net": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.realtime": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-source.rs": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    },
+    "atto-runtime.wasm": {
+      "status": "NOT_EXECUTED",
+      "compiler_commit": null,
+      "guest_artifact": null,
+      "runner": null
+    }
+  },
+  "proof_requirements": [
+    "Compile the exact source with a pinned compiler source tree and compiler binary hash",
+    "Actually execute compiled guest: exit code 42 for both positives",
+    "Typed IR equality of rt/bang op semantics and equivalent runtime behavior",
+    "Reject each invalid program with no emitted guest module, executable, or IR",
+    "Confirm handle generation/provenance, bounds and actor/tenant isolation",
+    "Run backend-specific native AOT or Wasm executable, not host-only syntax checks",
+    "Record ASan/UBSan where native and all-path cleanup evidence",
+    "Neither backend status nor case status may become PASS without immutable run receipts"
+  ],
+  "cases": [
+    {
+      "id": "PRL-001",
+      "path": "fixtures/pointer-ref-local-v1/pass/rt-all.atto",
+      "result": "PASS",
+      "exit": 42,
+      "why": "all rt spellings",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-002",
+      "path": "fixtures/pointer-ref-local-v1/pass/mixed-bang.atto",
+      "result": "PASS",
+      "exit": 42,
+      "why": "rt ref with canonical bang deref and unref",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-003",
+      "path": "fixtures/pointer-ref-local-v1/fail/double-unref.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_LIFETIME",
+      "why": "double release",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-004",
+      "path": "fixtures/pointer-ref-local-v1/fail/use-after-unref.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_LIFETIME",
+      "why": "dereference of released handle",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-005",
+      "path": "fixtures/pointer-ref-local-v1/fail/escape.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_ESCAPE",
+      "why": "escaping pointer to stack-local referent",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-006",
+      "path": "fixtures/pointer-ref-local-v1/fail/forged.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_FORGED",
+      "why": "integer-to-pointer capability forgery",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-007",
+      "path": "fixtures/pointer-ref-local-v1/fail/write-while-live.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_ALIAS",
+      "why": "referent write invalidates outstanding readonly pointer",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-008",
+      "path": "fixtures/pointer-ref-local-v1/fail/missing-unref.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_LIFETIME",
+      "why": "no certified all-exits cleanup for live handle",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-009",
+      "path": "fixtures/pointer-ref-local-v1/pass/all-bang.atto",
+      "why": "all canonical bang aliases with contextual Pointer<int>",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-010",
+      "path": "fixtures/pointer-ref-local-v1/pass/compact-bang.atto",
+      "why": "contiguous prefix tokens without whitespace",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-011",
+      "path": "fixtures/pointer-ref-local-v1/pass/grouped-place.atto",
+      "why": "grouped place and pointer preserve provenance",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-012",
+      "path": "fixtures/pointer-ref-local-v1/pass/repeated-reads.atto",
+      "why": "multiple readonly reads of one handle are nonconsuming",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-013",
+      "path": "fixtures/pointer-ref-local-v1/pass/owner-after-release.atto",
+      "why": "referent remains writable after pointer release",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-014",
+      "path": "fixtures/pointer-ref-local-v1/pass/reacquire.atto",
+      "why": "fresh handle to same place after prior unref",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-015",
+      "path": "fixtures/pointer-ref-local-v1/pass/independent-places.atto",
+      "why": "independent locals can carry concurrent handles",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-016",
+      "path": "fixtures/pointer-ref-local-v1/pass/parallel-readers.atto",
+      "why": "multiple separately minted readonly handles may share a live referent",
+      "status": "NOT_EXECUTED",
+      "result": "PASS",
+      "exit": 42
+    },
+    {
+      "id": "PRL-017",
+      "path": "fixtures/pointer-ref-local-v1/fail/computed-temporary.atto",
+      "why": "cannot ref temporary rvalue",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_PLACE"
+    },
+    {
+      "id": "PRL-018",
+      "path": "fixtures/pointer-ref-local-v1/fail/copy-handle.atto",
+      "why": "cannot copy unique capability binding",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_ALIAS"
+    },
+    {
+      "id": "PRL-019",
+      "path": "fixtures/pointer-ref-local-v1/fail/drop-borrowed-local.atto",
+      "why": "cannot drop referent while pointer remains live",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_LIFETIME"
+    },
+    {
+      "id": "PRL-020",
+      "path": "fixtures/pointer-ref-local-v1/fail/mismatched-type.atto",
+      "why": "cannot reinterpret Pointer<int> as Pointer<bool>",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_TYPE"
+    },
+    {
+      "id": "PRL-021",
+      "path": "fixtures/pointer-ref-local-v1/fail/unref-return-value.atto",
+      "why": "local-place pointer unref yields void not owned int",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_CONTEXT"
+    },
+    {
+      "id": "PRL-022",
+      "path": "fixtures/pointer-ref-local-v1/fail/early-return-leak.atto",
+      "why": "early conditional return bypasses unref on one reachable path",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_LIFETIME"
+    },
+    {
+      "id": "PRL-023",
+      "path": "fixtures/pointer-ref-local-v1/fail/branch-unref-leak.atto",
+      "why": "conditional-only cleanup leaves live handle on another exit",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_LIFETIME"
+    },
+    {
+      "id": "PRL-024",
+      "path": "fixtures/pointer-ref-local-v1/fail/raw-address-of.atto",
+      "why": "raw ampersand pointer construction forbidden",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_SYNTAX"
+    },
+    {
+      "id": "PRL-025",
+      "path": "fixtures/pointer-ref-local-v1/fail/raw-star.atto",
+      "why": "unary star is not checked dereference",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_SYNTAX"
+    },
+    {
+      "id": "PRL-026",
+      "path": "fixtures/pointer-ref-local-v1/fail/space-before-deref-bang.atto",
+      "why": "deref !ptr must not tokenize as deref! ptr",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_SYNTAX"
+    },
+    {
+      "id": "PRL-027",
+      "path": "fixtures/pointer-ref-local-v1/fail/space-before-unref-bang.atto",
+      "why": "unref !ptr must not tokenize as unref! ptr",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_SYNTAX"
+    },
+    {
+      "id": "PRL-028",
+      "path": "fixtures/pointer-ref-local-v1/fail/deref-integer.atto",
+      "why": "bare int is not an authenticated pointer handle",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_TYPE"
+    },
+    {
+      "id": "PRL-029",
+      "path": "fixtures/pointer-ref-local-v1/fail/copy-operator.atto",
+      "why": "copy! cannot clone live pointer capability",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_ALIAS"
+    },
+    {
+      "id": "PRL-030",
+      "path": "fixtures/pointer-ref-local-v1/fail/share-operator.atto",
+      "why": "share! cannot publish local pointer outside its scope",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_ALIAS"
+    },
+    {
+      "id": "PRL-031",
+      "path": "fixtures/pointer-ref-local-v1/fail/ref-after-drop.atto",
+      "why": "cannot mint pointer to explicitly dropped owner",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_LIFETIME"
+    },
+    {
+      "id": "PRL-032",
+      "path": "fixtures/pointer-ref-local-v1/fail/unref-unknown.atto",
+      "why": "unref requires pointer not scalar",
+      "status": "NOT_EXECUTED",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_TYPE"
+    },
+    {
+      "id": "PRL-033",
+      "path": "fixtures/pointer-ref-local-v1/fail/close-borrow.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_AUTHORITY",
+      "why": "borrowed local pointer cannot close or deallocate its original place",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-034",
+      "path": "fixtures/pointer-ref-local-v1/fail/write-through-readonly.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_AUTHORITY",
+      "why": "readonly rt ref cannot gain write_at mutating authority",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-035",
+      "path": "fixtures/pointer-ref-local-v1/fail/cast-pointer-int.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_FORGED",
+      "why": "pointer metadata cannot be cast to raw integer address",
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "PRL-036",
+      "path": "fixtures/pointer-ref-local-v1/fail/read-uninitialized.atto",
+      "result": "REJECT_NO_ARTIFACT",
+      "error_category": "E_POINTER_UNINITIALIZED",
+      "why": "uninitialized local has no valid dereferenceable value",
+      "status": "NOT_EXECUTED"
+    }
+  ],
+  "case_count": 36,
+  "pass_count": 10,
+  "reject_count": 26
+}

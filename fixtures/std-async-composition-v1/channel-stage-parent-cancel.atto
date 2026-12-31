@@ -1,0 +1,28 @@
+// A18: the awaiting task owns the stage. Admitted workers unwind and output
+// closes before get_done reports.
+susp fnc spin(int x): int {
+  defer stdio.stdout.write("d");
+  loop { rt cooperate; }
+  return x;
+}
+pub susp fnc main(): void {
+  val Channel<int> input = Channel.new<int>(8);
+  val Channel<int> output = Channel.new<int>(8);
+  writech input, 1;
+  writech input, 2;
+  writech input, 3;
+  let Future<void> parent = task {
+    val n = await Future.map_limit(input, 2, spin, output);
+    stdio.stdout.write("never");
+    return;
+  };
+  let mut int i = 0;
+  while i < 2000 {
+    rt cooperate;
+    i = i + 1;
+  }
+  parent.cancel();
+  stdio.stdout.write(await parent.get_done());
+  stdio.stdout.write("|closed=");
+  stdio.stdout.write(output.is_closed());
+}

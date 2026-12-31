@@ -1,0 +1,5 @@
+# Capture identity oracle (restricted scalar factory profile)
+
+The original shared corpus uses a commutative sum of captured arguments; swapping capture positions may preserve that sum. This companion executes a zero control and every one-hot basis input in each of 56 frame shapes (1–7 captures, 1–8 independent activations): 1,064 compiler cases per backend. Each capture position has weight 2^j, and activation i has weight 2^(7i). Independent expected output is one bit at 7i+j; the maximum exponent is 55. Distinct coordinates cannot alias in this oracle. The SMT model checks that property, split-weight equivalence and negative controls; it is not a lowering proof. Actual guest runs remain required. This profile does not claim general closure semantics or heap allocation guarantees. JavaScript is a diagnostic lane until it admits the same source profile; compile failure is not parity.
+
+Run: `node fixtures/inline-factory-scalar-v1/run-capture-identity.mjs rust /path/to/attoc` (or cranelift /path/to/attoc-cranelift, or js /path/to/src/compiler.mjs). Run `z3 formal/closure-capture-identity-oracle-v1.smt2`; expected six UNSAT followed by three SAT.

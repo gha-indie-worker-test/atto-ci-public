@@ -1,0 +1,1 @@
+Symbolic 64-bit zero and MIN/-1 faults, independent checked-negation overflow rule, selected-arm classification and two counterexamples. Does not prove quotient computation. Expected solver outcomes UNSAT UNSAT UNSAT SAT SAT. Abstract proof only; no production compiler refinement, native ABI, or unrestricted arithmetic claim.

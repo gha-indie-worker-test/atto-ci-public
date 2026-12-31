@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {generateKeyPairSync} from 'node:crypto';import {BatchPersistenceSidecar} from './sidecar.mjs';import {adaptDeliveryProvider} from './delivery-provider-adapter.mjs';import {DeliverySupervisor} from './delivery-supervisor.mjs';import {AnchoredInbox,inboxAnchorScope} from './anchored-inbox.mjs';import {RollbackAnchorStore} from './rollback-anchor.mjs';import {genesis} from './journal-chain.mjs';
+test('real command journal drives an anchored consumer through the supervised provider adapter',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'atto-real-delivery-')),b=x=>Buffer.from(String(x)),scope={tenantId:'t',actor:'a',stateName:'main',epoch:1},keys=generateKeyPairSync('ed25519');let db,sink,anchor;
+ try{db=new BatchPersistenceSidecar({path:join(dir,'source.db'),tenantId:'t',deliveryClock:()=>100});db.grantEpoch(scope);
+ db.enqueueCommand({...scope,opId:'one',expectedVersion:0,commandBytes:b('one'),events:[b(1)],outboxMessages:[b(5)]});assert.equal(db.flush()[0].status,'committed');
+ sink=new DatabaseSync(join(dir,'sink.db'));sink.exec('PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL');anchor=new RollbackAnchorStore(join(dir,'anchor.db'),{create:true});const as=inboxAnchorScope('t','sink','sum-v1',b(0));anchor.provisionEmpty(as,{version:0,head:genesis(as)});
+ const inbox=new AnchoredInbox({db:sink,anchor,tenantId:'t',consumerId:'sink',reducerId:'sum-v1',initialState:b(0),reduce:(s,p)=>b(Number(s)+Number(p)),privateKey:keys.privateKey});
+ const supervisor=new DeliverySupervisor({maxConcurrent:1,timeoutMs:1000,routes:[{provider:adaptDeliveryProvider(db),scope,consumerId:'sink',owner:'worker',ttlMs:2000,consumerPublicKey:keys.publicKey,send:x=>inbox.accept(x)}]});
+ const round=await supervisor.runRound();assert.equal(round.results[0].page.results[0].status,'acknowledged');assert.equal(inbox.readState().state.toString(),'5');assert.equal(anchor.read(as).version,1);assert.deepEqual((await supervisor.runRound()).results[0].page.results,[]);supervisor.stop();
+ }finally{for(const c of [db,sink,anchor])try{c?.close()}catch{}rmSync(dir,{recursive:true,force:true})}
+});

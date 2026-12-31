@@ -1,0 +1,213 @@
+{
+  "schema": "atto.abstract-untrusted-task-budget.v1",
+  "status": "PROPOSED_MODEL_VECTORS_ONLY",
+  "scope": "Abstract logical task quotas and physical dispatch. Tick and charge units are normalized model observations, not wall-clock timing guarantees. No compiled-guest or backend receipt is implied.",
+  "source_model": {
+    "repository": "atto-lang/atto-source.java",
+    "pr": 2375,
+    "head": "f4aa895d0702cb48a549d6447ec721e0089556b6",
+    "path": "formal/untrusted-task-budget-model.mjs"
+  },
+  "initial": {
+    "phase": "ready",
+    "carrier": -1,
+    "now": 0,
+    "deadline": 3,
+    "fuel": 2,
+    "cpu": 2,
+    "usedFuel": 0,
+    "usedCpu": 0
+  },
+  "event_semantics": {
+    "dispatch0/dispatch1": "Acquire carrier if ready/suspended and live; exhausted quota fails closed; rejected if running or terminal.",
+    "fuel/cpu": "Debit one unit of the named quota on an admitted segment; fail if already exhausted.",
+    "yield": "Release physical carrier while retaining logical quotas/deadline.",
+    "tick": "Advance abstract wall time; expire live task at its original deadline, even suspended.",
+    "cancel": "Terminal failure and carrier release.",
+    "finish": "Terminal success and carrier release."
+  },
+  "observation_contract": "Adapters must emit trusted runtime observations for every event and state, identify source SHA, test command, guest fixture and backend; rejected events leave state unchanged. Compare full ordered observations, including terminality and accounting, not merely final success. An unsupported or absent adapter is NOT_EXECUTED.",
+  "backend_evidence": {
+    "java": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "rs": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "hdl": "NOT_EXECUTED"
+  },
+  "cases": [
+    {
+      "name": "migration-preserves-both-budgets",
+      "events": [
+        "dispatch0",
+        "fuel",
+        "cpu",
+        "yield",
+        "dispatch1",
+        "finish"
+      ],
+      "expected": {
+        "phase": "done",
+        "carrier": -1,
+        "now": 0,
+        "deadline": 3,
+        "fuel": 1,
+        "cpu": 1,
+        "usedFuel": 1,
+        "usedCpu": 1
+      }
+    },
+    {
+      "name": "exhausted-fuel-rejects-redispatch",
+      "events": [
+        "dispatch0",
+        "fuel",
+        "fuel",
+        "yield",
+        "dispatch1"
+      ],
+      "expected": {
+        "phase": "failed",
+        "carrier": -1,
+        "now": 0,
+        "deadline": 3,
+        "fuel": 0,
+        "cpu": 2,
+        "usedFuel": 2,
+        "usedCpu": 0
+      }
+    },
+    {
+      "name": "exhausted-cpu-rejects-redispatch",
+      "events": [
+        "dispatch0",
+        "cpu",
+        "cpu",
+        "yield",
+        "dispatch1"
+      ],
+      "expected": {
+        "phase": "failed",
+        "carrier": -1,
+        "now": 0,
+        "deadline": 3,
+        "fuel": 2,
+        "cpu": 0,
+        "usedFuel": 0,
+        "usedCpu": 2
+      }
+    },
+    {
+      "name": "suspended-wall-deadline",
+      "events": [
+        "dispatch0",
+        "yield",
+        "tick",
+        "tick",
+        "tick",
+        "dispatch1"
+      ],
+      "expected": {
+        "phase": "failed",
+        "carrier": -1,
+        "now": 3,
+        "deadline": 3,
+        "fuel": 2,
+        "cpu": 2,
+        "usedFuel": 0,
+        "usedCpu": 0
+      },
+      "rejected_indices": [
+        5
+      ]
+    },
+    {
+      "name": "cancel-fences-redispatch",
+      "events": [
+        "dispatch0",
+        "yield",
+        "cancel",
+        "dispatch1"
+      ],
+      "expected": {
+        "phase": "failed",
+        "carrier": -1,
+        "now": 0,
+        "deadline": 3,
+        "fuel": 2,
+        "cpu": 2,
+        "usedFuel": 0,
+        "usedCpu": 0
+      },
+      "rejected_indices": [
+        3
+      ]
+    },
+    {
+      "name": "no-work-beyond-fuel",
+      "events": [
+        "dispatch0",
+        "fuel",
+        "fuel",
+        "fuel"
+      ],
+      "expected": {
+        "phase": "failed",
+        "carrier": -1,
+        "now": 0,
+        "deadline": 3,
+        "fuel": 0,
+        "cpu": 2,
+        "usedFuel": 2,
+        "usedCpu": 0
+      }
+    },
+    {
+      "name": "single-physical-carrier",
+      "events": [
+        "dispatch0",
+        "dispatch1",
+        "yield",
+        "dispatch1",
+        "finish"
+      ],
+      "expected": {
+        "phase": "done",
+        "carrier": -1,
+        "now": 0,
+        "deadline": 3,
+        "fuel": 2,
+        "cpu": 2,
+        "usedFuel": 0,
+        "usedCpu": 0
+      },
+      "rejected_indices": [
+        1
+      ]
+    },
+    {
+      "name": "deadline-not-renewed-on-migration",
+      "events": [
+        "dispatch0",
+        "tick",
+        "yield",
+        "dispatch1",
+        "tick",
+        "tick"
+      ],
+      "expected": {
+        "phase": "failed",
+        "carrier": -1,
+        "now": 3,
+        "deadline": 3,
+        "fuel": 2,
+        "cpu": 2,
+        "usedFuel": 0,
+        "usedCpu": 0
+      }
+    }
+  ]
+}

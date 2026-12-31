@@ -1,0 +1,13 @@
+# Actor reference lifetime guard model (candidate)
+
+Companion to #946 (extent/alignment) and atto-common-source #26, atto-borrow-checker.rs #19. This is a declarative guard model, not an inductive transition-system proof or executable compiler refinement. The trusted witness is an assumption, not constructed from guest fields. Origin denotes full tenant/actor domain, independently of actor incarnation and allocation slot/generation. For reclamation, the pin/callback/frame counters must be complete, atomically synchronized, and include any other outstanding references via the pin accounting. STOP must separately prevent new admission. Reuse requires retirement at maximum generation; the arithmetic lemma alone does not implement retirement.
+
+Local execution of exact Git blob 9b597100f4261713123af1cd053e203d59017cff: 15 UNSAT guard violations, 2 SAT positive controls, 7 SAT weakened-guard controls. No physical or concurrent runtime qualification. Bounds/alignment/type checks are separate obligations, not removed by this model.
+
+Backend refinement: check actual emitted loads, scratch turn exit, await frame capture and resume, same numeric handle from different actor, restart ABA, slot recycle and wrap retirement, STOP with outstanding callback or pin. Run exact positive and negative source fixtures, compiler artifact receipts, allocator counters and sanitizer lanes when supported. Do not require shared binary reference encoding. Distinguish scalar registers/physical spills, logical frame budget, scratch, persistent heap and sidecar metadata. No backend is promoted by this proof.
+
+## Bounded transition exploration
+
+Exact readback of model blob b66cc6235e07016e333e4cf332326c4168a08d29. Executed the reference function in a local JS isolate: 1,016 reachable states, 2,876 accepted transitions, 10,332 denied transitions, 65,024 admission comparisons and seven mutation witnesses. The finite model uses one allocation slot, one frame, one pin and one callback, two actor incarnations, two allocation generations and four scratch epochs. It tests two possible owner identities, not simultaneous two-actor execution. Raw scratch tokens expire on suspension; resume issues a new scratch epoch, not a revival of the prior token. Actor restart also fences all former tokens. Bounded model only: actual Node CI, runtime lock atomicity, frame capture lowering, concurrent actors and physical stack/heap reclamation are not qualified by this result.
+
+The byte-u32 capacity proof in #946 assumes a capacity representable in u32. Actual borrow checker #19 permits an exclusive end of 2^32 in u64, so do not narrow that exclusive end or reject it merely for exceeding UINT32_MAX. Test the full-span boundary in a distinct profile.

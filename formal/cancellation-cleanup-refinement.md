@@ -1,0 +1,5 @@
+# Cancellation cleanup refinement
+
+This bounded model separates cancellation request, loan release, resource destruction and terminal publication. The abstract lifecycle sees cancellation only when cleanup is complete. Intermediate cleanup steps stutter under the projection; wakeups after cancellation request are inert even before terminal publication. The actor turn remains held until terminal publication. A restart may occur only after that publication, and wake tickets must match the active incarnation and suspension serial.
+
+Scope: two incarnations, at most two suspension tickets per incarnation, one already-admitted local loan, one owned resource. The transition relation is sequentially interleaved, not a concurrent memory-ordering proof. Repeated commands and stale tickets are enumerated. No fairness or guaranteed termination claim; cleanup progress depends on scheduler and resource assumptions. This does not determine language borrow admission, certify generated code or prove physical allocation freedom. Each backend must independently refine the model with real continuation and destructor traces.

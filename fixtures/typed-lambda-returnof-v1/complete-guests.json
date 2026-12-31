@@ -1,0 +1,200 @@
+{
+  "schema": "atto.typed-callable-complete-guests-v1",
+  "status": "TARGET_NOT_EXECUTED",
+  "normative_reference": "atto-lang/atto-spec#397",
+  "requirements": [
+    "Run the actual production compiler on the exact source, not a host emulation.",
+    "For native profiles link and run the program-specific artifact with runtime JIT disabled.",
+    "For positive cases compare return, stdout and panic; for negative cases require a compiler diagnostic and no artifact.",
+    "Do not classify a WASM result as native AOT or a reference-model pass as compiler parity.",
+    "If a backend has a documented restricted profile, report unsupported rather than silently changing the source."
+  ],
+  "backend_status": {
+    "java": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "rs": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "atto": "NOT_EXECUTED",
+    "hdl": "NOT_EXECUTED",
+    "realtime": "NOT_EXECUTED"
+  },
+  "positive": [
+    {
+      "id": "typed-unary-style-1",
+      "source": "pub fnc main(): int { const f = |int x| : int -> x + 1; return f(41); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "typed-unary-style-2",
+      "source": "pub fnc main(): int { const f = |int x| => int -> x + 1; return f(41); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "typed-unary-style-3",
+      "source": "pub fnc main(): int { const f = |int x| -> <int> x + 1; return f(41); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "typed-unary-style-4",
+      "source": "pub fnc main(): int { const f = |int x| -> (int) x + 1; return f(41); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "typed-unary-style-5",
+      "source": "pub fnc main(): int { const f = |int x| -> int { return x + 1; }; return f(41); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "nullary-style-1",
+      "source": "pub fnc main(): int { const f = -> 42; return f(); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "nullary-style-2",
+      "source": "pub fnc main(): int { const f = -> { return 42; }; return f(); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "nullary-style-3",
+      "source": "pub fnc main(): int { const f = { -> return 42; }; return f(); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "nullary-style-4",
+      "source": "pub fnc main(): int { const f = -> <int> 42; return f(); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "nullary-style-5",
+      "source": "pub fnc main(): int { const f = -> (int) 42; return f(); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "grouped-infix",
+      "source": "pub fnc main(): int { const f = |int x| -> (x) + 1; return f(41); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "grouped-product",
+      "source": "pub fnc main(): int { const f = |int x| -> (x) * 2; return f(21); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "parameter-order",
+      "source": "pub fnc main(): int { const f = |int x, int y| -> <int> x * 10 + y; return f(4, 2); }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    },
+    {
+      "id": "returnof-alias",
+      "source": "fnc xyz(): int { return 42; } denote type R = ReturnOf<xyz>; pub fnc main(): int { const R answer = 42; return answer; }",
+      "expect": {
+        "return": 42,
+        "stdout": "",
+        "panic": false
+      }
+    }
+  ],
+  "negative": [
+    {
+      "id": "wrong-result",
+      "source": "pub fnc main(): int { const f = -> <int> true; return f(); }",
+      "expect": {
+        "rejected": true,
+        "artifact": false,
+        "diagnostic_category": "incompatible result"
+      }
+    },
+    {
+      "id": "wrong-grouped-result",
+      "source": "pub fnc main(): int { const f = -> (int) true; return f(); }",
+      "expect": {
+        "rejected": true,
+        "artifact": false,
+        "diagnostic_category": "incompatible result"
+      }
+    },
+    {
+      "id": "malformed-annotation",
+      "source": "pub fnc main(): int { const f = -> (1 + 2) 42; return f(); }",
+      "expect": {
+        "rejected": true,
+        "artifact": false,
+        "diagnostic_category": "invalid result type"
+      }
+    },
+    {
+      "id": "wrong-arity",
+      "source": "pub fnc main(): int { const f = -> 42; return f(1); }",
+      "expect": {
+        "rejected": true,
+        "artifact": false,
+        "diagnostic_category": "arity mismatch"
+      }
+    },
+    {
+      "id": "missing-argument",
+      "source": "pub fnc main(): int { const f = |int x| -> <int> x; return f(); }",
+      "expect": {
+        "rejected": true,
+        "artifact": false,
+        "diagnostic_category": "arity mismatch"
+      }
+    }
+  ]
+}

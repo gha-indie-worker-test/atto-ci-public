@@ -1,0 +1,15 @@
+pub susp fnc main(): int {
+  val Channel<int> amount = Channel.new<int>(1);
+  val Channel<bool> approved = Channel.new<bool>(1);
+  val Channel<int> backup = Channel.new<int>(1);
+  writech amount, 3;
+  writech approved, false;
+  writech backup, 40;
+  const int count = await select<int> {
+    when<quorum=2>(amount >> val a, approved >> val ok, backup >> val b) -> 2;
+  };
+  const int remaining = await select<int> {
+    case backup >> val n -> n;
+  };
+  return count + remaining;
+}

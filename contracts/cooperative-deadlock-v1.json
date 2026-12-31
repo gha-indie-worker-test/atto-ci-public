@@ -1,0 +1,174 @@
+{
+  "schema": "atto.conformance.cooperative-deadlock.v1",
+  "status": "TARGET_GUEST_NOT_EXECUTED",
+  "authority": "https://github.com/atto-lang/atto-spec/blob/main/language/cooperative-deadlock-detection-v1.md",
+  "compile_cases": {
+    "mutex-async-lease-v1.json": [
+      "reject-guard-suspend", "reject-guard-ready-await",
+      "reject-guard-cooperate", "reject-nested-acquisition"
+    ],
+    "typed-actor-reply": {
+      "id": "reject-provable-serial-self-reply",
+      "kind": "compile_negative_probe",
+      "expected": "reject a self-request whose reply requires a later serial DATA turn",
+      "guest_artifact": false
+    }
+  },
+  "runtime_probes": [
+    {
+      "id": "nonparking-lock-contention",
+      "source_contract": "mutex-async-lease-v1.json#contention-nonparking",
+      "required_order": ["A_ACQUIRE", "B_PENDING", "C_PROGRESS", "A_RELEASE", "B_GRANTED", "B_RELEASE"],
+      "required": "Use two controlled carriers. C completes on B's carrier while B waits and while A still owns its guard."
+    },
+    {
+      "id": "logical-wait-cycles",
+      "required": "Reject the closing wait with a typed deadlock outcome and witness before committing that wait. Run with unrelated progress, including a cycle spanning scheduler instances in one admitted domain."
+    },
+    {
+      "id": "wait-lifecycle",
+      "required": "Race readiness and ownership handoff against registration, timeout, cancellation, and STOP. Cleanup settles only the live ticket; losing and stale notifications neither resume nor remove a newer waiter."
+    },
+    {
+      "id": "non-cycles",
+      "required": "Ready data, rt cooperate, ordinary contention, reused actor slots with new generations, external producers, and an independent select alternative produce no false cycle."
+    },
+    {
+      "id": "livelock-vs-progress",
+      "required": "A finite complete model can prove livelock using a reachable closed class of runnable transitions that cannot make semantic progress. A repeated trace prefix or a finite streak of yields is only a suspicion. Independent external completion and productive exits prevent a proof.",
+      "reference": "tests/cooperative-livelock-v1.test.mjs"
+    }
+  ],
+  "model_scenarios": [
+    {
+      "id": "self-reply",
+      "steps": [
+        {"op":"wait","waiter":"actor/5@2","epoch":1,"kind":"actor-reply","producer":"actor/5@2","expect":"deadlock","witness":["actor/5@2","actor/5@2"]}
+      ]
+    },
+    {
+      "id": "lock-contention-unrelated-progress",
+      "steps": [
+        {"op":"wait","waiter":"B","epoch":1,"kind":"lock","producer":"A","expect":"pending"},
+        {"op":"yield","waiter":"C","expect":"runnable"},
+        {"op":"settle","waiter":"B","epoch":1,"outcome":"granted","expect":"granted"}
+      ]
+    },
+    {
+      "id": "two-lock-cycle",
+      "steps": [
+        {"op":"wait","waiter":"A","epoch":1,"kind":"lock","producer":"B","expect":"pending"},
+        {"op":"wait","waiter":"B","epoch":1,"kind":"lock","producer":"A","expect":"deadlock","witness":["B","A","B"]},
+        {"op":"settle","waiter":"A","epoch":1,"outcome":"granted","expect":"granted"}
+      ]
+    },
+    {
+      "id": "mixed-cycle-across-schedulers",
+      "steps": [
+        {"op":"wait","waiter":"pool1/A","epoch":1,"kind":"future","producer":"pool2/B","expect":"pending"},
+        {"op":"wait","waiter":"pool2/B","epoch":1,"kind":"actor-reply","producer":"pool2/C","expect":"pending"},
+        {"op":"yield","waiter":"unrelated","expect":"runnable"},
+        {"op":"wait","waiter":"pool2/C","epoch":1,"kind":"lock","producer":"pool1/A","expect":"deadlock","witness":["pool2/C","pool1/A","pool2/B","pool2/C"]},
+        {"op":"settle","waiter":"pool2/B","epoch":1,"outcome":"cancelled","expect":"cancelled"},
+        {"op":"settle","waiter":"pool1/A","epoch":1,"outcome":"ready","expect":"ready"}
+      ]
+    },
+    {
+      "id": "ready-and-independent-alternatives",
+      "steps": [
+        {"op":"wait","waiter":"A","epoch":1,"kind":"future","producer":"A","ready":true,"expect":"ready"},
+        {"op":"wait","waiter":"A","epoch":2,"kind":"select","producer":"B","alternative":true,"expect":"pending"},
+        {"op":"wait","waiter":"B","epoch":1,"kind":"future","producer":"A","expect":"pending"},
+        {"op":"settle","waiter":"A","epoch":2,"outcome":"timeout","expect":"timeout"},
+        {"op":"settle","waiter":"B","epoch":1,"outcome":"ready","expect":"ready"},
+        {"op":"wait","waiter":"A","epoch":3,"kind":"future","expect":"pending"},
+        {"op":"settle","waiter":"A","epoch":3,"outcome":"ready","expect":"ready"}
+      ]
+    },
+    {
+      "id": "handoff-and-stale-notifications",
+      "steps": [
+        {"op":"wait","waiter":"B@1","epoch":1,"kind":"lock","producer":"A","expect":"pending"},
+        {"op":"wait","waiter":"C","epoch":1,"kind":"lock","producer":"A","expect":"pending"},
+        {"op":"settle","waiter":"B@1","epoch":1,"outcome":"granted","expect":"granted"},
+        {"op":"retarget","waiter":"C","epoch":1,"producer":"B@1","expect":"pending"},
+        {"op":"wait","waiter":"A","epoch":1,"kind":"future","producer":"C","expect":"pending"},
+        {"op":"wait","waiter":"B@1","epoch":2,"kind":"actor-reply","producer":"A","expect":"deadlock","witness":["B@1","A","C","B@1"]},
+        {"op":"settle","waiter":"C","epoch":1,"outcome":"cancelled","expect":"cancelled"},
+        {"op":"wait","waiter":"C","epoch":2,"kind":"lock","producer":"B@2","expect":"pending"},
+        {"op":"settle","waiter":"C","epoch":1,"outcome":"granted","expect":"stale"},
+        {"op":"retarget","waiter":"C","epoch":1,"producer":"A","expect":"stale"},
+        {"op":"settle","waiter":"C","epoch":2,"outcome":"stopped","expect":"stopped"},
+        {"op":"settle","waiter":"A","epoch":1,"outcome":"ready","expect":"ready"}
+      ]
+    },
+    {
+      "id": "cycle-on-retarget",
+      "steps": [
+        {"op":"wait","waiter":"A","epoch":1,"kind":"lock","producer":"B","expect":"pending"},
+        {"op":"wait","waiter":"C","epoch":1,"kind":"future","producer":"A","expect":"pending"},
+        {"op":"retarget","waiter":"A","epoch":1,"producer":"C","expect":"deadlock","witness":["A","C","A"]},
+        {"op":"settle","waiter":"A","epoch":1,"outcome":"granted","expect":"stale"},
+        {"op":"settle","waiter":"C","epoch":1,"outcome":"ready","expect":"ready"}
+      ]
+    },
+    {
+      "id": "bounded-admission-rollback",
+      "capacity": 1,
+      "steps": [
+        {"op":"wait","waiter":"A","epoch":1,"kind":"lock","producer":"B","expect":"pending"},
+        {"op":"wait","waiter":"C","epoch":1,"kind":"lock","producer":"B","expect":"capacity"},
+        {"op":"settle","waiter":"A","epoch":1,"outcome":"granted","expect":"granted"},
+        {"op":"wait","waiter":"C","epoch":2,"kind":"lock","producer":"B","expect":"pending"},
+        {"op":"settle","waiter":"C","epoch":2,"outcome":"cancelled","expect":"cancelled"}
+      ]
+    }
+  ],
+  "backend_guest_evidence": {
+    "atto-source.llvm": "NOT_EXECUTED",
+    "atto-source.cranelift": "NOT_EXECUTED",
+    "atto-source.net": "NOT_EXECUTED"
+  },
+  "scoped_backend_probes": {
+    "atto-source.llvm": {
+      "id": "closed-channel-join-cycle",
+      "case": "logical-wait-cycles",
+      "test": "native_closed_channel_join_deadlock_aot",
+      "source": "tests/fixtures/native-closed-channel-join-cycle.atto",
+      "required": "Compile a closed two-activation channel and child-join cycle at O0 and O2. Exercise both edge orders and require a DeadlockDetectedError diagnostic with the exact roles and wait kinds. The matched channel-and-join control must complete normally.",
+      "coverage": "One scheduler, direct channel wait and scalar child join.",
+      "receipt": {
+        "status": "PASS_SCOPED_COMPILED_GUEST",
+        "tested_head": "6cfb3d40cd97b75aca5e96a4db103e80c96016e8",
+        "tested_tree": "e5be94a764f9d38afa75147bab1e56e286436863",
+        "merged_commit": "0fe6eb8593770486e979b23d42b7c0b7c17648fb",
+        "merged_tree": "e5be94a764f9d38afa75147bab1e56e286436863",
+        "source_pr": "https://github.com/atto-lang/atto-source.llvm/pull/2442",
+        "run_job": "https://github.com/sonus-auris/sonus-auris-e2e/actions/runs/49599884088/job/152739950376",
+        "toolchain": "LLVM 19 / Ubuntu 24.04",
+        "tests": [
+          "native_source_continuation_aot",
+          "native_closed_channel_join_deadlock_aot"
+        ],
+        "optimizations": [
+          "O0",
+          "O2"
+        ],
+        "carrier_modes": [
+          "caller-driven",
+          "two-carrier"
+        ],
+        "controls": [
+          "both wait orders",
+          "transfer before join",
+          "preissued send before join"
+        ],
+        "runtime_sanitizers": [
+          "GCC ASan/UBSan",
+          "Clang ASan/UBSan"
+        ],
+        "remaining": "General wait graphs, cross-scheduler cycles, actor replies, select alternatives, distributed progress, global deadlock/livelock freedom and other backends remain unqualified."
+      }
+    }
+  }
+}

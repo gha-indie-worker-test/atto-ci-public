@@ -1,0 +1,24 @@
+// A18: cancelling the calling task unwinds every admitted child first.
+fnc spin(int x): Future<int> {
+  let Future<int> t = task {
+    defer stdio.stdout.write("c");
+    loop { rt cooperate; }
+    return x;
+  };
+  return t;
+}
+pub susp fnc main(): void {
+  let Future<void> parent = task {
+    val r = await Future.map_limit([1, 2, 3], 2, spin);
+    stdio.stdout.write("never");
+    return;
+  };
+  let mut int i = 0;
+  while i < 20 {
+    rt cooperate;
+    i = i + 1;
+  }
+  parent.cancel();
+  stdio.stdout.write(await parent.get_done());
+  stdio.stdout.write("|end");
+}

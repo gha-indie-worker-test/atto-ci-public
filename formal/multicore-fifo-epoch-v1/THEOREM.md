@@ -1,0 +1,9 @@
+# Parameterized FIFO waiting bound (reference theorem)
+
+For any finite N >= 1 and W >= 1, assume a FIFO ready queue of at most N distinct actor identities. Each atomic epoch dispatches min(W, queue length) distinct head entries, and every requeue and wake appends at the tail. The target remains continuously runnable until selected. Epochs terminate; no priority bypass, affinity override, or stalled worker reduces the dispatch count.
+
+Let r be the number of predecessors of the target at the start of an epoch. Initially 0 <= r <= N-1. If r < W, the target is dispatched in this epoch. Otherwise W predecessors are removed, and appending arrivals cannot increase the number of predecessors. Without cancellation, r' = r-W; with predecessor cancellation, 0 <= r' <= r-W. By induction after k missed epochs, r_k <= r_0-kW, so the number of missed complete epochs is at most floor(r_0/W) <= floor((N-1)/W) = ceil(N/W)-1. The bound is tight when all N actors start ready, the target is last, and there are no predecessor cancellations.
+
+This is a parameterized mathematical proof conditional on the abstract dispatch contract, not a wall-clock guarantee. A production scheduler must demonstrate bounded safepoint latency, physical release before requeue, worker availability, non-bypass or independently bounded bypass, and sufficient independently progressing I/O and CONTROL resources. The interleaving checker establishes safety only for a fixed finite atomic-transition model; it does not establish weak-memory correctness or scheduler liveness without fairness assumptions.
+
+Production trace acceptance: compare stable actor identity/incarnation, worker claim, dispatch, queue publication, wake, cancellation request, physical retirement and I/O/CONTROL progress. Require independent genuine multicore overlap and actual emitted guest code without explicit yield. Do not promote any backend from reference evidence alone.

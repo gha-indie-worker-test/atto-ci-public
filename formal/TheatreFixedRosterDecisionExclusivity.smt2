@@ -1,0 +1,53 @@
+; Unbounded integer quorum intersection for a fixed enrolled roster.
+; Partition counts: neither, commit only, abort only, both.
+; Durable exclusive voting means the both count is zero.
+(set-logic QF_LIA)
+(declare-const n Int)
+(declare-const c Int)
+(declare-const a Int)
+(declare-const both Int)
+(declare-const neither Int)
+(assert (and (>= n 1) (>= c 0) (>= a 0) (>= both 0) (>= neither 0)
+ (= n (+ c a both neither))))
+; 1 impossible opposite majority certificates
+(push)
+(assert (= both 0))
+(assert (> (* 2 (+ c both)) n))
+(assert (> (* 2 (+ a both)) n))
+(check-sat)
+(pop)
+; 2 one valid commit majority is possible
+(push)
+(assert (= both 0))
+(assert (> (* 2 c) n))
+(check-sat)
+(pop)
+; 3 lost durable exclusivity admits conflicting certificates
+(push)
+(assert (> both 0))
+(assert (> (* 2 (+ c both)) n))
+(assert (> (* 2 (+ a both)) n))
+(check-sat)
+(pop)
+; 4 weakened half-quorum, even roster: conflict possible
+(push)
+(assert (= both 0))
+(assert (>= (* 2 c) n))
+(assert (>= (* 2 a) n))
+(check-sat)
+(pop)
+; 5 any two strict majorities necessarily share a voter
+(push)
+(assert (> (* 2 (+ c both)) n))
+(assert (> (* 2 (+ a both)) n))
+(assert (<= both 0))
+(check-sat)
+(pop)
+; 6 exact two minority partitions cannot both be promoted
+(push)
+(assert (= both 0))
+(assert (< (* 2 c) n))
+(assert (< (* 2 a) n))
+(assert (= neither 0))
+(check-sat)
+(pop)

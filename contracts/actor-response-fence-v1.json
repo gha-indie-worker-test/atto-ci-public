@@ -1,0 +1,341 @@
+{
+  "schema": "atto.actor-response-fence.v1",
+  "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+  "extends": "contracts/actor-trace-v2.json",
+  "scope": "One already-admitted unary request; synchronous ownership materialization and error-formatting reentrancy; receipt terminality, not physical worker quiescence. Includes reservation versus transport handoff and ambiguous result publication; no distributed exactly-once delivery claim.",
+  "candidate": "https://github.com/atto-lang/atto-source.js/pull/359",
+  "required_scenarios": [
+    {
+      "id": "recursive_claim_or_done_during_copy",
+      "expect": "Both rejected; copy failure leaves receipt unclaimed and retryable."
+    },
+    {
+      "id": "revoke_during_copy",
+      "expect": "Late copy success cannot claim the receipt."
+    },
+    {
+      "id": "revoke_during_error_format",
+      "expect": "No late failure or success result after terminal revocation."
+    },
+    {
+      "id": "successful_single_reply",
+      "expect": "Exactly one owned response after done, duplicates inert."
+    },
+    {
+      "id": "failed_single_reply",
+      "expect": "Exactly one failure; later success inert."
+    }
+  ],
+  "native_mapping": "Use deterministic fault injection at equivalent copy/ownership-transfer, callback, cancellation and error-formatting boundaries. If a reentrant path is structurally impossible, submit checked unreachability evidence instead of marking the case passed.",
+  "evidence": {
+    "reference_model": "LOCAL_EXECUTED",
+    "states": 18,
+    "transitions": 144,
+    "trace_controls": 5,
+    "mutation_controls": 3,
+    "model_git_blob": "2c6c0f18016c062629c9fe926b2d56107b325508",
+    "compiled_guest_execution": "NOT_EXECUTED",
+    "backend_refinement": "NOT_PROVEN",
+    "full_aot": "NOT_VERIFIED",
+    "zero_gc": "NOT_VERIFIED"
+  },
+  "backend_status": {
+    "java": "NOT_VERIFIED",
+    "llvm": "NOT_VERIFIED",
+    "wasm": "NOT_VERIFIED",
+    "net": "NOT_VERIFIED",
+    "forge": "NOT_VERIFIED",
+    "rs": "NOT_VERIFIED",
+    "js": "NOT_VERIFIED",
+    "cranelift": "NOT_VERIFIED",
+    "hdl": "NOT_VERIFIED"
+  },
+  "required_receipt_fields": [
+    "backend",
+    "source_commit",
+    "source_tree",
+    "artifact_digest",
+    "subject",
+    "case_id",
+    "actual_terminal_outcome",
+    "settlement_count",
+    "executed_steps",
+    "reservation_count",
+    "transport_handoff_count",
+    "result_publication_attempt_count",
+    "physical_quiescence_status",
+    "running_quantum_count",
+    "retained_lease_count",
+    "physical_owner_count",
+    "retirement_ready",
+    "arena_release_count",
+    "owner_generation",
+    "logical_seal_status",
+    "queued_credit_refund_count",
+    "restart_generation"
+  ],
+  "notes": [
+    "Host-side adapter checks cannot certify native or compiled Atto guest behavior.",
+    "Terminal logical receipt does not authorize arena release; physical quiescence is separate.",
+    "Zero-step/no-runner results are NOT_EXECUTED."
+  ],
+  "delivery_gate_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "scope": "One host-side admitted receipt; reserve, dispatch, settle are separate phases. Observation of public readiness cannot acquire scheduling or settlement authority. Ignore or fail closed on pre-dispatch response; never resolve as successful.",
+    "required_scenarios": [
+      {
+        "id": "public_observer_no_authority",
+        "expect": "Readiness observer or callback cannot settle receipt or suppress dispatch."
+      },
+      {
+        "id": "pre_dispatch_result",
+        "expect": "Cannot settle as successful; reject or revoke according to transport policy."
+      },
+      {
+        "id": "close_before_dispatch",
+        "expect": "Zero posts, exactly one revocation, zero retained credit."
+      },
+      {
+        "id": "synchronous_post_failure",
+        "expect": "Exactly one failure, zero retained credit."
+      },
+      {
+        "id": "duplicate_result",
+        "expect": "At most one settlement and one credit refund."
+      }
+    ],
+    "reference": {
+      "git_blob": "04fcbbea8b0b7a1906037d17bcf0074535034b52",
+      "states": 14,
+      "transitions": 112,
+      "trace_controls": 5,
+      "mutation_controls": 4,
+      "execution": "LOCAL_EXECUTED_NODE_22_16_0"
+    },
+    "js_candidate": {
+      "pr": 359,
+      "head": "1a5446d36ff88945686319265d2cbbbd8a8538d3",
+      "evidence": "ADAPTED_HOST_COMPONENT_ONLY",
+      "limitations": "Pre-dispatch injected result now revokes session in candidate; native qualification pending."
+    },
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "publication_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "required_scenarios": [
+      {
+        "id": "synchronous_handoff_response",
+        "expect": "Legitimate synchronous result settles once after handoff begins."
+      },
+      {
+        "id": "ambiguous_result_post",
+        "expect": "After one publication attempt throws, revoke; never send contradictory second result; already settled receipt remains settled."
+      },
+      {
+        "id": "failed_handler_stale_authority",
+        "expect": "Handler authority revoked before error inspection, no late respond/done."
+      },
+      {
+        "id": "invalid_protocol_short_circuit",
+        "expect": "Invalid protocol never inspects subsequent fields."
+      }
+    ],
+    "reference": {
+      "git_blob": "8201ac9929a9788936a18a8cbb19cb7161ec1da8",
+      "states": 36,
+      "transitions": 324,
+      "trace_controls": 5,
+      "mutation_controls": 3,
+      "execution": "LOCAL_EXECUTED_NODE"
+    },
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "transport_lookup_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "scope": "Single reserved receipt; resolving a transport capability is not invoking it. Revalidate terminal state and exact receipt after any effectful lookup, before granting handoff authority.",
+    "required_scenarios": [
+      {
+        "id": "result_during_transport_lookup",
+        "expect": "Revoke; zero handoff invocations, zero retained credit."
+      },
+      {
+        "id": "close_during_transport_lookup",
+        "expect": "Zero handoff invocations and exactly one terminal settlement."
+      },
+      {
+        "id": "failed_transport_lookup",
+        "expect": "Throw or noncallable capability settles failure and refunds exactly once."
+      },
+      {
+        "id": "synchronous_result_after_invocation",
+        "expect": "Legitimate result allowed once invocation begins."
+      }
+    ],
+    "reference": {
+      "git_blob": "747d25775ad21a6b435fd661e788a2bf6a5f98f9",
+      "states": 9,
+      "transitions": 81,
+      "trace_controls": 6,
+      "mutation_controls": 3,
+      "execution": "LOCAL_EXECUTED_NODE_22_16_0"
+    },
+    "js_candidate": {
+      "pr": 359,
+      "head": "1a5446d36ff88945686319265d2cbbbd8a8538d3",
+      "evidence": "ADAPTED_HOST_COMPONENT_ONLY"
+    },
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "physical_retirement_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "scope": "Retain physical owner identities through logical scheduler fault/closure until all active quanta and explicit continuation leases release. Reclamation requires separate backend-specific physical memory evidence.",
+    "required_scenarios": [
+      {
+        "id": "fault_while_multiple_owners_retained",
+        "expect": "No pinned owner identity removed; independent final lease release removes only its owner."
+      },
+      {
+        "id": "fault_during_quantum",
+        "expect": "Running owner remains present through error observation and unwind."
+      },
+      {
+        "id": "last_pin_release",
+        "expect": "Retirement-ready only after terminal closure and zero running quanta, owners and leases."
+      },
+      {
+        "id": "no_reactivation_after_fault",
+        "expect": "No new generation, dispatch or retained lease after closure."
+      },
+      {
+        "id": "ordinary_close_with_live_lease",
+        "expect": "Close cannot claim readiness with live lease."
+      }
+    ],
+    "reference": {
+      "subject": "reference_model",
+      "states": 54,
+      "transitions": 486,
+      "trace_controls": 5,
+      "mutation_controls": 3,
+      "backend_execution": "NOT_EXECUTED",
+      "execution": "ADAPTED_V8_REFERENCE_MODEL_ONLY"
+    },
+    "js_candidate": {
+      "pr": 359,
+      "head": "dde6ccda50eff3a39fd61bae527df4025746ec56",
+      "evidence": "ADAPTED_HOST_COMPONENT_ONLY"
+    },
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "owner_seal_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "scope": "Per-owner retirement while scheduler remains live. Logical seal purges old work immediately; physical pins retain identity until last release; a new generation requires a strictly newer epoch.",
+    "required_scenarios": [
+      {
+        "id": "seal_with_live_leases",
+        "expect": "Retirement accepted; all old-generation DATA, CONTROL, suspension, completion and retain admissions denied."
+      },
+      {
+        "id": "seal_refunds_queued_credit",
+        "expect": "Queued and staged work removed, peer can continue while old owner remains pinned."
+      },
+      {
+        "id": "independent_retiring_owners",
+        "expect": "Each owner drains independently, including a running quantum plus separate pinned owner."
+      },
+      {
+        "id": "restart_after_final_pin",
+        "expect": "No same-epoch reuse; strictly newer epoch only after owner identity removed."
+      },
+      {
+        "id": "fault_after_seal",
+        "expect": "Closed scheduler never reopens owner even after final physical release."
+      }
+    ],
+    "reference": {
+      "subject": "reference_model",
+      "states": 36,
+      "transitions": 288,
+      "trace_controls": 5,
+      "mutation_controls": 3,
+      "backend_execution": "NOT_EXECUTED",
+      "execution": "ADAPTED_V8_REFERENCE_MODEL_ONLY"
+    },
+    "js_candidate": {
+      "pr": 359,
+      "head": "f002fdd7d2ceb03871468972ed12806c52c48137",
+      "evidence": "ADAPTED_HOST_COMPONENT_ONLY"
+    },
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "completion_cleanup_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "scope": "Logical grant revocation and owner sealing before fallible transport detach; physical pins drain independently. Adapter assumes trusted scheduler seal succeeds; external port cleanup may fail.",
+    "required_scenarios": [
+      {
+        "id": "detach_throws",
+        "expect": "No retained logical grants or old-generation admission; keep physical owner until last pin."
+      },
+      {
+        "id": "bind_add_or_start_fails",
+        "expect": "Rollback binding; stale callback inert; later retry permitted."
+      },
+      {
+        "id": "reentrant_close_during_bind",
+        "expect": "No successful live binding after terminal closure."
+      },
+      {
+        "id": "reentrant_reservation_quota",
+        "expect": "Revalidate quota and closure after callback validation; cancel excess scheduler ticket."
+      }
+    ],
+    "reference": {
+      "subject": "reference_model",
+      "states": 30,
+      "transitions": 240,
+      "trace_controls": 5,
+      "mutation_controls": 3,
+      "backend_execution": "NOT_EXECUTED",
+      "execution": "ADAPTED_V8_REFERENCE_MODEL_ONLY"
+    },
+    "js_candidate": {
+      "pr": 359,
+      "head": "9521d1a8bd33bd19464ff02e8c36d581efc094f8",
+      "evidence": "ADAPTED_HOST_COMPONENT_ONLY"
+    },
+    "backend_refinement": "NOT_PROVEN"
+  },
+  "lifecycle_composition_extension": {
+    "status": "PROPOSED_REFERENCE_MODEL_ONLY",
+    "scope": "One actor identity, two incarnations, one queue slot, one active handler, one live external pin, at most two attempted sends and two lease tickets per incarnation. Logical notice and physical retirement are distinct; this candidate models replacement only after physical retirement.",
+    "required_scenarios": [
+      {
+        "id": "logical_notice_with_external_pin",
+        "expect": "Logical notice may precede release of external lifetime authority; no physical reclamation while a pin is live."
+      },
+      {
+        "id": "physical_reclamation_and_restart",
+        "expect": "Retire, settle handlers, release pin, successfully scrub and reclaim before replacement admission."
+      },
+      {
+        "id": "stale_lease_ticket",
+        "expect": "Both prior-incarnation and same-incarnation superseded lease tickets are inert."
+      },
+      {
+        "id": "stale_invocation_ticket",
+        "expect": "Both prior-incarnation and same-incarnation completed invocation tickets are inert."
+      }
+    ],
+    "reference": {
+      "git_blob": "aa74195ef68762ea0c604db3aa7520d688c110f8",
+      "execution": "LOCAL_EXECUTED_NODE_22_16_0",
+      "states": 312,
+      "transitions": 760,
+      "existential_drain_checks": 226,
+      "mutation_controls": 10,
+      "backend_execution": "NOT_EXECUTED"
+    },
+    "limitations": "Existential drain reachability, not universal liveness or fairness. Atomic abstract steps; no memory-model, actual scrub, full queue, native AOT or compiler-refinement claim. Each backend must map logical notification and physical release to its actual versioned contract.",
+    "backend_refinement": "NOT_PROVEN"
+  }
+}

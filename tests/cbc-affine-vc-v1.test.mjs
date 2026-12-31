@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import { checkVC } from '../formal/cbc-affine-vc-v1.mjs';
+function runChecks(check) {
+  const equal=(x,y)=>{if(JSON.stringify(x)!==JSON.stringify(y))throw Error(JSON.stringify({x,y}));};
+  const max="9223372036854775807";
+  const vc={version:1,theory:"affine-int-ge0",id:"CBC.withdraw.nonnegative",variables:["b","a"],assumptions:[["0","1","0"],["0","0","1"],[max,"-1","0"],[max,"0","-1"],["0","1","-1"]],goal:["0","1","-1"]};
+  let count=0;
+  const verify=(v,e,s)=>{equal(check(v,e).status,s);count++;};
+  const cert={kind:"combination",witness:["0","0"],weights:["0","0","0","0","1"]};
+  verify(vc,cert,"PROVEN");
+  verify({...vc,goal:[max,"-1","1"]},{...cert,weights:["0","1","1","0","0"]},"PROVEN");
+  verify({...vc,goal:["0","0","0"]},{...cert,weights:["0","0","0","0","0"]},"PROVEN");
+  verify({...vc,goal:["1","1","-1"]},cert,"PROVEN");
+  verify({...vc,assumptions:vc.assumptions.slice(0,4)},{kind:"counterexample",point:["0","1"]},"DISPROVED");
+  verify({...vc,goal:["0","-1","1"]},{kind:"counterexample",point:["50","8"]},"DISPROVED");
+  verify(vc,null,"UNKNOWN");
+  verify(vc,{...cert,weights:["0","0","0","0","-1"]},"INVALID");
+  verify(vc,{...cert,weights:["0","0","0","0","0"]},"INVALID");
+  verify(vc,{...cert,witness:["0","1"]},"INVALID");
+  verify({...vc,assumptions:[...vc.assumptions,["-1","-1","0"]]},{...cert,weights:[...cert.weights,"0"]},"INVALID");
+  verify(vc,{kind:"counterexample",point:["0","0"]},"INVALID");
+  verify(vc,{kind:"counterexample",point:["0","1"]},"INVALID");
+  verify({...vc,goal:["0","1","-01"]},cert,"INVALID");
+  verify({...vc,goal:["0","1","1e9"]},cert,"INVALID");
+  verify({...vc,goal:["0","1","9".repeat(81)]},cert,"INVALID");
+  verify({...vc,goal:["0","1"]},cert,"INVALID");
+  verify({...vc,variables:["b","b"]},cert,"INVALID");
+  verify({...vc,theory:"bitvector"},cert,"INVALID");
+  verify({...vc,assumptions:Array(65).fill(vc.goal)},cert,"INVALID");
+  verify(vc,{...cert,weights:["0","0","0","0"]},"INVALID");
+  verify(vc,{...cert,extra:true},"INVALID");
+  verify({...vc,goal:["0",,"-1"]},cert,"INVALID");
+  verify(vc,{...cert,weights:["0","0",,"0","1"]},"INVALID");
+  verify({...vc,variables:Array(17).fill("b")},cert,"INVALID");
+  verify(vc,{kind:"counterexample",point:[0,1]},"INVALID");
+  return count;
+}
+test('affine VC controls', () => { if (runChecks(checkVC) !== 26) throw Error('wrong case count'); });

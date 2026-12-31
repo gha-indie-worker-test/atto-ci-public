@@ -1,0 +1,25 @@
+// A08 + A18: item 2 fails; the endless sibling's defer runs before the
+// stage settles, and output is closed.
+susp fnc work(int x): int {
+  if x == 1; do
+    defer stdio.stdout.write("cleanup|");
+    loop { rt cooperate; }
+  fi
+  let mut int i = 0;
+  while i < 50 {
+    rt cooperate;
+    i = i + 1;
+  }
+  throw! Error("bad item");
+}
+pub susp fnc main(): void {
+  val Channel<int> input = Channel.new<int>(8);
+  val Channel<int> output = Channel.new<int>(8);
+  writech input, 1;
+  writech input, 2;
+  input.close();
+  val Future<int> stage = Future.map_limit(input, 2, work, output);
+  stdio.stdout.write(await Future.all_settled([stage]));
+  stdio.stdout.write("|closed=");
+  stdio.stdout.write(output.is_closed());
+}

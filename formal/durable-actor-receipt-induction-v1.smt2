@@ -1,0 +1,111 @@
+; Arbitrary integer payload and finite ledger projected onto one selected ID.
+; Other receipts are framed (unchanged by this atomic step). No storage, overflow,
+; distributed consensus, external effect, or implementation refinement proof.
+(set-logic QF_LIA)
+(declare-const other Int)
+(declare-const receipt Int)
+(declare-const work Int)
+(declare-const revision Int)
+(declare-const generation Int)
+(declare-const token Int)
+(declare-const payload Int)
+(declare-const active Bool)
+; 0 admit; 1 commit; 2 reply; 3 crash; 4 inspection/other stutter.
+(declare-const action Int)
+(assert (and (>= other 0) (>= receipt 0) (>= work 0)
+             (or (= receipt 0) (= work 0))
+             (= revision (+ other receipt))
+             (> generation 0) (> token 0) (> payload 0)
+             (<= 0 action) (<= action 4)))
+(define-fun commit () Bool
+  (and (= action 1) active (= generation token) (= work payload) (= receipt 0)))
+(define-fun admit () Bool
+  (and (= action 0) active (= receipt 0) (= work 0)))
+(define-fun replay () Bool
+  (and (= action 0) active (= receipt payload)))
+(define-fun reply () Bool
+  (and (= action 2) active (= generation token) (= receipt payload)))
+(define-fun crash () Bool (= action 3))
+(define-fun nextReceipt () Int (ite commit payload receipt))
+(define-fun nextWork () Int (ite (or commit crash) 0 (ite admit payload work)))
+(define-fun nextRevision () Int (ite commit (+ revision payload) revision))
+; Base: zero slots and sum. Mathematical finite-sum empty identity.
+(push)
+(assert (= other 0)) (assert (= receipt 0)) (assert (= work 0))
+(assert (distinct revision 0))
+(check-sat)
+(pop)
+; Inductive conservation of the sum (frame for all other IDs).
+(push)
+(assert (distinct nextRevision (+ other nextReceipt)))
+(check-sat)
+(pop)
+; All committed receipt identities remain immutable.
+(push)
+(assert (> receipt 0)) (assert (distinct nextReceipt receipt))
+(check-sat)
+(pop)
+; Committed and pending work cannot coexist on the same ID.
+(push)
+(assert (or (< nextReceipt 0) (< nextWork 0) (and (> nextReceipt 0) (> nextWork 0))))
+(check-sat)
+(pop)
+; A replay cannot apply the payload twice.
+(push)
+(assert replay) (assert (distinct nextRevision revision))
+(check-sat)
+(pop)
+; Generation mismatch cannot commit.
+(push)
+(assert commit) (assert (distinct generation token))
+(check-sat)
+(pop)
+; Conflicting payload cannot receive a replay result.
+(push)
+(assert replay) (assert (distinct receipt payload))
+(check-sat)
+(pop)
+; A reply requires matching committed payload and generation.
+(push)
+(assert reply)
+(assert (or (= receipt 0) (distinct receipt payload) (distinct generation token)))
+(check-sat)
+(pop)
+; Crash discards volatile work but retains durable state/receipt.
+(push)
+(assert crash)
+(assert (or (distinct nextWork 0) (distinct nextReceipt receipt) (distinct nextRevision revision)))
+(check-sat)
+(pop)
+; Without commit, no durable state mutation.
+(push)
+(assert (not commit))
+(assert (or (distinct nextReceipt receipt) (distinct nextRevision revision)))
+(check-sat)
+(pop)
+; Positive reachability controls.
+(push) (assert admit) (assert (= nextWork payload)) (check-sat) (pop)
+(push) (assert commit) (assert (= nextReceipt payload)) (check-sat) (pop)
+(push) (assert replay) (assert (= nextRevision revision)) (check-sat) (pop)
+; Mutants: duplicate effect, receipt-only partial commit, stale generation,
+; and replay without identity comparison.
+(push)
+(assert replay)
+(assert (distinct (+ revision payload) (+ other nextReceipt)))
+(check-sat)
+(pop)
+(push)
+(assert commit)
+(assert (distinct revision (+ other nextReceipt)))
+(check-sat)
+(pop)
+(push)
+(assert (= action 1)) (assert active) (assert (= work payload)) (assert (= receipt 0))
+(assert (distinct generation token)) (assert (not commit))
+(check-sat)
+(pop)
+(push)
+(assert (= action 0)) (assert active) (assert (> receipt 0))
+(assert (distinct receipt payload)) (assert (not replay))
+(check-sat)
+(pop)

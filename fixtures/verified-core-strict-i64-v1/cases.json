@@ -1,0 +1,1357 @@
+{
+  "schemaVersion": 1,
+  "profile": "verified-core-strict-i64-v1",
+  "description": "Candidate opt-in strict source proof contract. Unsupported profile is a coverage gap, not a passed negative. Expected values must execute on actual emitted target. Diagnostics must occur before artifact emission.",
+  "cases": [
+    {
+      "id": "bounded-add",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(Bounded x) -> int { return x + 1; } pub fnc main() -> int { return f(41); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "safe-scalar-div",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return 84 / 2; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "cast-safe",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return 42 as Bounded; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "unknown-add",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { return x + 1; } pub fnc main() -> int { return f(41); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "zero-div",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return 42 / 0; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "min-div",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return -9223372036854775808 / -1; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "eager-unused",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { val int n = 9223372036854775807+1; return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "unknown-cast",
+      "tier": "arithmetic",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> Bounded { return x as Bounded; } pub fnc main() -> int { return f(42); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "guard-nonzero",
+      "tier": "control-flow",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x != 0 { return 42 / x; } return 0; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "short-circuit",
+      "tier": "control-flow",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x != 0 && 42 / x > 0 { return 1; } return 42; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "stale-rebind",
+      "tier": "control-flow",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 1; x = 0; return 42 / x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "loop-counter",
+      "tier": "loops",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; while x < 42 { x = x + 1; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "loop-overflow",
+      "tier": "loops",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 0; while x >= 0 { x = x + 1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "loop-invariant",
+      "tier": "loops",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; while x <= 42 { x = x + 1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_REFINEMENT_BINDING"
+      }
+    },
+    {
+      "id": "boundary-bounded-return",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc twice(Small n) -> Bounded { return n+n; } pub fnc main() -> int { return twice(21); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "boundary-nested",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc twice(Small n) -> Bounded { return n+n; } fnc chain(Small n) -> Bounded { return twice(n); } pub fnc main() -> int { return chain(21); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "boundary-unit",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc pass(Duration n) -> Duration { return n; } pub fnc main() -> int { return pass(42<Second>)/1<Second>; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "boundary-safe-div",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc half(Small n) -> int { return 42/n; } pub fnc main() -> int { return half(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "boundary-safe-neg",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\ntype NegativeSmall = int where self >= -21 and self <= -1;\nfnc f(Small n) -> NegativeSmall { return -n; } pub fnc main() -> int { return f(1)+43; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "boundary-local",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc f(Small n) -> Bounded { val a=n+n; return a; } pub fnc main() -> int { return f(21); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "boundary-unsafe-mul",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc f(int n) -> int { return n*2; } pub fnc main() -> int { return f(21); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "boundary-unsafe-neg",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc f(int n) -> int { return -n; } pub fnc main() -> int { return f(-42); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "boundary-unsafe-div",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc f(int n) -> int { return 42/n; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "boundary-unused-unsafe-helper",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc f(int n) -> int { return n+1; } pub fnc main() -> int { return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "boundary-unused-unsafe-arg",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc choose(int a,int b) -> int { return a; } pub fnc main() -> int { return choose(42,9223372036854775807+1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "boundary-unproved-cast",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc f(int n) -> Bounded { return n::<Bounded>; } pub fnc main() -> int { return f(42); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "boundary-unbounded-return",
+      "tier": "boundaries",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Small = int where self >= 1 and self <= 21; type Duration = int where self >= 1 and self <= 42 and units in Second;\nfnc f(Small n) -> int { return -n; } pub fnc main() -> int { return f(1)+43; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "guard-tier-nonzero",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x != 0 { return 42 / x; } return 0; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "guard-tier-short-circuit",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x != 0 && 42 / x > 0 { return 1; } return 42; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "guard-tier-or",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x == 0 || 42 / x > 0 { return 42; } return 0; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "guard-tier-min-div",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x != 0 && x != -1 { return -9223372036854775808 / x; } return 42; } pub fnc main() -> int { return f(-1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "guard-tier-bounds",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x >= 1 && x <= 41 { return x+1; } return 0; } pub fnc main() -> int { return f(41); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "guard-tier-negation",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x > -9223372036854775808 { return -x; } return 0; } pub fnc main() -> int { return f(-42); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "guard-tier-wrong-branch",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x == 0 { return 42/x; } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "guard-tier-missing-minus-one",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x != 0 { return -9223372036854775808/x; } return 42; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "guard-tier-or-not-proof",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x) -> int { if x != 0 || x == 0 { return 42/x; } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "guard-tier-unrelated",
+      "tier": "guards",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int x, int y) -> int { if x != 0 { return 42/y; } return 42; } pub fnc main() -> int { return f(1,1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "lazy-helper-and-skips",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { return x; } fnc f(int x) -> int { if x != 0 && good(42/x) > 0 { return 1; } return 42; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "lazy-helper-or-skips",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { return x; } fnc f(int x) -> int { if x == 0 || good(42/x) > 0 { return 42; } return 0; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "lazy-helper-taken-branch",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { return x; } fnc f(int x) -> int { if x != 0 { return good(42/x); } return 0; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "lazy-helper-scoped-local",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { val y=x; return y; } fnc f(int x) -> int { if x != 0 { return good(42/x); } return 0; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "lazy-helper-nested-call",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { val y=x; return y; } fnc outer(int x) -> int { return good(x); } fnc f(int x) -> int { if x != 0 { return outer(42/x); } return 0; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "lazy-helper-right-evaluated",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { return x; } fnc f(int x) -> int { if x != 0 && good(42/x) == 42 { return 42; } return 0; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "lazy-helper-wrong-branch",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { return x; } fnc f(int x) -> int { if x == 0 { return good(42/x); } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "lazy-helper-unrelated-binding",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { return x; } fnc f(int x,int y) -> int { if x != 0 { return good(42/y); } return 42; } pub fnc main() -> int { return f(1,1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "lazy-helper-unused-argument",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc pick(int a,int b) -> int { return a; } fnc f(int x) -> int { if x != 0 { return pick(42, -9223372036854775808/x); } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "lazy-helper-or-not-proof",
+      "tier": "lazy-helpers",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc good(int x) -> int { return x; } fnc f(int x) -> int { if x != 0 || x == 0 { return good(42/x); } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "full-width-256",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return 256; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "256"
+      }
+    },
+    {
+      "id": "full-width-negative",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return -1; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "-1"
+      }
+    },
+    {
+      "id": "full-width-min",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return -9223372036854775808; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "-9223372036854775808"
+      }
+    },
+    {
+      "id": "full-width-max",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return 9223372036854775807; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "9223372036854775807"
+      }
+    },
+    {
+      "id": "full-width-max-add",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return 9223372036854775806 + 1; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "9223372036854775807"
+      }
+    },
+    {
+      "id": "full-width-min-div",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return -9223372036854775808 / 2; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "-4611686018427387904"
+      }
+    },
+    {
+      "id": "full-width-overflow",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return 9223372036854775807 + 1; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "full-width-underflow",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return -9223372036854775808 - 1; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "full-width-negation",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return -(-9223372036854775808); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "full-width-div-overflow",
+      "tier": "full-width",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { return -9223372036854775808 / -1; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "mutable-reassign",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 1; x = 42; return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "mutable-old-snapshot",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 42; val y = x; x = 0; return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "mutable-new-proof",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 0; x = 1; return 42/x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "mutable-refinement",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; x = x + 41; return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "mutable-helper",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = a; x = 42; return x; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "mutable-distinct-slots",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 1; let int y = x; x = 0; return 42/y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "mutable-zero",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 1; x = 0; return 42/x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "mutable-overflow",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let int x = 1; x = 9223372036854775807; return x+1; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "mutable-refinement-escape",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; x = 43; return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_REFINEMENT_BINDING"
+      }
+    },
+    {
+      "id": "mutable-discarded-unsafe",
+      "tier": "mutable-rebinding",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 0; x = 42/a; x = 42; return x; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "join-both-assign",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 0; if a == 0 { x = 1; } else { x = 2; } return 84/x; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "join-one-assign",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 1; if a == 0 { x = 2; } return 42/x; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "join-return-edge",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 0; if a == 0 { return 42; } else { x = 1; } return 42/x; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "join-old-snapshot",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 42; val y = x; if a == 0 { x = 0; } else { x = 1; } return y; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "join-nested",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a, int b) -> int { let int x = 0; if a == 0 { if b == 0 { x = 1; } else { x = 2; } } else { x = 1; } return 42/x; } pub fnc main() -> int { return f(0,0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "join-guard-after-join",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 0; if a == 0 { x = 1; } if x != 0 { return 42/x; } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "join-zero-arm",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 1; if a == 0 { x = 0; } return 42/x; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "join-overflow-arm",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = 1; if a == 0 { x = 9223372036854775807; } return x+1; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "join-stale-guard",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let int x = a; if x != 0 { x = 0; return 42/x; } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "join-refinement-arm",
+      "tier": "mutable-joins",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42;\nfnc f(int a) -> int { let Bounded x = 1; if a == 0 { x = 43; } return x; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_REFINEMENT_BINDING"
+      }
+    },
+    {
+      "id": "backedge-two-counters",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 && y < 42 { x = x + 1; y = y + 1; } return 42; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "backedge-ordered",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { x = x + 1; y = x; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "backedge-zero-trip",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 42; let Count y = 0; while x < 42 { x = x + 1; y = x; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "backedge-snapshot",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; val old = x; let Count y = 0; while x < 42 { x = x + 1; y = x; } return old + 41; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "backedge-helper",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\nfnc f(int a) -> int { let Bounded x = 1; let Count y = 0; while x < 42 { x = x + 1; y = x; } return x; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "backedge-nested",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; while x < 42 { let Bounded y = 1; while y < 42 { y = y + 1; } x = x + 1; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "backedge-stale-guard",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Count x = 1; let Count y = 1; while x > 0 { x = 0; y = 42/x; } return y; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "backedge-stale-header",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 1; while x < 42 { x = x + 1; y = 42/y; y = 0; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "backedge-refinement",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { x = x + 1; y = 43; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_REFINEMENT_BINDING"
+      }
+    },
+    {
+      "id": "backedge-overflow",
+      "tier": "loop-backedges",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let int y = 0; while x < 42 { x = x + 1; y = y + 1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "loop-audit-commented-write",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { x /* update */ = x + 1; y = x; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "loop-audit-nested-reset",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { let Bounded z = 1; while z < 42 { z = z + 1; } y = z; x = x + 1; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "loop-audit-sequential-rewrite",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { x = x + 1; y = 0; y = x; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "loop-audit-separate-snapshot",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { val old = x; x = x + 1; y = old; } return y + 1; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "loop-audit-repeated-helper",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\nfnc f(int a) -> int { let Bounded x = 1; let Count y = 0; while x < 42 { x = x + 1; y = x; } return y; } pub fnc main() -> int { val a = f(0); val b = f(1); return a; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "loop-audit-zero-trip-unchanged",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 42; let Count y = 42; while x < 42 { x = x + 1; y = x; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "loop-audit-comment-stale-header",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 1; while x < 42 { x = x + 1; y = 42/y; y /* hidden write */ = 0; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "loop-audit-nested-stale-header",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 1; while x < 42 { let Bounded z = 1; while z < 42 { y = 0; z = z + 1; } y = 42/y; x = x + 1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "loop-audit-discarded-overflow",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let int y = 0; while x < 42 { y = 9223372036854775807; y = y + 1; y = 0; x = x + 1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "loop-audit-nested-refinement",
+      "tier": "loop-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { let Bounded z = 1; while z < 42 { y = 43; z = z + 1; } x = x + 1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_REFINEMENT_BINDING"
+      }
+    },
+    {
+      "id": "array-first",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 7); return a[0]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-last",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(7, 42); return a[1]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-bounded-index",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\nfnc f(Index i) -> int { val a = Array.of(7, 42); return a[i]; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-guarded-index",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\nfnc f(int i) -> int { val a = Array.of(7, 42); if i >= 0 && i < 2 { return a[i]; } return 42; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-initializer-snapshot",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { let int x = 42; val a = Array.of(x, 7); x = 0; return a[0]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-distinct-receivers",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(1, 2); val b = Array.of(42); return b[0]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-negative-index",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 7); return a[-1]; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "array-one-past-end",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 7); return a[2]; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "array-stale-index",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 7); let int i = 0; i = 2; return a[i]; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "array-wrong-receiver",
+      "tier": "array-bounds",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\nfnc f(Index i) -> int { val a = Array.of(7, 42); val b = Array.of(42); if i < 2 { return b[i]; } return 42; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "array-audit-snapshot-branch",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { let int x = 42; val a = Array.of(x, 7); if x == 42 { x = 0; } return a[0]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-audit-read-after-loop",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(7, 42); let Index i = 0; while i < 1 { i = i + 1; } return a[i]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-audit-helper-init",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\nfnc f(int x) -> int { if x == 0 { return 7; } return 42; } pub fnc main() -> int { val a = Array.of(f(0), f(1)); return a[1]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-audit-independent-read",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(1, 42); val b = Array.of(42, 1); return a[1] + b[0] - 42; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-audit-fresh-guard",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\nfnc f(int i) -> int { val a = Array.of(42, 42); if i < 0 { return 42; } if i >= 2 { return 42; } return a[i]; } pub fnc main() -> int { return f(1); }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "array-audit-eager-unselected-overflow",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 9223372036854775807 + 1); return a[0]; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "array-audit-eager-unselected-divzero",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 1/0); return a[0]; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "array-audit-guard-invalidated",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\nfnc f(int p) -> int { val a = Array.of(42, 7); let int i = p; if i >= 0 && i < 2 { i = 2; return a[i]; } return 42; } pub fnc main() -> int { return f(0); }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "array-audit-return-escape",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 7); return a; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "array-audit-alias-escape",
+      "tier": "array-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Index = int where self >= 0 and self <= 1;\npub fnc main() -> int { val a = Array.of(42, 7); val b = a; return b[0]; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "exit-guard-break",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; while x < 43 { if x == 42 { break; } x = x+1; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-guard-continue",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Count x = 0; let Count y = 0; while x < 42 { x = x+1; if x < 42 { continue; } y = x; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-nested-nearest",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Bounded x = 1; let Count y = 0; while x < 42 { let Bounded z = 1; while z < 43 { if z == 42 { break; } z = z+1; } y = z; x = x+1; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-direct-break",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let int x = 42; while x > 0 { break; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-direct-continue",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Count x = 0; while x < 42 { x = x+1; continue; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-zero-trip",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Count x = 42; while x < 42 { if x == 0 { break; } x = x+1; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-stale-false-header",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let int x = 0; while x < 42 { if x == 0 { break; } x = x+1; } return 42/x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "exit-unsafe-guard",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let int x = 0; while x < 42 { if 42/x > 0 { break; } x = x+1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "exit-continue-overflow",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let int x = 0; while x >= 0 { if x == -1 { continue; } x = x+1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "exit-outside-break",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { break; return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "exit-outside-continue",
+      "tier": "loop-exits",
+      "source": "define dimension Time; define unit Second: Time; type Bounded = int where self >= 1 and self <= 42; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { continue; return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "exit-audit-break-snapshot",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; let Count y = 0; while x < 42 { x = x+1; y = x; if x == 42 { break; } } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-direct-written-break",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; while x < 42 { x = 42; break; } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-continue-snapshot",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; let Count y = 0; while x < 42 { x = x+1; y = x; if x < 42 { continue; } } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-nested-continue-nearest",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; let Count y = 0; while x < 1 { let Count z = 0; while z < 42 { z = z+1; if z < 42 { continue; } y = z; } x = x+1; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-outer-break-after-inner",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; let Count y = 0; while x < 42 { let Count z = 0; while z < 1 { z = z+1; continue; } y = 42; x = x+1; break; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-adjacent-guards",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; while x < 42 { x = x+1; if x == 42 { break; } if x < 42 { continue; } } return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-lazy-guard",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; while x < 42 { if x != 0 && 42/x == 1 { break; } x = x+1; } return 42; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-array-after-break",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { val a = Array.of(7, 42); let Count i = 0; while i < 1 { i = 1; break; } return a[1]; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "exit-audit-stale-index",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { val a = Array.of(42, 7); let Index i = 0; while i < 2 { if i == 0 { break; } i = i+1; } return a[i]; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "exit-audit-stale-divisor",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; while x < 42 { if x == 0 { break; } x = x+1; } return 42/x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNPROVEN"
+      }
+    },
+    {
+      "id": "exit-audit-unreachable-tail",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; while x < 42 { break; x = x+1; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "exit-audit-continue-unreachable-tail",
+      "tier": "exit-adversarial",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42; type Index = int where self >= 0 and self <= 2;\npub fnc main() -> int { let Count x = 0; while x < 42 { x = x+1; continue; x = 0; } return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_VERIFY_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "init-explicit-zero",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let int x = 0; val int y = 42; return x+y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "init-explicit-runtime",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\nfnc answer() -> int { return 42; }\npub fnc main() -> int { let int x = answer(); return x; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "init-branch-local",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { if 1 == 1 { val int x = 42; return x; } else { val int y = 42; return y; } }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "init-loop-local",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Count x = 0; let Count y = 0; while x < 1 { val int v = 42; y = v; x = x+1; } return y; }\n",
+      "expected": {
+        "kind": "value",
+        "decimal": "42"
+      }
+    },
+    {
+      "id": "init-missing-let",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let int x; x = 42; return x; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_MISSING_INITIALIZER"
+      }
+    },
+    {
+      "id": "init-missing-val",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { val int x; return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_MISSING_INITIALIZER"
+      }
+    },
+    {
+      "id": "init-missing-colon-val",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { val x: int; return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_MISSING_INITIALIZER"
+      }
+    },
+    {
+      "id": "init-missing-branch",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { if 1 == 1 { val int x; return 42; } else { return 42; } }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_MISSING_INITIALIZER"
+      }
+    },
+    {
+      "id": "init-missing-loop",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Count x = 0; while x < 1 { let int y; x = x+1; } return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_MISSING_INITIALIZER"
+      }
+    },
+    {
+      "id": "init-missing-zero-trip",
+      "tier": "explicit-init",
+      "source": "define dimension Time; define unit Second: Time; type Count = int where self >= 0 and self <= 42;\npub fnc main() -> int { let Count x = 42; while x < 1 { val int y; x = x+1; } return 42; }\n",
+      "expected": {
+        "kind": "diagnostic",
+        "category": "E_MISSING_INITIALIZER"
+      }
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "schema": "atto.direct-pattern-arms.v1",
+  "status": "target-not-executed",
+  "semantics": "Owner-approved atto-spec#469 target. Existing compile-time membership registry is independent. Bare Pattern expressions apply descriptors, contextual ADT patterns do not construct Option values, and ordinary match retains disjointness proofs. These source vectors are not syntax or guest evidence; validate canonical parser spellings and diagnostic reasons before qualifying. Consolidated spec #469 includes #470 and preserves typed ordered spelling match<int> first. Legacy on-name binding is distinct from an explicitly resolved value pattern.",
+  "cases": [
+    {
+      "id": "direct-index-literal",
+      "source": "const Pattern[] ps = [on 5, on 7]; pub fnc main(): int { return match<int> 7 over ps[0] -> 1, ps[1] -> 42, _ -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "direct-alias",
+      "source": "const Pattern p = on 5; pub fnc main(): int { return match<int> 5 over p -> 42, _ -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "inline-on-value",
+      "source": "pub fnc main(): int { const int v = 5; return match<int> 5 over on v -> 42, _ -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "direct-some-binding",
+      "source": "pub fnc main(): int { const Option<int> v = Some(42); return match<int> v over Some(x) -> x, None -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "direct-none",
+      "source": "pub fnc main(): int { const Option<int> v = None; return match<int> v over Some() -> 0, None -> 42 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "direct-some-discard",
+      "source": "pub fnc main(): int { const Option<int> v = Some(7); return match<int> v over Some() -> 42, None -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "stored-some-discard",
+      "source": "const Pattern p = Some(); pub fnc main(): int { const Option<int> v = Some(7); return match<int> v over p -> 42, _ -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "stored-none",
+      "source": "const Pattern p = None; pub fnc main(): int { const Option<int> v = None; return match<int> v over p -> 42, _ -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "legacy-adt",
+      "source": "pub fnc main(): int { const Option<int> v = Some(42); return match<int> v over on Some(x) -> x, on None -> 0 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "bare-scalar",
+      "source": "pub fnc main(): int { const int v = 5; return match<int> 5 over v -> 42, _ -> 0 end; }",
+      "reject": "type"
+    },
+    {
+      "id": "redundant-on-descriptor",
+      "source": "const Pattern p = on 5; pub fnc main(): int { return match<int> 5 over on p -> 42, _ -> 0 end; }",
+      "reject": "type"
+    },
+    {
+      "id": "stored-binder",
+      "source": "const Pattern p = Some(x); pub fnc main(): int { return 0; }",
+      "reject": "type"
+    },
+    {
+      "id": "none-arity",
+      "source": "pub fnc main(): int { const Option<int> v = None; return match<int> v over None() -> 42, _ -> 0 end; }",
+      "reject": "arity"
+    },
+    {
+      "id": "nonexhaustive",
+      "source": "pub fnc main(): int { const Option<int> v = Some(42); return match<int> v over Some(x) -> x end; }",
+      "reject": "exhaustiveness"
+    },
+    {
+      "id": "wrong-family",
+      "source": "pub fnc main(): int { const Option<int> v = Some(42); return match<int> v over Ok(x) -> x, _ -> 0 end; }",
+      "reject": "type"
+    },
+    {
+      "id": "known-overlap",
+      "source": "const Pattern[] ps = [on 5, is int]; fnc classify(int x): int { return match<int> x over ps[0] -> 42, ps[1] -> 1 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "binder-leak",
+      "source": "pub fnc main(): int { const Option<int> v = Some(42); const int r = match<int> v over Some(x) -> x, None -> 0 end; return x; }",
+      "reject": "unbound"
+    },
+    {
+      "id": "unknown-name",
+      "source": "pub fnc main(): int { return match<int> 5 over missing -> 42, _ -> 0 end; }",
+      "reject": "unbound"
+    },
+    {
+      "id": "stored-type",
+      "source": "const Pattern p = is int; pub fnc main(): int { return match<int> 5 over p -> 42 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "interface-unresolved",
+      "source": "const Pattern p = implements MissingInterface; pub fnc main(): int { return 0; }",
+      "reject": "type"
+    },
+    {
+      "id": "guarded-some",
+      "source": "pub fnc main(): int { const Option<int> v = Some(42); return match<int> v over Some(x) when x eq 42 -> x, None -> 0, _ -> 1 end; }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "known-overlap-ordered",
+      "source": "const Pattern[] ps = [on 5, is int]; fnc classify(int x): int { return match<int> first x over ps[0] -> 42, ps[1] -> 1 end; } pub fnc main(): int { return classify(5); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "known-overlap-ordered-second",
+      "source": "const Pattern[] ps = [on 5, is int]; fnc classify(int x): int { return match<int> first x over ps[0] -> 1, ps[1] -> 42 end; } pub fnc main(): int { return classify(7); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "known-dead-fallback",
+      "source": "const Pattern p = is int; fnc classify(int x): int { return match<int> first x over p -> 42, _ -> 0 end; } pub fnc main(): int { return classify(5); }",
+      "reject": "unreachable"
+    },
+    {
+      "id": "opaque-ordered",
+      "source": "fnc classify(Pattern p, int x): int { return match<int> first x over p -> 42, _ -> 0 end; } pub fnc main(): int { const Pattern p = on 5; return classify(p, 5); }",
+      "exit_or_return": 42
+    },
+    {
+      "id": "opaque-ordinary",
+      "source": "fnc classify(Pattern p, int x): int { return match<int> x over on 5 -> 1, p -> 42, _ -> 0 end; } pub fnc main(): int { const Pattern p = on 7; return classify(p, 7); }",
+      "reject": "overlap"
+    },
+    {
+      "id": "opaque-coverage",
+      "source": "fnc classify(Pattern p, int x): int { return match<int> first x over p -> 42 end; } pub fnc main(): int { const Pattern p = on 5; return classify(p, 5); }",
+      "reject": "exhaustiveness"
+    },
+    {
+      "id": "skipped-index",
+      "source": "fnc classify(Pattern[] ps, int i, int x): int { return match<int> first x over on 5 -> 42, ps[i] -> 1, _ -> 0 end; } pub fnc main(): int { const Pattern[] ps = [on 7]; return classify(ps, 99, 5); }",
+      "exit_or_return": 42
+    }
+  ],
+  "backend_status": {
+    "atto-source.java": "not_executed",
+    "atto-source.llvm": "not_executed",
+    "atto-source.net": "not_executed",
+    "atto-runtime.wasm": "not_executed",
+    "atto-source.forge": "not_executed",
+    "atto-source.cranelift": "not_executed",
+    "atto-source.rs": "not_executed",
+    "atto-source.js": "not_executed",
+    "atto-source.hdl": "not_executed",
+    "atto-source.atto": "not_executed",
+    "atto-source.realtime": "not_executed"
+  },
+  "evidence_scope": "Require exact source and compiler head/tree, positive guest result and negative positioned diagnostic without executable IR/artifact. Unsupported and not_executed cannot pass. No host model substitution."
+}

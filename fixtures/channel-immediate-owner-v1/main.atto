@@ -1,0 +1,38 @@
+pub susp fnc main() -> int {
+  val ch = Channel<Array<int>>.bounded(1);
+  val initial = Array.of(41);
+  val accepted = try writech ch, take! initial;
+  do match<void> accepted over
+    on Accepted -> {},
+    on Full(value) -> { return 1; },
+    on Closed(value) -> { return 2; }
+  end
+  if ch.depth != 1 do return 3; fi
+  val second = Array.of(42);
+  val full = try writech ch, take! second;
+  do match<void> full over
+    on Accepted -> { return 4; },
+    on Full(recovered) -> {
+      if recovered.get(0) != 42 do return 5; fi
+      val first = readch ch;
+      if first.get(0) != 41 do return 6; fi
+      writech ch, take! recovered;
+    },
+    on Closed(value) -> { return 7; }
+  end
+  ch.close();
+  val third = Array.of(43);
+  val closed = try writech ch, take! third;
+  do match<void> closed over
+    on Accepted -> { return 8; },
+    on Full(value) -> { return 9; },
+    on Closed(recovered) -> { if recovered.get(0) != 43 do return 10; fi }
+  end
+  val pulled = try readch ch;
+  if pulled.is_none() do return 11; fi
+  val last = (take! pulled).unwrap();
+  if last.get(0) != 42 || ch.depth != 0 do return 12; fi
+  val terminal = trap! try readch ch;
+  if terminal.is_ok() do return 13; fi
+  return 0;
+}

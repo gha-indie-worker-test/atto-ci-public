@@ -1,0 +1,518 @@
+{
+  "schemaVersion": 1,
+  "scope": "host-supervisor-logical-child-identity",
+  "sourceGuestExecution": "unimplemented",
+  "note": "Host-only cross-backend contract. Trusted spawn/finalization identity wiring and acknowledged STOP are implemented in draft runtimes, not full guest execution or durable restart.",
+  "scenarios": [
+    {
+      "id": "first-generation",
+      "input": [
+        "register(actor-A)"
+      ],
+      "expected": {
+        "logicalIncarnation": 1,
+        "phase": "ACTIVE"
+      }
+    },
+    {
+      "id": "must-finalize-first",
+      "input": [
+        "register(actor-A)",
+        "replace(actor-A,1,actor-B)"
+      ],
+      "expected": "reject-not-finalized"
+    },
+    {
+      "id": "replacement",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(actor-A,1)",
+        "spawn-and-admit(actor-B)",
+        "commit-reservation(actor-B)"
+      ],
+      "expected": {
+        "sameLogicalChildId": true,
+        "actor": "actor-B",
+        "logicalIncarnation": 2,
+        "phase": "ACTIVE"
+      }
+    },
+    {
+      "id": "stale-finalizer",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "replace(actor-A,1,actor-B)",
+        "finalize(actor-A,1)"
+      ],
+      "expected": "reject-stale-incarnation"
+    },
+    {
+      "id": "stale-stop",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "replace(actor-A,1,actor-B)",
+        "stop(actor-A,1)"
+      ],
+      "expected": "reject-stale-incarnation"
+    },
+    {
+      "id": "exactly-one-restart-winner",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "race-begin-restart(actor-A,1)"
+      ],
+      "expected": {
+        "acceptedReservations": 1,
+        "rejectedReservations": 1,
+        "phase": "RESTARTING"
+      }
+    },
+    {
+      "id": "stop-and-retire",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "stop(actor-A,1)",
+        "retire"
+      ],
+      "expected": {
+        "trackedChildren": 0,
+        "staleKey": "reject"
+      }
+    },
+    {
+      "id": "cross-registry-aba",
+      "input": [
+        "register-child-owner-1",
+        "recreate-registry-same-owner",
+        "register-another-child"
+      ],
+      "expected": {
+        "distinctLogicalIds": true,
+        "staleKey": "reject"
+      }
+    },
+    {
+      "id": "no-stop-during-restart",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(actor-A,1)",
+        "stop(actor-A,1)"
+      ],
+      "expected": "reject-active-reservation"
+    },
+    {
+      "id": "abort-and-retry",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(A) as permit1",
+        "abort(permit1)",
+        "reserve-restart(A) as permit2",
+        "commit(permit1,actor-B)"
+      ],
+      "expected": "reject-stale-permit"
+    },
+    {
+      "id": "failed-spawn-rollback",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(A)",
+        "spawn-fails",
+        "abort-reservation"
+      ],
+      "expected": {
+        "phase": "FINALIZED",
+        "logicalIncarnation": 1
+      }
+    },
+    {
+      "id": "actor-aba",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve",
+        "commit(actor-B)",
+        "finalize(actor-B,2)",
+        "reserve",
+        "commit(actor-A)"
+      ],
+      "expected": "reject-reused-physical-actor"
+    },
+    {
+      "id": "native-slot-high-water",
+      "input": [
+        "register(native-slot-2-generation-5)",
+        "finalize",
+        "register(native-slot-2-generation-5)"
+      ],
+      "expected": "reject-reused-scheduler-generation"
+    },
+    {
+      "id": "native-live-slot-collision",
+      "input": [
+        "register(native-slot-2-generation-5)",
+        "register(native-slot-2-generation-6)"
+      ],
+      "expected": "reject-concurrent-slot-incarnation"
+    },
+    {
+      "id": "host-acknowledged-stop",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-7)",
+        "host-stop-applied",
+        "record-applied-stop(turn-7)",
+        "commit-stop(actor-A,1,turn-7)"
+      ],
+      "expected": {
+        "phase": "STOPPED",
+        "receipt": "ACKNOWLEDGED",
+        "actor": "actor-A",
+        "logicalIncarnation": 1
+      }
+    },
+    {
+      "id": "ambiguous-host-stop",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-7)",
+        "invoke-host-stop-effect",
+        "host-stop-sink-throws",
+        "record-uncertain-stop(turn-7)"
+      ],
+      "expected": {
+        "phase": "STOPPING",
+        "receipt": "UNCERTAIN",
+        "resolved": 0,
+        "automaticRetry": false
+      }
+    },
+    {
+      "id": "duplicate-host-stop",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "host-acknowledges-stop(turn-7)",
+        "commit-stop(actor-A,1)",
+        "commit-stop(actor-A,1)"
+      ],
+      "expected": "reject-replayed-terminal-decision"
+    },
+    {
+      "id": "physical-actor-forgery",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "host-acknowledges-stop(turn-7)",
+        "commit-stop(actor-B,1)"
+      ],
+      "expected": "reject-wrong-physical-incarnation"
+    },
+    {
+      "id": "normal-exit-retirement",
+      "input": [
+        "register(actor-A)",
+        "seal-physical-normal-exit(actor-A)",
+        "finalize(actor-A,1)",
+        "stop(actor-A,1)",
+        "retire"
+      ],
+      "expected": {
+        "trackedChildren": 0,
+        "terminalPanicAllowed": false
+      }
+    },
+    {
+      "id": "stop-pre-reserves-generation",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "race-begin-restart(actor-A,1)"
+      ],
+      "expected": {
+        "phase": "STOPPING",
+        "restart": "reject-concurrent-reservation",
+        "committedStop": false
+      }
+    },
+    {
+      "id": "ambiguous-stop-quarantine",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "host-stop-effect-throws"
+      ],
+      "expected": {
+        "phase": "STOPPING",
+        "resolved": 0,
+        "automaticRetry": false,
+        "restart": "reject-until-explicit-reconciliation"
+      }
+    },
+    {
+      "id": "acknowledged-reserved-stop",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "host-stop-acknowledged",
+        "record-applied-stop(turn-17)",
+        "commit-stop(actor-A,1,turn-17)"
+      ],
+      "expected": {
+        "phase": "STOPPED",
+        "receipt": "ACKNOWLEDGED",
+        "logicalIncarnation": 1
+      }
+    },
+    {
+      "id": "stop-turn-replay-denied",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "commit-stop(actor-A,1,turn-18)"
+      ],
+      "expected": "reject-wrong-stop-turn"
+    },
+    {
+      "id": "stop-restart-race",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "race-reserve-stop-and-restart(actor-A,1)"
+      ],
+      "expected": {
+        "acceptedReservations": 1,
+        "rejectedReservations": 1
+      }
+    },
+    {
+      "id": "native-physical-panic-source-stop-e2e",
+      "input": [
+        "native-scheduler-spawn(child-A)",
+        "native-scheduler-terminal-panic(child-A)",
+        "native-physical-finalization(child-A)",
+        "native-bridge-accept-typed-control",
+        "verified-source-self.stop(f.child)",
+        "reserve-stop(turn-1)",
+        "host-effect-ack",
+        "record-applied(turn-1)",
+        "commit-stop(turn-1)"
+      ],
+      "expected": {
+        "accepted": 1,
+        "resolved": 1,
+        "receipt": "ACKNOWLEDGED",
+        "phase": "STOPPED",
+        "competingRestart": "rejected",
+        "replayedTerminal": "rejected"
+      }
+    },
+    {
+      "id": "native-physical-panic-ambiguous-e2e",
+      "input": [
+        "native-scheduler-terminal-panic(child-A)",
+        "native-physical-finalization(child-A)",
+        "verified-source-self.stop(f.child)",
+        "reserve-stop(turn-1)",
+        "host-effect-throws",
+        "record-uncertain(turn-1)"
+      ],
+      "expected": {
+        "accepted": 1,
+        "undelivered": 1,
+        "receipt": "UNCERTAIN",
+        "phase": "STOPPING",
+        "competingRestart": "rejected"
+      }
+    },
+    {
+      "id": "native-unknown-stop-no-proof",
+      "input": [
+        "reserve-stop(actor-A,1,turn-17)",
+        "record-uncertain(turn-17)",
+        "reconcile-without-authoritative-proof"
+      ],
+      "expected": {
+        "phase": "STOPPING",
+        "receipt": "UNCERTAIN",
+        "autoRetry": false
+      }
+    },
+    {
+      "id": "native-unknown-stop-verified-proof",
+      "input": [
+        "reserve-stop(actor-A,1,turn-17)",
+        "record-uncertain(turn-17)",
+        "independent-host-proof(turn-17)",
+        "record-applied(turn-17)",
+        "commit-stop(turn-17)"
+      ],
+      "expected": {
+        "phase": "STOPPED",
+        "receipt": "ACKNOWLEDGED",
+        "replay": "rejected"
+      }
+    },
+    {
+      "id": "native-stop-reconcile-wrong-turn",
+      "input": [
+        "reserve-stop(actor-A,1,turn-17)",
+        "record-uncertain(turn-17)",
+        "reconcile-with-host-proof(turn-18)"
+      ],
+      "expected": "reject-before-verifier"
+    },
+    {
+      "id": "uncertain-stop-direct-promotion-rejected",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "record-uncertain(turn-17)",
+        "record-applied-without-proof(turn-17)"
+      ],
+      "expected": {
+        "phase": "STOPPING",
+        "receipt": "UNCERTAIN",
+        "directApplied": "reject"
+      }
+    },
+    {
+      "id": "native-pending-stop-crash-recovery",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "shutdown-before-host-receipt",
+        "independent-proof-of-effect(turn-17)",
+        "reconcile-unresolved-stop(turn-17)"
+      ],
+      "expected": {
+        "phase": "STOPPED",
+        "receipt": "ACKNOWLEDGED",
+        "hostEffectRetried": false
+      }
+    },
+    {
+      "id": "native-pending-stop-without-proof",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "shutdown-before-host-receipt",
+        "independent-verifier-returns-false"
+      ],
+      "expected": {
+        "phase": "STOPPING",
+        "receipt": "PENDING",
+        "restartAllowed": false
+      }
+    },
+    {
+      "id": "native-stop-proof-verifier-throws",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-stop(actor-A,1,turn-17)",
+        "record-uncertain(turn-17)",
+        "independent-verifier-throws"
+      ],
+      "expected": {
+        "phase": "STOPPING",
+        "receipt": "UNCERTAIN",
+        "restartAllowed": false
+      }
+    },
+    {
+      "id": "restart-requires-admitted-new-generation",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(actor-A,1)",
+        "spawn(actor-B)",
+        "commit-restart-before-admission(actor-B)"
+      ],
+      "expected": {
+        "phase": "RESTARTING",
+        "replacement": "SPAWNED",
+        "commit": "reject-unadmitted-new-generation"
+      },
+      "origin": "formal-supervision-refinement-obligation",
+      "backendVerification": "not-yet-executed"
+    },
+    {
+      "id": "abort-restart-requires-physical-cleanup",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(actor-A,1)",
+        "spawn(actor-B)",
+        "abort-restart-without-cleanup"
+      ],
+      "expected": {
+        "phase": "RESTARTING",
+        "replacement": "SPAWNED",
+        "abort": "reject-live-replacement"
+      },
+      "origin": "formal-supervision-refinement-obligation",
+      "backendVerification": "not-yet-executed"
+    },
+    {
+      "id": "admitted-restart-after-supervisor-close",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(actor-A,1)",
+        "spawn-and-admit(actor-B)",
+        "close-supervisor",
+        "commit-restart(actor-B)"
+      ],
+      "expected": {
+        "phase": "RESTARTING",
+        "commit": "reject-closed-control",
+        "physicalCleanupRequired": true
+      },
+      "origin": "formal-supervision-refinement-obligation",
+      "backendVerification": "not-yet-executed"
+    },
+    {
+      "id": "abort-after-physical-replacement-cleanup",
+      "input": [
+        "register(actor-A)",
+        "finalize(actor-A,1)",
+        "reserve-restart(actor-A,1)",
+        "spawn-and-admit(actor-B)",
+        "cleanup-replacement(actor-B)",
+        "abort-restart"
+      ],
+      "expected": {
+        "phase": "FINALIZED",
+        "replacement": "NONE",
+        "restartClaimReleased": true
+      },
+      "origin": "formal-supervision-refinement-obligation",
+      "backendVerification": "not-yet-executed"
+    }
+  ],
+  "description": "Host-owned supervisor lifecycle. STOPPING retains exclusive CONTROL-turn authority. Only PENDING may receive direct host applied acknowledgement; UNKNOWN and crash-PENDING may reconcile only after independent proof; no automatic lifecycle retry.",
+  "phases": [
+    "ACTIVE",
+    "FINALIZED",
+    "RESTARTING",
+    "STOPPING",
+    "STOPPED"
+  ]
+}

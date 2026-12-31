@@ -1,0 +1,41 @@
+; Abstract serialized byte/count accounting, not JS refinement or physical heap proof.
+; Release assumes an authentic unsettled positive charge <= used.
+(set-logic QF_LIA)
+(declare-const L Int)
+(declare-const u Int)
+(declare-const a Int)
+(declare-const b Int)
+(define-fun inv ((x Int) (y Int)) Bool (and (<= 0 y) (<= y x) (<= x L) (= (= x 0) (= y 0))))
+(assert (and (> L 0) (<= L 9223372036854775807) (inv u a) (> b 0)))
+; Admitted reservation preserves count/byte bounds.
+(push)
+(assert (<= b (- L u)))
+(assert (not (inv (+ u b) (+ a 1))))
+(check-sat)
+(pop)
+; Authentic release, with aggregate remaining-charge condition.
+(push)
+(assert (and (> a 0) (<= b u) (<= (- a 1) (- u b)) (= (= a 1) (= b u))))
+(assert (not (inv (- u b) (- a 1))))
+(check-sat)
+(pop)
+; Rejected charge cannot fit; a mistaken addition exceeds capacity.
+(push)
+(assert (> b (- L u)))
+(assert (<= (+ u b) L))
+(check-sat)
+(pop)
+; A correct shutdown with unchanged counters preserves invariant.
+(push)
+(assert (not (inv u a)))
+(check-sat)
+(pop)
+; Full-budget and early-refund counterexample witnesses.
+(push)
+(assert (and (= L 2) (= u 2) (= a 1) (= b 2)))
+(check-sat)
+(pop)
+(push)
+(assert (and (= L 2) (= u 2) (= a 1) (= b 2) (<= b (- L (- u b))) (> (+ u b) L)))
+(check-sat)
+(pop)

@@ -1,0 +1,5 @@
+# Controller construction replacement / diagnostic evidence
+
+The Rust single-source attoc CLI at 8df8b7d422523f0ddf28a8820cb3b5ad261986d8 prints `source: line:col: E_CODE: message` with exit 1 on compiler diagnostics, exit 2 for I/O/usage failures. This adapter now requires that exact profile, one diagnostic record, matching source and positive location, and no artifact. Other diagnostic formats require a separate reviewed adapter. Text diagnostics alone do not authenticate an arbitrary compiler binary. The reference functions were exercised with one valid and 10 invalid results in the tool JavaScript runtime, not a real compiler.
+
+The additional host-only finite replacement model tracks three fields, all initialization orders, failure/cancellation, successful commit and subsequent destruction. It explored 44 reachable states and 308 transitions; five independent faults were detected. It proves neither an unbounded ownership system nor real drop lowering. Existing binding implementation PR atto-source.rs#102 overlaps the four-mode migration and remains under its stated release hold; do not duplicate or silently relax parser admission.
