@@ -1,0 +1,23 @@
+name: cranelift-upgrade-check
+on: push
+permissions: { contents: read }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: head, sha: 130e594fd0af8c26e9458f0bc5d25983df29bd52 }
+          - { side: base, sha: 977dc278ba2d42866dd4a4829b09ec44c236beca }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - name: Tests and lint
+        run: |
+          set -uo pipefail
+          cargo test --locked --no-fail-fast > "$RUNNER_TEMP/log" 2>&1; echo "test=$?"
+          grep -aE '^test result' "$RUNNER_TEMP/log" | awk '{p+=$4; f+=$6} END {print "passed="p" failed="f}'
+          grep -aE '^test .*FAILED|^error' "$RUNNER_TEMP/log" | sort | head -60
+          cargo clippy --locked --lib --test actor_scalar_profile_v1 2>&1 | grep -A5 actor_scalar_profile_v1 || echo "no lint findings in the profile"
