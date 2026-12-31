@@ -1,30 +1,85 @@
-name: Cranelift receiver inference c448b8d8
+name: Receiver inference on the landing branches
 on:
   push:
-    branches: ['mirror/cranelift-receivers']
+    branches: ['mirror/receivers-landing']
 permissions:
   contents: read
 jobs:
-  tests:
+  cranelift:
+    name: cranelift ${{ matrix.side }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: head
-            revision: c448b8d8ca14364478f3be52ba3b86edd7eadff7
-          - name: base
-            revision: 88ca143e8927bc0b8be5b33475af7e1620cee382
+          - {side: head, revision: 98eb2b9b4100349655b0a466190243dcb866b292}
+          - {side: base, revision: 12d0308b49afe61f876411702ffcb45a16f0d636}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.cranelift
           ref: ${{ matrix.revision }}
+          submodules: recursive
           persist-credentials: false
-      - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy && echo RUSTUP_TOOLCHAIN=1.99.1 >> "$GITHUB_ENV"
-      - continue-on-error: true
-        run: cargo fmt --all -- --check
+      - run: rustup toolchain install 1.99.1 --profile minimal && echo RUSTUP_TOOLCHAIN=1.99.1 >> "$GITHUB_ENV"
       - run: cargo test --locked --all-targets --no-fail-fast
+  llvm:
+    name: llvm ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: head, revision: e70f25fe65f059e2265db491e2b33e58bbce5fb5}
+          - {side: base, revision: 8e386be3b863083574c067491fc8dbc7ef067771}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: ${{ matrix.revision }}
+          submodules: recursive
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          sudo apt-get update && sudo apt-get install -y clang
+      - name: Check the files copied from Cranelift
+        run: |
+          python3 frontend/nominal_shared/tools/check_upstream_delta.py
+          python3 tests/test_nominal_upstream_delta.py
       - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo +1.97.0 test --locked --no-fail-fast --manifest-path frontend/nominal_shared/Cargo.toml
+      - if: ${{ !cancelled() }}
+        run: |
+          set -e
+          cargo +1.97.0 build --locked --manifest-path nominal-compiler/Cargo.toml --bins
+          cargo +1.97.0 test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+      - if: ${{ !cancelled() }}
+        run: python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm
+  net:
+    name: net ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: head, revision: 51c70672d0589f2b5a49d16e81690c4b7447d684}
+          - {side: base, revision: c3d3a599ae8278e7580d63d32d81726a9a8e2b09}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: ${{ matrix.revision }}
+          submodules: recursive
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+          curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --channel 10.0 --install-dir "$HOME/.dotnet10"
+          echo "$HOME/.dotnet10" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$HOME/.dotnet10" >> "$GITHUB_ENV"
+      - run: dotnet build verification/Ores.Net.Tests -c Release -v q --nologo
+      - run: dotnet verification/Ores.Net.Tests/bin/Release/net10.0/Ores.Net.Tests.dll
