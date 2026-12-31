@@ -1,0 +1,26 @@
+// A serial actor handles one message at a time, so it may use its fields
+// directly; handle_state still works on them.
+// expect-exit: 0
+// expect-stdout: main done
+// expect-stdout: 41
+// expect-stdout: 44
+define serial actor Counter as
+    let int total = 0;
+
+    bump(): void { self.total += 1; return; }
+
+    receive(ActorMail<int> mail): void {
+        self.total += mail.value;
+        self.bump();
+        stdio.println(self.handle_state(critical-read |s| -> s.total));
+        return;
+    }
+end
+
+pub fnc main(): int {
+    val c = spawn Counter();
+    c.send(40);
+    c.send(2);
+    stdio.println("main done");
+    return 0;
+}
