@@ -1,4 +1,4 @@
-name: "java repeat flaky pair: 95c6a91a3 / c67f3f545"
+name: "java teardown race: main / #4064 / #3996"
 on: push
 permissions:
   contents: read
@@ -9,19 +9,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [candidate, base]
-        part: [a, b, c, d, e, f]
-    env:
-      SHA: ${{ matrix.side == 'candidate' && '95c6a91a30faf7338b421794e8f1392053dccc6c' || 'c67f3f54509d40663eb4a3720ba30449b83d1fb2' }}
+        sha: [1aea543c0d8199c268de7363c15e33947592cf92, 43053701c80750245f196931ec26cc28d11ab613, 800680c7fb1a5fe05eb0d1e1a54d9be59e761258]
+        part: [a, b, c, d]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.java, ref: "${{ env.SHA }}", persist-credentials: false}
+        with: {repository: atto-lang/atto-source.java, ref: "${{ matrix.sha }}", persist-credentials: false}
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with: {distribution: temurin, java-version: '25'}
       - run: |
           set +e; set -uo pipefail
-          test "$(git rev-parse HEAD)" = "$SHA" || exit 1
-          mvn -B -q test-compile > c.log 2>&1 || { tail -40 c.log; exit 1; }
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}" || exit 1
+          for t in 1 2 3; do mvn -B -q test-compile > c.log 2>&1 && break; [ $t = 3 ] && { tail -40 c.log; exit 1; }; sleep 30; done
           for i in $(seq 1 25); do
             mvn -B -q surefire:test -Dtest='DirectorInventoryTest' > r.log 2>&1; rc=$?
             echo "REPEAT $i rc=$rc $(LC_ALL=C grep -aE '^\[ERROR\] +[A-Za-z]+Test\.' r.log | sort -u | cut -c1-260 | paste -sd'|' -)"
