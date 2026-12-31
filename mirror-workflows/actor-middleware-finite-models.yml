@@ -1,0 +1,68 @@
+name: Actor middleware finite models (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/actor-middleware-generation-v*.mjs'
+      - 'models/supervisor-middleware*.mjs'
+      - 'models/supervisor-overlapping-failures-v1.mjs'
+      - 'models/theatre-supervisor-placement-policy-v1.mjs'
+      - 'models/theatre-crash-reconciliation-v1.mjs'
+      - 'models/theatre-middleware-trace-v1.mjs'
+      - 'models/middleware-owned-completion-v1.mjs'
+      - 'models/actor-terminal-drain-v1.mjs'
+      - 'models/native-preparation-stop-v1.mjs'
+      - 'models/middleware-admission-settlement-v1.mjs'
+      - 'models/actor-terminal-receipt-v1.mjs'
+      - 'models/supervisor-receipt-i64-v1.mjs'
+      - 'models/supervisor-receipt-i64-v1.cpp'
+      - '.github/workflows/actor-middleware-finite-models.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  finite-models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Execute source-local finite models and trace tests (not compiler parity)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          node --version
+          for model in \
+            actor-middleware-generation-v1 \
+            actor-middleware-generation-v2 \
+            supervisor-middleware-v1 \
+            supervisor-middleware-policy-v1 \
+            supervisor-overlapping-failures-v1 \
+            theatre-supervisor-placement-policy-v1 \
+            theatre-crash-reconciliation-v1 \
+            theatre-middleware-trace-v1 \
+            middleware-owned-completion-v1 \
+            actor-terminal-drain-v1 \
+            native-preparation-stop-v1 \
+            middleware-admission-settlement-v1 \
+            actor-terminal-receipt-v1; do
+            echo "HOST_ONLY $model"
+            node "models/$model.mjs"
+          done
+      - name: Exact signed-i64 receipt reference (JavaScript HOST ONLY)
+        run: node models/supervisor-receipt-i64-v1.mjs
+      - name: Native reference with sanitizers (HOST ONLY)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              "$compiler" -std=c++20 -Wall -Wextra -Werror -O"$opt" \
+                -fsanitize=address,undefined -fno-sanitize-recover=all \
+                -fno-omit-frame-pointer models/supervisor-receipt-i64-v1.cpp \
+                -o /tmp/atto-supervisor-receipts
+              /tmp/atto-supervisor-receipts
+            done
+          done

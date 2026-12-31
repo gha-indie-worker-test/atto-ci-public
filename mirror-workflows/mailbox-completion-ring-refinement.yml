@@ -1,0 +1,28 @@
+name: Completion ring refinement (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/mailbox-completion-ring-refinement.mjs, .github/workflows/mailbox-completion-ring-refinement.yml]
+  push:
+    branches: [main]
+    paths: [verification/mailbox-completion-ring-refinement.mjs, .github/workflows/mailbox-completion-ring-refinement.yml]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact model and full receipt
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/mailbox-completion-ring-refinement.mjs)" = 383527879c35c5f9b85ebd757620cbf26300522c
+          node verification/mailbox-completion-ring-refinement.mjs > "$RUNNER_TEMP/model-output"
+          cat "$RUNNER_TEMP/model-output"
+          test "$(cat "$RUNNER_TEMP/model-output")" = '{"baseline":{"states":3303,"comparisons":54072,"drains":396384},"mutants":{"omit_prep":{"reason":"event result mismatch","trace":["reserve","reserve","reserve","reserve"],"window":3,"max":7},"fault_consumes":{"reason":"event result mismatch","trace":["reserve","fault"],"window":3,"max":7},"forget_abort":{"reason":"drain mismatch","trace":["reserve","publish","abort:1"],"window":3,"max":7},"skip_gap":{"reason":"counter or watermark mismatch","trace":["reserve","reserve","publish","publish","ack:1"],"window":3,"max":7}}}'

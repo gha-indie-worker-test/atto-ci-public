@@ -1,0 +1,45 @@
+name: Deferred terminal retirement accounting
+on:
+  pull_request:
+    paths:
+      - 'formal/deferred-terminal-publication-v2/**'
+      - '.github/workflows/deferred-terminal-retirement-v2.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+      - name: Prove exact model and check transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/deferred-terminal-publication-v2/verify.mjs)" = 154ff987c494081700b1429e2b1a45091673a305
+          test "$(git hash-object formal/deferred-terminal-publication-v2/retirement-accounting.smt2)" = 1cbb78ee102a58265783d1c6ade30792443c68aa
+          node formal/deferred-terminal-publication-v2/verify.mjs
+          z3 --version
+          timeout 60 z3 -smt2 formal/deferred-terminal-publication-v2/retirement-accounting.smt2 > "$RUNNER_TEMP/z3.out" 2> "$RUNNER_TEMP/z3.err"
+          cat "$RUNNER_TEMP/z3.out"
+          test ! -s "$RUNNER_TEMP/z3.err"
+          python3 - <<'PY'
+          import pathlib, os
+          labels = ['initial invariant UNSAT','step preserves conservation UNSAT','rank nonnegative UNSAT','rank decreases by one UNSAT','nonterminal has enabled step UNSAT','quarantine debt monotone UNSAT','reclaim exactly all clean drained UNSAT','quiescence stable under no new admission UNSAT','quiescent quarantine witness SAT','mutant ignores notification debt SAT','mutant equates quiet and reclaim SAT','mutant refunds failure as clean SAT']
+          expected = [v for l in labels for v in (l,l.split()[-1].lower())]
+          assert pathlib.Path(os.environ['RUNNER_TEMP'],'z3.out').read_text().splitlines()==expected
+          print('RETIREMENT_ACCOUNTING_PASS 8 UNSAT 4 SAT')
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

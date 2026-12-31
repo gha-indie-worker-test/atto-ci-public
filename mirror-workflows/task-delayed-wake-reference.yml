@@ -1,0 +1,23 @@
+name: Delayed task wake bounded reference
+on:
+  pull_request:
+    paths: ['formal/task-delayed-wake-explore.mjs','docs/TASK_DELAYED_WAKE_V1.md','.github/workflows/task-delayed-wake-reference.yml']
+  push:
+    branches: [main]
+    paths: ['formal/task-delayed-wake-explore.mjs','docs/TASK_DELAYED_WAKE_V1.md','.github/workflows/task-delayed-wake-reference.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node formal/task-delayed-wake-explore.mjs
+          git diff --exit-code HEAD

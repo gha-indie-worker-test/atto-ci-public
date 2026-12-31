@@ -1,0 +1,65 @@
+name: Pattern layout and checked-i64 SMT model
+on:
+  pull_request:
+    paths:
+      - 'formal/pattern-layout-i64-v1/**'
+      - 'fixtures/design-pattern-guests-v1/**'
+      - '.github/workflows/formal-pattern-layout-i64.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  symbolic-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Same repository PR only
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test -n "$HEAD_ID"; test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install pinned solver release
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3=4.8.12-3.1build1
+          solver_version="$(z3 --version)"
+          case "$solver_version" in
+            "Z3 version 4.8.12"*) ;;
+            *) echo "Unexpected Z3 version: $solver_version" >&2; exit 1 ;;
+          esac
+          {
+            echo "z3_version=$solver_version"
+            echo "z3_package_version=$(dpkg-query -W -f='${Version}' z3)"
+            echo "z3_binary_path=$(command -v z3)"
+            echo "z3_binary_sha256=$(sha256sum "$(command -v z3)" | cut -d' ' -f1)"
+            echo "runner_image=ubuntu-24.04"
+          } | tee "$RUNNER_TEMP/solver-provenance.txt"
+      - name: Verify exact head and execute model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          echo "MODEL_TREE=$(git rev-parse HEAD^{tree})"
+          node formal/pattern-layout-i64-v1/check.mjs
+          node formal/pattern-layout-i64-v1/all-lanes.mjs
+          node formal/pattern-layout-i64-v1/invalidation-certificate.test.mjs
+          node formal/pattern-layout-i64-v1/bound-invalidation.test.mjs
+      - name: Archive exact solver identity
+        if: always()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: pattern-layout-z3-provenance
+          path: ${{ runner.temp }}/solver-provenance.txt
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,88 @@
+name: Actor cache migration pin and budget reference
+on:
+  pull_request:
+    paths: ['tests/actor-cache-migration-pins-v1.mjs', 'formal/ActorCacheMigrationBudget64.smt2', 'verification/ActorCacheMigrationV1.cpp', 'verification/ActorCacheMigrationV1.java', '.github/workflows/actor-cache-migration-pins.yml']
+  push:
+    branches: [main]
+    paths: ['tests/actor-cache-migration-pins-v1.mjs', 'formal/ActorCacheMigrationBudget64.smt2', 'verification/ActorCacheMigrationV1.cpp', 'verification/ActorCacheMigrationV1.java', '.github/workflows/actor-cache-migration-pins.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact model and execute finite-state and SMT checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/actor-cache-migration-pins-v1.mjs)" = 15d5cbb50ba08aaf4b689bf62dcb7fa1b1bae848
+          test "$(git hash-object formal/ActorCacheMigrationBudget64.smt2)" = 01a21b69c84a3787af87f7f116d1c24af70bef58
+          timeout 60s node tests/actor-cache-migration-pins-v1.mjs > "$RUNNER_TEMP/migration.json"
+          node --input-type=module - "$RUNNER_TEMP/migration.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual(r.constrained,{states:1488,admitted:10504,denied:46040,switched:88,drained:176,cancelled:352,offlineDrain:88,bothMoving:0,capacityDenied:90});
+          assert.deepEqual(r.overlap,{states:3364,admitted:23896,denied:103936,switched:348,drained:696,cancelled:1392,offlineDrain:348,bothMoving:324,capacityDenied:0});
+          assert.deepEqual(r.mutations.map(x=>x.mutant),['ignore_pin','overbook','stale','offline_switch','early_refund']);
+          assert(r.mutations.every(x=>typeof x.witness==='string'&&x.witness.length>0));
+          console.log(JSON.stringify(r));
+          JS
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/ActorCacheMigrationBudget64.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          git diff --exit-code
+  native-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact native migration reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/ActorCacheMigrationV1.cpp)" = 1d50f661fcb90156a2793e3a9743eca8e30a2c3a
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread verification/ActorCacheMigrationV1.cpp -o "$RUNNER_TEMP/migration"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all verification/ActorCacheMigrationV1.cpp -o "$RUNNER_TEMP/migration-san"
+          for exe in migration migration-san; do
+            timeout 60s "$RUNNER_TEMP/$exe" > "$RUNNER_TEMP/$exe.out"
+            printf '%s\n' 'migration_histories=32768 checkpoints=163840 terminal_races=1000' | diff - "$RUNNER_TEMP/$exe.out"
+            cat "$RUNNER_TEMP/$exe.out"
+          done
+          git diff --exit-code
+  managed-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact managed migration reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/ActorCacheMigrationV1.java)" = 3e5d4c0f9bf9a3d7a766f725baf7bc74f3d36853
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/ActorCacheMigrationV1.java
+          timeout 60s java -cp "$RUNNER_TEMP" ActorCacheMigrationV1 > "$RUNNER_TEMP/jvm.out"
+          timeout 60s java -Xint -cp "$RUNNER_TEMP" ActorCacheMigrationV1 > "$RUNNER_TEMP/xint.out"
+          printf '%s\n' 'migration_histories=32768 checkpoints=163840 terminal_races=1000' | diff - "$RUNNER_TEMP/jvm.out"
+          diff "$RUNNER_TEMP/jvm.out" "$RUNNER_TEMP/xint.out"
+          cat "$RUNNER_TEMP/jvm.out"
+          git diff --exit-code

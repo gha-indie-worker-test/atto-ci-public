@@ -1,0 +1,31 @@
+name: Continuation inventory prefix conservation
+on:
+  pull_request:
+    paths: ['formal/ContinuationInventoryPrefixConservation.smt2', '.github/workflows/continuation-inventory-prefix-conservation.yml']
+  push:
+    branches: [main]
+    paths: ['formal/ContinuationInventoryPrefixConservation.smt2', '.github/workflows/continuation-inventory-prefix-conservation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute prefix induction obligations and positive witnesses
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ContinuationInventoryPrefixConservation.smt2)" = 9192065b2162f660efa86cabcbac6384890949e6
+          z3 -smt2 formal/ContinuationInventoryPrefixConservation.smt2 | tee "$RUNNER_TEMP/proof"
+          { for i in {1..12}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof"
+          git diff --exit-code HEAD --

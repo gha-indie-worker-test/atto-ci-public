@@ -1,0 +1,42 @@
+name: Namespace receiver ownership portable reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ReceiverNamespaceOwnershipModel.mjs'
+      - 'contracts/namespace-receiver-ownership-reference-v1.json'
+      - '.github/workflows/namespace-receiver-ownership-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute pinned finite model and compare independent contract
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ReceiverNamespaceOwnershipModel.mjs)" = '97cbcc0d674f88b38a90f7d6bc82f2ecceb3cc7f'
+          actual="$(timeout 60s node formal/ReceiverNamespaceOwnershipModel.mjs)"
+          test "$actual" = '{"checks":524288,"mutants":{"shortName":98304,"crossPackage":169984,"kindBlind":262144,"foreignOverrides":294912}}'
+          ACTUAL="$actual" node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const c=JSON.parse(fs.readFileSync('contracts/namespace-receiver-ownership-reference-v1.json','utf8'));
+          assert.equal(c.model.gitBlob,'97cbcc0d674f88b38a90f7d6bc82f2ecceb3cc7f');
+          assert.deepEqual(c.model.expected,JSON.parse(process.env.ACTUAL));
+          assert.deepEqual(Object.keys(c.backendEvidence).sort(),['cranelift','forge','hdl','java','js','llvm','net','rs','wasm']);
+          for(const e of Object.values(c.backendEvidence)) {
+            assert.deepEqual(e,{compiler:'NOT_EXECUTED',guest:'NOT_EXECUTED',nativeAot:'NOT_EXECUTED'});
+          }
+          JS
+          printf '%s\n' "$actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"

@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "id": "zero-arity-lambda-v1",
+  "status": "TARGET_NOT_EXECUTED",
+  "normative_source": {
+    "repo": "atto-lang/atto-spec",
+    "commit": "ac03e64e1d74c7a1964c9c93064d2a9f23764b6c",
+    "path": "conformance/zero-arity-lambda-v1.json",
+    "blob": "36b3062a1ab8132efad6051c0c113e276b658615"
+  },
+  "backend_status": {
+    "java": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "rs": "NOT_EXECUTED",
+    "wasm": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "atto": "NOT_EXECUTED",
+    "hdl": "NOT_EXECUTED",
+    "realtime": "NOT_EXECUTED"
+  },
+  "requirements": {
+    "execute": "Compile the exact source and execute the actual guest; assert exit and stdout when specified.",
+    "reject": "Reject before producing runnable output and prove the diagnostic category, not arbitrary failure.",
+    "allocation": "Independently verify strict native AOT lowering and capture allocation policy on relevant backend; no implicit general managed heap or dynamic compilation fallback.",
+    "evidence": "Exact backend commit/tree, source Git blob, artifact SHA-256, compile/run logs, exit status, actual executed steps; host-only checks are not backend evidence."
+  },
+  "cases": [
+    {
+      "id": "prefix-expr",
+      "source": "pub fnc main(): int { const v = -> 42; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "prefix-block",
+      "source": "pub fnc main(): int { const v = -> { return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "rust-block",
+      "source": "pub fnc main(): int { const v = || { return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "kotlin-block",
+      "source": "pub fnc main(): int { const v = { -> return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "explicit-expr",
+      "source": "pub fnc main(): int { const v = || -> 42; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "explicit-block",
+      "source": "pub fnc main(): int { const v = || -> { return 42; }; return v(); }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "int"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "string-inference",
+      "source": "pub fnc main(): int { const v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "string-grouped-type",
+      "source": "pub fnc main(): int { const ((). -> String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "grouped-pipe-fat",
+      "source": "pub fnc main(): int { const (||. => String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "grouped-pipe-slim",
+      "source": "pub fnc main(): int { const (||. -> String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "grouped-paren-fat",
+      "source": "pub fnc main(): int { const ((). => String) v = -> \"foo\"; if v() == \"foo\" then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42,
+        "arity": 0,
+        "result": "String"
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "nested",
+      "source": "pub fnc main(): int { const v = -> (-> 42); return v()(); }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "call-argument",
+      "source": "pub fnc apply(((). -> int) f): int { return f(); }\npub fnc main(): int { return apply(-> 42); }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "or-infix",
+      "source": "pub fnc main(): int { const v = -> (false || true); if v() then return 42; fi return 1; }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "repeat",
+      "source": "pub fnc main(): int { const v = -> 21; return v() + v(); }",
+      "expect": {
+        "exit": 42
+      },
+      "phase": "execute"
+    },
+    {
+      "id": "wrong-arity-int",
+      "source": "pub fnc main(): int { const v = -> 42; return v(1); }",
+      "expect": {
+        "reject": "arity"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "wrong-arity-unit",
+      "source": "pub fnc main(): int { const v = -> 42; return v(()); }",
+      "expect": {
+        "reject": "arity"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "implicit-it",
+      "source": "pub fnc main(): int { val v = -> it; return v(); }",
+      "expect": {
+        "reject": "unbound"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "missing-body",
+      "source": "pub fnc main(): int { val v = -> ; return 0; }",
+      "expect": {
+        "reject": "syntax"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "missing-arrow-parameter",
+      "source": "pub fnc main(): int { val v = |x| { return x; }; return 0; }",
+      "expect": {
+        "reject": "syntax"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "arrowless-expression",
+      "source": "pub fnc main(): int { val v = || 42; return 0; }",
+      "expect": {
+        "reject": "syntax"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "wrong-result",
+      "source": "pub fnc main(): int { const ((). -> int) v = -> \"foo\"; return v(); }",
+      "expect": {
+        "reject": "type"
+      },
+      "phase": "compile-reject"
+    },
+    {
+      "id": "defer-lifo-four-heads",
+      "phase": "execute",
+      "source": "pub fnc main(): int {\n    defer(-> stdio.println(\"first\"));\n    defer(-> { stdio.println(\"second\"); });\n    defer(|| { stdio.println(\"third\"); });\n    defer({ -> stdio.println(\"fourth\"); });\n    stdio.println(\"body\");\n    return 42;\n}\n",
+      "expect": {
+        "exit": 42,
+        "stdout": "body\nfourth\nthird\nsecond\nfirst\n"
+      }
+    },
+    {
+      "id": "delayed-repeat",
+      "phase": "execute",
+      "source": "fnc work(): int { stdio.println(\"invoke\"); return 21; }\npub fnc main(): int { val v = -> work(); stdio.println(\"before\"); return v() + v(); }\n",
+      "expect": {
+        "exit": 42,
+        "stdout": "before\ninvoke\ninvoke\n"
+      }
+    },
+    {
+      "id": "capture-runtime",
+      "phase": "execute",
+      "source": "fnc apply(int n): int { val v = -> n + 1; return v(); }\npub fnc main(): int { return apply(41); }\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "runtime-capture-const",
+      "phase": "compile-reject",
+      "source": "fnc apply(int n): int { const v = -> n + 1; return v(); }\npub fnc main(): int { return apply(41); }\n",
+      "expect": {
+        "reject": "const"
+      }
+    }
+  ]
+}

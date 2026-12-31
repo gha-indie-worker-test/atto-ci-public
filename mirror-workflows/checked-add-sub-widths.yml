@@ -1,0 +1,29 @@
+name: Checked add-sub width model
+on:
+  pull_request:
+    paths:
+      - 'formal/CheckedAddSubWidths.mjs'
+      - '.github/workflows/checked-add-sub-widths.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git hash-object formal/CheckedAddSubWidths.mjs)" = 1b8533551006570517a2dc5700e29b0e108904b5
+          node formal/CheckedAddSubWidths.mjs > "$RUNNER_TEMP/proof.smt2"
+          test "$(git hash-object "$RUNNER_TEMP/proof.smt2")" = 6be194160f795ee5c9a40ab65e7a4fe61859aa05
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 "$RUNNER_TEMP/proof.smt2" | tee "$RUNNER_TEMP/results"
+          for i in {1..8}; do printf '%s\n' unsat unsat sat sat; done | diff - "$RUNNER_TEMP/results"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

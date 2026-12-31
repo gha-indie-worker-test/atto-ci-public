@@ -1,0 +1,30 @@
+name: Philox cursor source-bound proof (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['fixtures/random-philox-guest-v1/cursor-*.atto','formal/philox-cursor-source-proof.mjs','.github/workflows/philox-cursor-source-proof.yml']
+  push:
+    branches: [proposal/philox-cursor-source-proof-v1]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Translate exact selector and prove obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node formal/philox-cursor-source-proof.mjs > "$RUNNER_TEMP/cursor.smt2"
+          z3 -smt2 "$RUNNER_TEMP/cursor.smt2" | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

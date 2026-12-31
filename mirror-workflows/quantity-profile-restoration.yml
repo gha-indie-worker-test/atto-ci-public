@@ -1,0 +1,52 @@
+name: Quantity profile restoration (host only)
+on:
+  pull_request:
+    paths:
+      - 'lib/verified-core-quantity-expansion.mjs'
+      - 'lib/verified-typed-binding-corpus.mjs'
+      - 'lib/verified-si-prefix-corpus.mjs'
+      - 'lib/implicit-refinement-corpus.mjs'
+      - 'lib/compound-dimension-corpus.mjs'
+      - 'lib/measurement-profile-identity.test.mjs'
+      - 'lib/compound-dimension-reference.test.mjs'
+      - 'lib/compound-dimension-expression-reference.test.mjs'
+      - 'tests/actor-service-receipt.test.mjs'
+      - 'contracts/history/actor-service-v1-2a845353f587b87fe1d6f3b839f8aeea5a70d8e9.json'
+      - '.github/workflows/actor-service-historical-shape.yml'
+      - 'tests/verified-core-quantity-expansion.test.mjs'
+      - '.github/workflows/quantity-profile-restoration.yml'
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require same-repository PR head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and restored corpus identities
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          test "$(git hash-object lib/verified-typed-binding-corpus.mjs)" = 78918db5b33cee868a253deabe6def10869fd1e9
+          test "$(git hash-object lib/verified-si-prefix-corpus.mjs)" = 681d357c6c45c29e7b4ff52ce41ae006d1e68a34
+          test "$(git hash-object lib/implicit-refinement-corpus.mjs)" = c041cb7f1f4df97fb1093ff6ab4573cd194854ef
+          test "$(git hash-object lib/compound-dimension-corpus.mjs)" = 08b07487f6580f0ce2a1c3d9072c77cea017ce3f
+      - name: Run real filesystem and digest regressions
+        run: |
+          node --version
+          test "$(git hash-object lib/compound-dimension-reference.test.mjs)" = 7b2859390aaf9b38a910f669b0df15ee6eb46580
+          test "$(git hash-object lib/compound-dimension-expression-reference.test.mjs)" = c5f12ea6805d712e7825374fe6ba8942fffe3e4b
+          test "$(git hash-object tests/actor-service-receipt.test.mjs)" = 7c50fefed774fd7e0b367863401646d36ed59184
+          node --test lib/measurement-profile-identity.test.mjs lib/compound-dimension-reference.test.mjs lib/compound-dimension-expression-reference.test.mjs tests/verified-core-quantity-expansion.test.mjs tests/actor-service-receipt.test.mjs | tee "$RUNNER_TEMP/quantity"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/quantity"
+          echo HOST_CORPUS_AND_HISTORICAL_RECEIPT_ONLY_GUEST_NOT_EXECUTED

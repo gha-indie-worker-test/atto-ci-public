@@ -1,0 +1,44 @@
+name: Actor response fence reference model
+on:
+  pull_request:
+    paths:
+      - 'contracts/actor-response-fence-v1.json'
+      - 'bin/actor-response-fence-v1.mjs'
+      - 'bin/actor-transport-lookup-v1.mjs'
+      - 'bin/actor-physical-retirement-v1.mjs'
+      - 'bin/actor-owner-seal-v1.mjs'
+      - 'bin/actor-completion-cleanup-v1.mjs'
+      - 'bin/actor-lifecycle-composition-v1.mjs'
+      - 'bin/actor-delivery-gate-v1.mjs'
+      - 'bin/actor-delivery-phase-v1.mjs'
+      - '.github/workflows/actor-response-fence-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute reference model, not backend qualification
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          node bin/actor-response-fence-v1.mjs
+          node bin/actor-delivery-gate-v1.mjs
+          node bin/actor-delivery-phase-v1.mjs
+          node bin/actor-transport-lookup-v1.mjs
+          node bin/actor-physical-retirement-v1.mjs
+          node bin/actor-owner-seal-v1.mjs
+          node bin/actor-completion-cleanup-v1.mjs
+          node bin/actor-lifecycle-composition-v1.mjs

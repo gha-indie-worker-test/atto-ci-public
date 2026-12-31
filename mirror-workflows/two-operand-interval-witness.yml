@@ -1,0 +1,38 @@
+name: Constructive signed-i32 interval feasibility
+on:
+  pull_request:
+    paths: ['formal/TwoOperandIntervalWitness.smt2','.github/workflows/two-operand-interval-witness.yml','formal/TwoOperandInterval.smt2']
+  push:
+    branches: ['main','formal/two-operand-interval-constructive-20261204']
+    paths: ['formal/TwoOperandIntervalWitness.smt2','.github/workflows/two-operand-interval-witness.yml','formal/TwoOperandInterval.smt2']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute necessity and sufficiency references
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/TwoOperandInterval.smt2)" = 34ffdf3101d052d9dc57442a11befb81f618b284
+          test "$(git hash-object formal/TwoOperandIntervalWitness.smt2)" = 830e2624bd36d36295bc212de35b6ed671afd77f
+          timeout 60 z3 formal/TwoOperandInterval.smt2 > "$RUNNER_TEMP/necessity"
+          cat "$RUNNER_TEMP/necessity"
+          grep -E '^(sat|unsat|unknown)$' "$RUNNER_TEMP/necessity" > "$RUNNER_TEMP/necessary-answers"
+          { for i in {1..20}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff - "$RUNNER_TEMP/necessary-answers"
+          timeout 60 z3 formal/TwoOperandIntervalWitness.smt2 > "$RUNNER_TEMP/sufficient-answers"
+          cat "$RUNNER_TEMP/sufficient-answers"
+          { for i in {1..6}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff - "$RUNNER_TEMP/sufficient-answers"
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"

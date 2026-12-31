@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "status": "SOURCE_FREE_REFERENCE",
+  "scope": "Descriptor-level controls for HU-M1..M4, HU-L2 and HU-E1. Not .atto sources; not guest evidence.",
+  "cases": [
+    {
+      "id": "HU01-P",
+      "old": { "fields": [{ "name": "count", "type": "u32" }], "effects": ["alloc"] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }], "effects": ["alloc"] },
+      "migration": null,
+      "expect": []
+    },
+    {
+      "id": "HU02-N",
+      "old": { "fields": [{ "name": "count", "type": "u32" }] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }, { "name": "limit", "type": "u32" }] },
+      "migration": null,
+      "expect": ["E_UPGRADE_MIGRATE_MISSING"]
+    },
+    {
+      "id": "HU02-P",
+      "old": { "fields": [{ "name": "count", "type": "u32" }, { "name": "scratch", "type": "bytes" }] },
+      "new": { "fields": [{ "name": "count", "type": "u64" }, { "name": "limit", "type": "u32" }] },
+      "migration": {
+        "assign": { "count": { "from": "count", "convert": "widen_u32_u64" }, "limit": { "default": 100 } },
+        "drop": { "scratch": {} }
+      },
+      "expect": []
+    },
+    {
+      "id": "HU03-N",
+      "old": { "fields": [{ "name": "count", "type": "u32" }] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }, { "name": "limit", "type": "u32" }] },
+      "migration": { "assign": { "count": { "from": "count" } } },
+      "expect": ["E_UPGRADE_FIELD_UNSOURCED"]
+    },
+    {
+      "id": "HU03-N-type",
+      "old": { "fields": [{ "name": "count", "type": "u32" }] },
+      "new": { "fields": [{ "name": "count", "type": "u64" }] },
+      "migration": { "assign": { "count": { "from": "count" } } },
+      "expect": ["E_UPGRADE_FIELD_UNSOURCED"]
+    },
+    {
+      "id": "HU04-N",
+      "old": { "fields": [{ "name": "count", "type": "u32" }, { "name": "conn", "type": "Socket", "linear": true }] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }] },
+      "migration": { "assign": { "count": { "from": "count" } } },
+      "expect": ["E_UPGRADE_LINEAR_FIELD_LOST"]
+    },
+    {
+      "id": "HU04-N-drop",
+      "old": { "fields": [{ "name": "count", "type": "u32" }, { "name": "conn", "type": "Socket", "linear": true }] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }] },
+      "migration": { "assign": { "count": { "from": "count" } }, "drop": { "conn": {} } },
+      "expect": ["E_UPGRADE_LINEAR_FIELD_LOST"]
+    },
+    {
+      "id": "HU04-P",
+      "old": { "fields": [{ "name": "count", "type": "u32" }, { "name": "conn", "type": "Socket", "linear": true }] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }] },
+      "migration": { "assign": { "count": { "from": "count" } }, "drop": { "conn": { "cleanup": "authorized" } } },
+      "expect": []
+    },
+    {
+      "id": "HU04-P-move",
+      "old": { "fields": [{ "name": "conn", "type": "Socket", "linear": true }] },
+      "new": { "fields": [{ "name": "conn", "type": "Socket", "linear": true }, { "name": "retries", "type": "u8" }] },
+      "migration": { "assign": { "conn": { "from": "conn" }, "retries": { "default": 0 } } },
+      "expect": []
+    },
+    {
+      "id": "HU05-N",
+      "old": { "fields": [{ "name": "conn", "type": "Socket", "linear": true }] },
+      "new": { "fields": [{ "name": "primary", "type": "Socket", "linear": true }, { "name": "backup", "type": "Socket", "linear": true }] },
+      "migration": { "assign": { "primary": { "from": "conn" }, "backup": { "from": "conn" } } },
+      "expect": ["E_UPGRADE_STATE_DUPLICATED"]
+    },
+    {
+      "id": "HU05-N-move-and-drop",
+      "old": { "fields": [{ "name": "conn", "type": "Socket", "linear": true }] },
+      "new": { "fields": [{ "name": "conn", "type": "Socket", "linear": true }] },
+      "migration": { "assign": { "conn": { "from": "conn" } }, "drop": { "conn": { "cleanup": "authorized" } } },
+      "expect": ["E_UPGRADE_STATE_DUPLICATED"]
+    },
+    {
+      "id": "HU06-N",
+      "old": { "fields": [{ "name": "count", "type": "u32" }] },
+      "new": { "fields": [{ "name": "count", "type": "u64" }] },
+      "migration": { "assign": { "count": { "from": "count", "convert": "widen_u32_u64" } }, "effects": ["io"] },
+      "expect": ["E_UPGRADE_MIGRATE_IMPURE"]
+    },
+    {
+      "id": "HU12-N",
+      "old": { "fields": [{ "name": "count", "type": "u32" }], "effects": ["alloc"] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }], "effects": ["alloc", "io"] },
+      "migration": null,
+      "expect": ["E_UPGRADE_EFFECT_WIDENED"]
+    },
+    {
+      "id": "HU12-P",
+      "old": { "fields": [{ "name": "count", "type": "u32" }], "effects": ["alloc"] },
+      "new": { "fields": [{ "name": "count", "type": "u32" }], "effects": ["alloc", "io"] },
+      "migration": null,
+      "admission": { "effects": ["io"] },
+      "expect": []
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+name: Cleanup exact ticket identity reference
+on:
+  pull_request:
+    paths:
+      - 'bin/cleanup-ticket-identity-fences-v1.mjs'
+      - '.github/workflows/cleanup-ticket-identity-fences-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bounded-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run source-free model and mutation controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          git hash-object bin/cleanup-ticket-identity-fences-v1.mjs
+          node bin/cleanup-ticket-identity-fences-v1.mjs
+          git diff --exit-code HEAD --

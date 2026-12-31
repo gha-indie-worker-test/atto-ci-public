@@ -1,0 +1,28 @@
+; Refinement of scalar admission predicate over the signed-i64 input domain.
+; Mathematical arithmetic used only to express intermediate representability.
+; Does not prove compiler lowering, memory allocation or concurrent execution.
+(set-logic QF_LIA)
+(define-fun lo () Int (- 9223372036854775808))
+(define-fun hi () Int 9223372036854775807)
+(declare-const slots Int)
+(declare-const bytes Int)
+(declare-const overhead Int)
+(declare-const payload Int)
+(define-fun i64 ((x Int)) Bool (and (<= lo x) (<= x hi)))
+(assert (and (i64 slots) (i64 bytes) (i64 overhead) (i64 payload)))
+(define-fun domain () Bool (and (> slots 0) (>= bytes 0) (> overhead 0) (>= payload 0)))
+(define-fun subtract-reached () Bool (and domain (<= overhead bytes)))
+(define-fun actual () Bool (and subtract-reached (<= payload (- bytes overhead))))
+(define-fun spec () Bool (and domain (<= (+ payload overhead) bytes)))
+(push)(assert (distinct actual spec))(check-sat)(pop)
+(push)(assert subtract-reached)(assert (not (i64 (- bytes overhead))))(check-sat)(pop)
+(push)(assert actual)(assert (not (i64 (+ payload overhead))))(check-sat)(pop)
+(push)(assert actual)(assert (= payload 0))(assert (< bytes overhead))(check-sat)(pop)
+(push)(assert actual)(assert (<= slots 0))(check-sat)(pop)
+(push)(assert actual)(assert (= overhead 0))(check-sat)(pop)
+; Positive boundary and deliberately weakened admission controls.
+(push)(assert actual)(assert (= payload 0))(assert (= bytes overhead))(check-sat)(pop)
+(push)(assert actual)(assert (= bytes hi))(assert (= (+ payload overhead) hi))(check-sat)(pop)
+(push)(assert domain)(assert (> (+ payload overhead) hi))(check-sat)(pop)
+(push)(assert domain)(assert (<= payload bytes))(assert (not spec))(check-sat)(pop)
+(push)(assert (= slots 0))(assert (> overhead 0))(assert (>= payload 0))(assert (<= (+ payload overhead) bytes))(assert (not spec))(check-sat)(pop)

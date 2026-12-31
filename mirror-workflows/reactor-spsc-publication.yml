@@ -1,0 +1,55 @@
+name: Reactor SPSC publication model
+on:
+  pull_request:
+    paths:
+      - 'formal/ReactorSpscPublicationV1.mjs'
+      - 'tests/reactor_spsc_reference.cpp'
+      - '.github/workflows/reactor-spsc-publication.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact reference and mutation controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/ReactorSpscPublicationV1.mjs)" = d9fe6d76503841f00539d4adcc7742bd532c7f8f
+          node formal/ReactorSpscPublicationV1.mjs
+          test "$(git hash-object tests/reactor_spsc_reference.cpp)" = 12c1e183969ad46615cfa148e2881845a829bbeb
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread tests/reactor_spsc_reference.cpp -o "$RUNNER_TEMP/spsc-gcc"
+          timeout 30s "$RUNNER_TEMP/spsc-gcc"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all tests/reactor_spsc_reference.cpp -o "$RUNNER_TEMP/spsc-clang"
+          timeout 30s "$RUNNER_TEMP/spsc-clang"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+
+  thread-sanitizer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact native reference with ThreadSanitizer
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/reactor_spsc_reference.cpp)" = 12c1e183969ad46615cfa148e2881845a829bbeb
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=thread tests/reactor_spsc_reference.cpp -o "$RUNNER_TEMP/spsc-tsan"
+          timeout 30s "$RUNNER_TEMP/spsc-tsan"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

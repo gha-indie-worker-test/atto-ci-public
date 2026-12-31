@@ -1,0 +1,54 @@
+name: Extended signed i64 multiplication reference (HOST_REFERENCE_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'fixtures/signed-any-literal/v1/checked-i64-negative-power-of-two.smt2'
+      - 'fixtures/signed-any-literal/v1/checked-i64-mul-quotient-guard.smt2'
+      - 'fixtures/signed-any-literal/v1/checked-i64-magnitude.smt2'
+      - 'fixtures/signed-any-literal/v1/checked-i64-mul-reconstruct.smt2'
+      - 'fixtures/signed-any-literal/v1/checked-i64-mul-host.c'
+      - 'fixtures/signed-any-literal/v1/verify-i64-mul-host.mjs'
+      - 'fixtures/signed-any-literal/v1/verify-extended-multiplication.sh'
+      - 'fixtures/signed-any-literal/v1/verify-jvm-multiplication.sh'
+      - 'fixtures/signed-any-literal/v1/CheckedI64Multiply.java'
+      - 'fixtures/signed-any-literal/v1/checked-i64-unsigned-guard.smt2'
+      - '.github/workflows/extended-i64-multiplication-reference.yml'
+  merge_group:
+    types: [checks_requested]
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact candidate and execute proofs
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object fixtures/signed-any-literal/v1/verify-extended-multiplication.sh)" = f1a936b5c94ef2031533ec4f476abf2ad00a19d6
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 clang lld libclang-rt-dev openjdk-21-jdk-headless
+          z3 --version
+          clang --version
+          node --version
+          java -version
+          javac -version
+          bash -n fixtures/signed-any-literal/v1/verify-extended-multiplication.sh
+          bash fixtures/signed-any-literal/v1/verify-extended-multiplication.sh | tee "$RUNNER_TEMP/extended-i64-mul.log"
+          grep -Fx 'HOST_REFERENCE_ONLY: 18 UNSAT, 13 SAT controls; 350070 compiled reference cases; Atto compiler NOT_EXECUTED.' "$RUNNER_TEMP/extended-i64-mul.log"
+          test "$(git hash-object fixtures/signed-any-literal/v1/verify-jvm-multiplication.sh)" = 06f63d2d73809d72bdb68a923bdf35f4e3109f8c
+          bash -n fixtures/signed-any-literal/v1/verify-jvm-multiplication.sh
+          bash fixtures/signed-any-literal/v1/verify-jvm-multiplication.sh | tee "$RUNNER_TEMP/jvm-mul.log"
+          grep -Fx 'HOST_REFERENCE_ONLY: 4 UNSAT, 2 SAT controls; 409330 JVM reference executions; Atto compiler NOT_EXECUTED.' "$RUNNER_TEMP/jvm-mul.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

@@ -1,0 +1,26 @@
+name: Lexical fixed arm width reference
+on:
+  pull_request:
+    paths:
+      - 'tests/formal/lexical-fixed-arm-width.mjs'
+      - '.github/workflows/lexical-fixed-arm-width.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact lexical reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          node tests/formal/lexical-fixed-arm-width.mjs | tee "$RUNNER_TEMP/result"
+          printf '%s\n' '{"cases":234650,"accepted":45220,"rejected":189430,"mutants":{"first":39368,"outer":3280,"narrow":90440,"mutable":22610,"valOnly":22610},"scope":"ABSTRACT_LEXICAL_POLICY_ONLY"}' | diff - "$RUNNER_TEMP/result"

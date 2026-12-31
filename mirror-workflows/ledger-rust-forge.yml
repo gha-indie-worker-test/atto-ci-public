@@ -1,0 +1,70 @@
+name: Merged Rust Cranelift Forge ledger parity and generation proof
+on:
+  pull_request:
+    paths:
+      - 'formal/MultiPoolSlotGeneration.smt2'
+      - 'verification/ledger-two-slots/**'
+      - '.github/workflows/ledger-rust-forge.yml'
+  push:
+    branches: ['test/ledger-rust-forge-retirement-dec05']
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute full-width proof and pinned actual backend ledgers
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MultiPoolSlotGeneration.smt2)" = 1ee613f12c5d5584dbf72ecf476d6d6c6719d1ca
+          test "$(git hash-object verification/ledger-two-slots/ledger_two_slots.rs)" = a7f2a0a0d6d2ec65a77ee3254900fede83857fa2
+          test "$(git hash-object verification/ledger-two-slots/ledger_two_slots.cpp)" = 0ee38e6ee5c2e425fe76fc1c0a729c1d95eccd33
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 -smt2 formal/MultiPoolSlotGeneration.smt2 > "$RUNNER_TEMP/generation.smt" 2> "$RUNNER_TEMP/generation.err"
+          test ! -s "$RUNNER_TEMP/generation.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/generation.smt"
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$1"
+            git -C "$1" -c credential.helper= fetch --no-tags --depth=1 "$2" "$3"
+            test "$(git -C "$1" rev-parse FETCH_HEAD)" = "$3"
+            test "$(git -C "$1" rev-parse 'FETCH_HEAD^{tree}')" = "$4"
+          }
+          fetch_exact "$RUNNER_TEMP/rs" https://github.com/atto-lang/atto-source.rs.git 79e2999fe4463e624a66615f8f3c809d7d87a5e6 3b96d846a8dc8793bf33c4fbdf37d219070f63e8
+          fetch_exact "$RUNNER_TEMP/cranelift" https://github.com/atto-lang/atto-source.cranelift.git aee3405281d312c1d50241ed837fc89721ee734c 4b25cae67140d4ac1e9f17ea972dc5c46a00c9f1
+          fetch_exact "$RUNNER_TEMP/forge" https://github.com/atto-lang/atto-source.forge.git 3e849ffd6c71bd448e6eb160b66277853cf10fde df1b782ed65c7b3214890934f258050aa422165b
+          printf '%s\n' 'LEDGER_TWO_SLOTS_PASS histories=250000 second_accepted=86569 both=33594' > "$RUNNER_TEMP/expected"
+          rustc --version
+          for backend in rs cranelift; do
+            dir="$RUNNER_TEMP/$backend"
+            git -C "$dir" show FETCH_HEAD:src/multi_pool_reservation_ledger_v1.rs > "$dir/multi_pool_reservation_ledger_v1.rs"
+            test "$(git hash-object "$dir/multi_pool_reservation_ledger_v1.rs")" = a49463e0de0453c58026a7f1129699e468a12c76
+            cp verification/ledger-two-slots/ledger_two_slots.rs "$dir/main.rs"
+            for opt in 0 3; do
+              rustc --edition=2021 -C opt-level="$opt" -C overflow-checks=yes "$dir/main.rs" -o "$dir/test"
+              timeout 120s "$dir/test" > "$dir/out"
+              cmp "$RUNNER_TEMP/expected" "$dir/out"
+              cat "$dir/out"
+            done
+          done
+          git -C "$RUNNER_TEMP/forge" show FETCH_HEAD:runtime/MultiPoolReservationLedgerV1.hpp > "$RUNNER_TEMP/forge/MultiPoolReservationLedgerV1.hpp"
+          test "$(git hash-object "$RUNNER_TEMP/forge/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$RUNNER_TEMP/forge" verification/ledger-two-slots/ledger_two_slots.cpp -o "$RUNNER_TEMP/forge-gcc"
+          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$RUNNER_TEMP/forge" verification/ledger-two-slots/ledger_two_slots.cpp -o "$RUNNER_TEMP/forge-clang"
+          for p in gcc clang; do
+            timeout 90s "$RUNNER_TEMP/forge-$p" > "$RUNNER_TEMP/forge.$p"
+            cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/forge.$p"
+            cat "$RUNNER_TEMP/forge.$p"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo MERGED_RUST_CRANELIFT_FORGE_LEDGER_PASS configurations=6 histories=1500000

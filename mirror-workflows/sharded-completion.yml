@@ -1,0 +1,26 @@
+name: Bounded sharded completion model
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-sharded-completion.mjs'
+      - '.github/workflows/sharded-completion.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          timeout 60 node formal/verify-sharded-completion.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_SHARDED_COMPLETION_PASS profiles=3 mutants=5' "$RUNNER_TEMP/model"
+          git diff --exit-code HEAD --

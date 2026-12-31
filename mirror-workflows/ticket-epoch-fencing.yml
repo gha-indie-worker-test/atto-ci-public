@@ -1,0 +1,33 @@
+name: Full-width ticket epoch fencing (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/atto-ticket-epoch-fencing.*'
+      - '.github/workflows/ticket-epoch-fencing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq z3
+      - name: Verify exact source and complete named proof transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/formal/atto-ticket-epoch-fencing.smt2)" = 3330edbe7173e68d0676fd083eff91f28c29df6f
+          echo 'a7dcdefb8857ef40dd2c711e60820c5127e293afc073b03aea32f5c73192564d  verification/formal/atto-ticket-epoch-fencing.smt2' | sha256sum -c -
+          z3 --version
+          z3 -smt2 verification/formal/atto-ticket-epoch-fencing.smt2 > "$RUNNER_TEMP/ticket-epoch.actual" 2> "$RUNNER_TEMP/ticket-epoch.errors"
+          test ! -s "$RUNNER_TEMP/ticket-epoch.errors"
+          diff -u verification/formal/atto-ticket-epoch-fencing.expected "$RUNNER_TEMP/ticket-epoch.actual"
+          cat "$RUNNER_TEMP/ticket-epoch.actual"
+          git diff --exit-code HEAD

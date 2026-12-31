@@ -1,0 +1,57 @@
+name: "Theatre Rust lifetime and Java race reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreFencedReceiptRace.java'
+      - 'formal/theatre_fenced_receipt.rs'
+      - '.github/workflows/theatre-rust-lifetime-java-races.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreFencedReceiptRace.java'
+      - 'formal/theatre_fenced_receipt.rs'
+      - '.github/workflows/theatre-rust-lifetime-java-races.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute JVM race witness
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" formal/TheatreFencedReceipt.java formal/TheatreFencedReceiptRace.java
+          for mode in default interpreted; do
+            args=()
+            if [ "$mode" = interpreted ]; then args=(-Xint); fi
+            timeout 90 java "${args[@]}" -cp "$RUNNER_TEMP" TheatreFencedReceiptRace | tee "$RUNNER_TEMP/java-races"
+            grep -E '^profiles=3 histories=1500 operations=3000 read_before=[0-9]+ read_after=[0-9]+ published=[0-9]+ aborted_or_denied=[0-9]+$' "$RUNNER_TEMP/java-races"
+          done
+      - name: Execute Rust lifetime witness and compile-fail controls
+        run: |
+          set -euo pipefail
+          rustc --version
+          rustc --edition=2021 -D warnings --test formal/theatre_fenced_receipt.rs -o "$RUNNER_TEMP/rust-tests"
+          timeout 90 "$RUNNER_TEMP/rust-tests"
+          rustc --edition=2021 -D warnings --crate-type=lib --crate-name theatre_fenced_receipt formal/theatre_fenced_receipt.rs -o "$RUNNER_TEMP/libtheatre_fenced_receipt.rlib"
+          cat > "$RUNNER_TEMP/copy.rs" <<'RUST'
+          use theatre_fenced_receipt::Ledger;
+          fn main() { let l=Ledger::new(); let t=l.publish(0).unwrap(); let p=l.acquire(&t,0).unwrap(); let q=p; let _=p.read(0); drop(q); }
+          RUST
+          cat > "$RUNNER_TEMP/escape.rs" <<'RUST'
+          use theatre_fenced_receipt::Ledger;
+          fn main() { let p; { let l=Ledger::new(); let t=l.publish(0).unwrap(); p=l.acquire(&t,0).unwrap(); } let _=p.read(0); }
+          RUST
+          for case in copy escape; do
+            if rustc --edition=2021 --extern "theatre_fenced_receipt=$RUNNER_TEMP/libtheatre_fenced_receipt.rlib" "$RUNNER_TEMP/$case.rs" -o "$RUNNER_TEMP/negative" 2>"$RUNNER_TEMP/$case.log"; then
+              echo "unexpected acceptance: $case"; exit 1
+            fi
+          done
+          grep -F 'error[E0382]' "$RUNNER_TEMP/copy.log"
+          grep -F 'error[E0597]' "$RUNNER_TEMP/escape.log"

@@ -1,0 +1,37 @@
+name: "Theatre external publisher domain and transient wake (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreAtomicPublisher.cpp'
+      - 'formal/TheatreExternalPublisherDomain.cpp'
+      - 'formal/TheatreTransientWakeReference.mjs'
+      - '.github/workflows/theatre-external-publisher-domain.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreAtomicPublisher.cpp'
+      - 'formal/TheatreExternalPublisherDomain.cpp'
+      - 'formal/TheatreTransientWakeReference.mjs'
+      - '.github/workflows/theatre-external-publisher-domain.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute transient wake model
+        run: node formal/TheatreTransientWakeReference.mjs
+      - name: Execute outer domain gate witness
+        run: |
+          set -euo pipefail
+          sed '/^int main()/,$d' formal/TheatreAtomicPublisher.cpp > "$RUNNER_TEMP/ledger.hpp"
+          test -s "$RUNNER_TEMP/ledger.hpp"
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags -I"$RUNNER_TEMP" formal/TheatreExternalPublisherDomain.cpp -o "$RUNNER_TEMP/witness"
+            timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -Fx 'domains=32 submissions=9600 stale_checks=28512 foreign_rejected=1 terminal_exhaustion=1' "$RUNNER_TEMP/receipt"
+          done

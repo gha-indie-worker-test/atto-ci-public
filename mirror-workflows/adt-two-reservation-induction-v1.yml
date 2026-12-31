@@ -1,0 +1,27 @@
+name: Two-reservation ADT DATA induction
+on:
+  pull_request:
+    paths:
+      - 'formal/adt-two-reservation-induction-v1.*'
+      - '.github/workflows/adt-two-reservation-induction-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 formal/adt-two-reservation-induction-v1.smt2 | tee /tmp/adt-proof
+          grep -Ex 'sat|unsat|unknown' /tmp/adt-proof > /tmp/actual
+          for i in {1..11}; do echo unsat; done > /tmp/expected
+          for i in {1..8}; do echo sat; done >> /tmp/expected
+          diff -u /tmp/expected /tmp/actual

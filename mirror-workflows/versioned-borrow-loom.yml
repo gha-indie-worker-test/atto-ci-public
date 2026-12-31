@@ -1,0 +1,28 @@
+name: Versioned borrow weak memory (RESEARCH MODEL ONLY)
+on:
+  pull_request:
+    paths: ['research/versioned-borrow/loom/**','.github/workflows/versioned-borrow-loom.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Exhaustive bounded Loom replay and negative controls
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          cargo --version
+          unset LOOM_MAX_PREEMPTIONS LOOM_MAX_BRANCHES LOOM_MAX_PERMUTATIONS LOOM_MAX_DURATION LOOM_CHECKPOINT_FILE
+          cargo test --locked --manifest-path research/versioned-borrow/loom/Cargo.toml --lib -- --nocapture 2>&1 | tee "$RUNNER_TEMP/loom"
+          grep -F '14 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/loom"

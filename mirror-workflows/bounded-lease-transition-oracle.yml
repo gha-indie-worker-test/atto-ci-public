@@ -1,0 +1,252 @@
+name: Bounded lease transition oracle (host model only)
+on:
+  pull_request:
+    paths:
+      - 'verification/lease_state_model.cpp'
+      - 'verification/lease_acceptance_oracle.cpp'
+      - 'verification/lease_reachability.cpp'
+      - 'verification/lease_u64.smt2'
+      - 'verification/lease_inductive.smt2'
+      - 'verification/lease_signed_refinement.smt2'
+      - 'verification/lease_concurrent.cpp'
+      - 'verification/lease_three.cpp'
+      - 'verification/publication_u64.smt2'
+      - 'verification/publication_slots.py'
+      - 'verification/publication_slot_pool.cpp'
+      - 'verification/slot_pool_alloc.cpp'
+      - 'verification/SlotPool.java'
+      - 'verification/slot_pool_trace.cpp'
+      - 'verification/verify_slot_traces.py'
+      - 'verification/slot_capacity.smt2'
+      - 'verification/handle_generation.py'
+      - 'verification/handle_generation.smt2'
+      - 'verification/owner_fence.smt2'
+      - 'verification/owner_identity.cpp'
+      - 'verification/fenced_pool.cpp'
+      - 'verification/retirement.smt2'
+      - 'verification/lifetime.cpp'
+      - 'verification/reclamation.py'
+      - 'verification/reclamation.smt2'
+      - 'verification/heap_lifetime.cpp'
+      - 'verification/auto_collect.smt2'
+      - 'verification/fenced_reclaim.cpp'
+      - 'verification/fenced_reclaim_model.py'
+      - 'verification/lifecycle_trace.cpp'
+      - 'verification/LifecycleTrace.java'
+      - 'verification/verify_lifecycle_traces.py'
+      - 'verification/fenced_reclaim_induction.smt2'
+      - 'verification/pin_accounting.smt2'
+      - 'verification/OwnerIdentity.java'
+      - 'verification/owner_identity.smt2'
+      - 'verification/pin_lifetime_model.py'
+      - 'verification/publication_allocations.cpp'
+      - 'verification/publication_fixed.cpp'
+      - 'verification/check_publication_interleavings.py'
+      - '.github/workflows/bounded-lease-transition-oracle.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute bounded model and oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror lease_state_model.cpp -o "$RUNNER_TEMP/lease-model"
+          "$RUNNER_TEMP/lease-model"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror lease_acceptance_oracle.cpp -o "$RUNNER_TEMP/lease-oracle"
+          "$RUNNER_TEMP/lease-oracle"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all lease_acceptance_oracle.cpp -o "$RUNNER_TEMP/lease-oracle-ubsan"
+          "$RUNNER_TEMP/lease-oracle-ubsan"
+
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror lease_reachability.cpp -o "$RUNNER_TEMP/lease-reach"
+          "$RUNNER_TEMP/lease-reach"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all lease_reachability.cpp -o "$RUNNER_TEMP/lease-reach-ubsan"
+          "$RUNNER_TEMP/lease-reach-ubsan"
+      - name: Replay full-width unsigned lease arithmetic SMT obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 verification/lease_u64.smt2 > "$RUNNER_TEMP/lease-smt-results"
+          cat "$RUNNER_TEMP/lease-smt-results"
+          { for i in {1..8}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/lease-smt-expected"
+          diff -u "$RUNNER_TEMP/lease-smt-expected" "$RUNNER_TEMP/lease-smt-results"
+          z3 verification/lease_inductive.smt2 > "$RUNNER_TEMP/lease-inductive-results"
+          cat "$RUNNER_TEMP/lease-inductive-results"
+          { for i in {1..9}; do echo unsat; done; for i in {1..6}; do echo sat; done; } > "$RUNNER_TEMP/lease-inductive-expected"
+          diff -u "$RUNNER_TEMP/lease-inductive-expected" "$RUNNER_TEMP/lease-inductive-results"
+          z3 verification/lease_signed_refinement.smt2 > "$RUNNER_TEMP/lease-signed-results"
+          cat "$RUNNER_TEMP/lease-signed-results"
+          { for i in {1..9}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/lease-signed-expected"
+          diff -u "$RUNNER_TEMP/lease-signed-expected" "$RUNNER_TEMP/lease-signed-results"
+      - name: Execute bounded concurrent history qualification
+        run: |
+          set -euo pipefail
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror lease_concurrent.cpp -o "$RUNNER_TEMP/lease-concurrent"
+          "$RUNNER_TEMP/lease-concurrent"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all lease_concurrent.cpp -o "$RUNNER_TEMP/lease-concurrent-ubsan"
+          "$RUNNER_TEMP/lease-concurrent-ubsan"
+      - name: Execute fixed storage publication and bounded lock model
+        run: |
+          set -euo pipefail
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread publication_fixed.cpp -o "$RUNNER_TEMP/publication-fixed"
+          "$RUNNER_TEMP/publication-fixed"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all publication_fixed.cpp -o "$RUNNER_TEMP/publication-fixed-ubsan"
+          "$RUNNER_TEMP/publication-fixed-ubsan"
+          python3 check_publication_interleavings.py
+      - name: Replay three-operation concurrency and publication counter proof
+        run: |
+          set -euo pipefail
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror lease_three.cpp -o "$RUNNER_TEMP/lease-three"
+          "$RUNNER_TEMP/lease-three"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all lease_three.cpp -o "$RUNNER_TEMP/lease-three-ubsan"
+          "$RUNNER_TEMP/lease-three-ubsan"
+          z3 publication_u64.smt2 > "$RUNNER_TEMP/publication-u64-results"
+          cat "$RUNNER_TEMP/publication-u64-results"
+          { for i in {1..7}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/publication-u64-expected"
+          diff -u "$RUNNER_TEMP/publication-u64-expected" "$RUNNER_TEMP/publication-u64-results"
+      - name: Execute slot lifetime model and allocation instrumentation
+        run: |
+          set -euo pipefail
+          cd verification
+          python3 publication_slots.py
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread publication_allocations.cpp -o "$RUNNER_TEMP/publication-allocations"
+          "$RUNNER_TEMP/publication-allocations"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all publication_allocations.cpp -o "$RUNNER_TEMP/publication-allocations-ubsan"
+          "$RUNNER_TEMP/publication-allocations-ubsan"
+      - name: Execute concrete slot pool and move-only pin lifetime model
+        run: |
+          set -euo pipefail
+          cd verification
+          python3 pin_lifetime_model.py
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread publication_slot_pool.cpp -o "$RUNNER_TEMP/publication-slot-pool"
+          "$RUNNER_TEMP/publication-slot-pool"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all publication_slot_pool.cpp -o "$RUNNER_TEMP/publication-slot-pool-san"
+          "$RUNNER_TEMP/publication-slot-pool-san"
+      - name: Replay concrete pool allocation and host trace parity
+        run: |
+          set -euo pipefail
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread slot_pool_alloc.cpp -o "$RUNNER_TEMP/slot-pool-alloc"
+          "$RUNNER_TEMP/slot-pool-alloc"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all slot_pool_alloc.cpp -o "$RUNNER_TEMP/slot-pool-alloc-ubsan"
+          "$RUNNER_TEMP/slot-pool-alloc-ubsan"
+          python3 verify_slot_traces.py
+      - name: Replay slot capacity and pin accounting SMT
+        run: |
+          set -euo pipefail
+          z3 verification/slot_capacity.smt2 > "$RUNNER_TEMP/slot-capacity-results"
+          cat "$RUNNER_TEMP/slot-capacity-results"
+          { for i in {1..8}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/slot-capacity-expected"
+          diff -u "$RUNNER_TEMP/slot-capacity-expected" "$RUNNER_TEMP/slot-capacity-results"
+      - name: Replay handle generation fencing and exhaustion
+        run: |
+          set -euo pipefail
+          python3 verification/handle_generation.py
+          z3 verification/handle_generation.smt2 > "$RUNNER_TEMP/handle-generation-results"
+          cat "$RUNNER_TEMP/handle-generation-results"
+          { for i in {1..6}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/handle-generation-expected"
+          diff -u "$RUNNER_TEMP/handle-generation-expected" "$RUNNER_TEMP/handle-generation-results"
+      - name: Replay cross-owner fencing SMT
+        run: |
+          set -euo pipefail
+          z3 verification/owner_fence.smt2 > "$RUNNER_TEMP/owner-fence-results"
+          cat "$RUNNER_TEMP/owner-fence-results"
+          { for i in {1..6}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/owner-fence-expected"
+          diff -u "$RUNNER_TEMP/owner-fence-expected" "$RUNNER_TEMP/owner-fence-results"
+      - name: Execute owner identity allocation and full-width proof
+        run: |
+          set -euo pipefail
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread owner_identity.cpp -o "$RUNNER_TEMP/owner-identity"
+          "$RUNNER_TEMP/owner-identity"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all owner_identity.cpp -o "$RUNNER_TEMP/owner-identity-ubsan"
+          "$RUNNER_TEMP/owner-identity-ubsan"
+          z3 owner_identity.smt2 > "$RUNNER_TEMP/owner-identity-results"
+          cat "$RUNNER_TEMP/owner-identity-results"
+          { for i in {1..7}; do echo unsat; done; for i in {1..4}; do echo sat; done; } > "$RUNNER_TEMP/owner-identity-expected"
+          diff -u "$RUNNER_TEMP/owner-identity-expected" "$RUNNER_TEMP/owner-identity-results"
+      - name: Execute Java atomic owner identity reference
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/owner-java"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/owner-java" verification/OwnerIdentity.java
+          java -cp "$RUNNER_TEMP/owner-java" OwnerIdentity
+      - name: Execute concrete generation-fenced pool and logical retirement proof
+        run: |
+          set -euo pipefail
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread fenced_pool.cpp -o "$RUNNER_TEMP/fenced-pool"
+          "$RUNNER_TEMP/fenced-pool"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all fenced_pool.cpp -o "$RUNNER_TEMP/fenced-pool-ubsan"
+          "$RUNNER_TEMP/fenced-pool-ubsan"
+          z3 retirement.smt2 > "$RUNNER_TEMP/retirement-results"
+          cat "$RUNNER_TEMP/retirement-results"
+          { for i in {1..8}; do echo unsat; done; for i in {1..4}; do echo sat; done; } > "$RUNNER_TEMP/retirement-expected"
+          diff -u "$RUNNER_TEMP/retirement-expected" "$RUNNER_TEMP/retirement-results"
+      - name: Replay in-flight lifetime and reclamation checks
+        run: |
+          set -euo pipefail
+          cd verification
+          python3 reclamation.py
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread lifetime.cpp -o "$RUNNER_TEMP/lifetime"
+          "$RUNNER_TEMP/lifetime"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all lifetime.cpp -o "$RUNNER_TEMP/lifetime-san"
+          "$RUNNER_TEMP/lifetime-san"
+          z3 reclamation.smt2 > "$RUNNER_TEMP/reclamation-results"
+          cat "$RUNNER_TEMP/reclamation-results"
+          { for i in {1..8}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > "$RUNNER_TEMP/reclamation-expected"
+          diff -u "$RUNNER_TEMP/reclamation-expected" "$RUNNER_TEMP/reclamation-results"
+      - name: Replay automatic heap destruction and inductive lifetime invariant
+        run: |
+          set -euo pipefail
+          cd verification
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread heap_lifetime.cpp -o "$RUNNER_TEMP/heap-lifetime"
+          "$RUNNER_TEMP/heap-lifetime"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all heap_lifetime.cpp -o "$RUNNER_TEMP/heap-lifetime-san"
+          "$RUNNER_TEMP/heap-lifetime-san"
+          z3 auto_collect.smt2 > "$RUNNER_TEMP/auto-collect-results"
+          cat "$RUNNER_TEMP/auto-collect-results"
+          { for i in {1..7}; do echo unsat; done; for i in {1..6}; do echo sat; done; } > "$RUNNER_TEMP/auto-collect-expected"
+          diff -u "$RUNNER_TEMP/auto-collect-expected" "$RUNNER_TEMP/auto-collect-results"
+      - name: Replay integrated generation-fenced publication and reclamation
+        run: |
+          set -euo pipefail
+          cd verification
+          python3 fenced_reclaim_model.py
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread fenced_reclaim.cpp -o "$RUNNER_TEMP/fenced-reclaim"
+          "$RUNNER_TEMP/fenced-reclaim"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all fenced_reclaim.cpp -o "$RUNNER_TEMP/fenced-reclaim-san"
+          "$RUNNER_TEMP/fenced-reclaim-san"
+      - name: Replay full-width integrated lifecycle invariant
+        run: |
+          set -euo pipefail
+          z3 verification/fenced_reclaim_induction.smt2 > "$RUNNER_TEMP/fenced-induction-results"
+          cat "$RUNNER_TEMP/fenced-induction-results"
+          { for i in {1..8}; do echo unsat; done; for i in {1..6}; do echo sat; done; } > "$RUNNER_TEMP/fenced-induction-expected"
+          diff -u "$RUNNER_TEMP/fenced-induction-expected" "$RUNNER_TEMP/fenced-induction-results"
+      - name: Replay native and Java integrated lifecycle traces
+        run: |
+          set -euo pipefail
+          python3 verification/verify_lifecycle_traces.py
+      - name: Replay physical pin accounting refinement
+        run: |
+          set -euo pipefail
+          z3 verification/pin_accounting.smt2 > "$RUNNER_TEMP/pin-accounting-results"
+          cat "$RUNNER_TEMP/pin-accounting-results"
+          { for i in {1..7}; do echo unsat; done; for i in {1..6}; do echo sat; done; } > "$RUNNER_TEMP/pin-accounting-expected"
+          diff -u "$RUNNER_TEMP/pin-accounting-expected" "$RUNNER_TEMP/pin-accounting-results"

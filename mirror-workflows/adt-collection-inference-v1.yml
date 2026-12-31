@@ -1,0 +1,39 @@
+name: ADT and collection inference reference checks (not guest execution)
+on:
+  pull_request:
+    paths:
+      - 'contracts/adt-collection-inference-v1.json'
+      - 'fixtures/adt-collection-inference-v1/**'
+      - 'tests/adt-collection-inference-v1.test.mjs'
+      - 'tests/adt-collection-inference-model-v1.mjs'
+      - 'tests/adt-inference-unification-model-v1.mjs'
+      - '.github/workflows/adt-collection-inference-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-model-not-guest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Bind execution to exact head and clean tree
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Validate exact source fixtures and negative controls
+        run: node --test tests/adt-collection-inference-v1.test.mjs
+      - name: Exhaustively check bounded reference model
+        run: node tests/adt-collection-inference-model-v1.mjs
+      - name: Check bounded type unification and dependency cycles
+        run: node tests/adt-inference-unification-model-v1.mjs
+      - name: Declare evidence scope
+        run: echo 'HOST REFERENCE ONLY; no compiler or Atto guest execution'

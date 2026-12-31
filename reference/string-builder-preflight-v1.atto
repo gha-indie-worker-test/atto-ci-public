@@ -1,0 +1,29 @@
+// Candidate pure scalar StringBuilder admission kernel.
+// Ordinary status values, never allocation/loan authority.
+// No heap, I/O, host decoder or storage mutation.
+// Result 0 admits arithmetic, 1 invalid metadata, 2 incomplete EOF,
+// 3 inconsistent byte conservation, 4 insufficient output capacity.
+pub fnc sb_pending_valid(int state, int pending) -> bool {
+  if state == 0 then return pending == 0; fi
+  if state == 1 then return pending >= 1 && pending <= 3; fi
+  if state == 2 then return pending >= 1 && pending <= 2; fi
+  if state >= 3 && state <= 7 then return pending == 1; fi
+  return false;
+}
+
+pub fnc sb_preflight(int used, int capacity, int old_state, int old_pending, int incoming, int next_state, int next_pending, int emitted, bool eof) -> int {
+  if used < 0 || capacity < 0 || capacity > 4294967295 || used > capacity then return 1; fi
+  if incoming < 0 || incoming > 65536 || emitted < 0 || emitted > 65539 then return 1; fi
+  if !sb_pending_valid(old_state, old_pending) || !sb_pending_valid(next_state, next_pending) then return 1; fi
+  if eof && next_pending != 0 then return 2; fi
+  // Both sums bounded to 65542 before arithmetic.
+  if emitted + next_pending != old_pending + incoming then return 3; fi
+  if emitted > capacity - used then return 4; fi
+  return 0;
+}
+
+pub fnc sb_peak_fits(int charge, int old, int replacement, int quota) -> bool {
+  if charge < 0 || old < 0 || replacement < 0 || quota < 0 then return false; fi
+  if quota > 4294967295 || charge > quota || old > charge then return false; fi
+  return replacement <= quota - charge;
+}

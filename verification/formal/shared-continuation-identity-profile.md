@@ -1,0 +1,5 @@
+# Optional shared-capacity continuation identity profile
+
+Pending tickets, claimed executions and retained external execution all consume the same bounded pool. Claims convert credit; STOP cancels pending tickets but cannot release live execution. Reclamation waits for all physical leases. Receipts carry immutable owner, generation and identity; stale/foreign releases are denied. The existing separate external pool profile remains unchanged.
+
+Bounded reference: one actor, two credits, four identities, two generations, serial atomic events. The foreign owner is represented by a distinct owner tag, not a real second runtime. Conditional drain means an eligible release exists, not that a scheduler guarantees progress. The SMT arithmetic abstraction and bounded identity model are not implementation refinement, concurrency or allocator proof. All backend cells remain NOT_VERIFIED. This current-main slice carries the shared-capacity proof from #794 / Forge #45 without importing unrelated overlapping files.

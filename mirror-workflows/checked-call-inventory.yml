@@ -1,0 +1,50 @@
+name: Checked call inventory (host-only)
+on:
+  push:
+    paths:
+      - 'verification/checked_direct_call_parity.py'
+      - 'verification/checked_pair_inventory.*'
+      - 'verification/checked_json_depth.*'
+      - 'verification/test_checked_json_depth.py'
+      - 'verification/test_checked_pair_*.py'
+      - '.github/workflows/checked-call-inventory.yml'
+  pull_request:
+    paths:
+      - 'verification/checked_direct_call_parity.py'
+      - 'verification/checked_pair_inventory.*'
+      - 'verification/checked_json_depth.*'
+      - 'verification/test_checked_json_depth.py'
+      - 'verification/test_checked_pair_*.py'
+      - '.github/workflows/checked-call-inventory.yml'
+permissions:
+  contents: read
+jobs:
+  host-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute finite graph and implementation checks
+        run: |
+          set -euo pipefail
+          python3 -B verification/test_checked_json_depth.py
+          python3 -B -O verification/test_checked_json_depth.py
+          python3 -B verification/checked_direct_call_parity.py
+          python3 -B -O verification/checked_direct_call_parity.py
+          python3 -B verification/test_checked_pair_inventory.py
+          python3 -B -O verification/test_checked_pair_inventory.py
+          python3 -B verification/test_checked_pair_refinement.py
+          python3 -B -O verification/test_checked_pair_refinement.py
+          python3 -B verification/test_checked_pair_cross_product.py
+          python3 -B -O verification/test_checked_pair_cross_product.py
+      - name: Verify exact SMT outcomes
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -smt2 verification/checked_pair_inventory.smt2 > "$RUNNER_TEMP/checked-pair-smt.txt"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/checked-pair-smt.txt"
+          z3 -smt2 verification/checked_json_depth.smt2 > "$RUNNER_TEMP/checked-json-depth-smt.txt"
+          printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-json-depth-smt.txt"

@@ -1,0 +1,63 @@
+; Arbitrary population aggregate, selected slot, two pools. Atomic ledger step.
+; Other totals are assumed to equal the sum of all other active slots.
+; Inductive decomposition, not an array/cardinality or C++ refinement proof.
+(set-logic QF_LIA)
+(declare-const ca Int)
+(declare-const cb Int)
+(declare-const slots Int)
+(declare-const peers Int)
+(declare-const pa Int)
+(declare-const pb Int)
+(declare-const a Int)
+(declare-const b Int)
+(declare-const g Int)
+(declare-const h Int)
+(declare-const active Bool)
+(declare-const A Bool)
+(declare-const G Int)
+(declare-const ua Int)
+(declare-const ub Int)
+(declare-const UA Int)
+(declare-const UB Int)
+(declare-const owner-ok Bool)
+(declare-const op Int)
+(define-fun maxgen () Int 18446744073709551615)
+(define-fun inv ((live Bool) (gen Int) (u Int) (v Int)) Bool
+  (and (>= gen 1) (<= gen maxgen) (=> live (< gen maxgen))
+       (<= (+ peers (ite live 1 0)) slots)
+       (= u (+ pa (ite live a 0))) (= v (+ pb (ite live b 0)))
+       (<= 0 u ca) (<= 0 v cb)))
+(assert (and (> slots 0) (>= peers 0) (>= pa 0) (>= pb 0)
+             (<= 0 ca maxgen) (<= 0 cb maxgen)
+             (<= 0 a maxgen) (<= 0 b maxgen)
+             (or (> a 0) (> b 0)) (inv active g ua ub)))
+(define-fun admit () Bool
+  (and (= op 0) (not active) (< g maxgen) (< peers slots)
+       (<= a (- ca ua)) (<= b (- cb ub))))
+(define-fun reclaim () Bool (and (= op 1) active owner-ok (= h g)))
+(define-fun step () Bool
+  (and (= A (ite admit true (ite reclaim false active)))
+       (= G (ite reclaim (+ g 1) g))
+       (= UA (ite admit (+ ua a) (ite reclaim (- ua a) ua)))
+       (= UB (ite admit (+ ub b) (ite reclaim (- ub b) ub)))))
+; 1 aggregate invariant, 2 slot bound, 3-4 capacity, 5 no wrap.
+(push)(assert step)(assert (not (inv A G UA UB)))(check-sat)(pop)
+(push)(assert step)(assert (> (+ peers (ite A 1 0)) slots))(check-sat)(pop)
+(push)(assert step)(assert (> UA ca))(check-sat)(pop)
+(push)(assert step)(assert (> UB cb))(check-sat)(pop)
+(push)(assert step)(assert (or (< G g) (> G maxgen)))(check-sat)(pop)
+; 6 retired generation cannot admit; 7-8 stale and moved/foreign reject.
+(push)(assert (= g maxgen))(assert admit)(check-sat)(pop)
+(push)(assert step)(assert (= op 1))(assert (distinct h g))(assert (or (distinct UA ua) (distinct UB ub) (distinct G g) (distinct A active)))(check-sat)(pop)
+(push)(assert step)(assert (= op 1))(assert (not owner-ok))(assert (or (distinct UA ua) (distinct UB ub) (distinct G g) (distinct A active)))(check-sat)(pop)
+; 9 exact refund; 10 exhausted capacity rejection is atomic.
+(push)(assert step)(assert reclaim)(assert (or (distinct UA (- ua a)) (distinct UB (- ub b)) (distinct G (+ g 1))))(check-sat)(pop)
+(push)(assert step)(assert (= op 0))(assert (or (> a (- ca ua)) (> b (- cb ub))))(assert (or (distinct UA ua) (distinct UB ub) (distinct G g) (distinct A active)))(check-sat)(pop)
+; Nonvacuous cases: many peers, full-width capacity, last generation reclamation.
+(push)(assert step)(assert admit)(assert (> peers 32))(check-sat)(pop)
+(push)(assert step)(assert admit)(assert (= ca maxgen))(assert (= a maxgen))(check-sat)(pop)
+(push)(assert step)(assert reclaim)(assert (= g (- maxgen 1)))(assert (= G maxgen))(check-sat)(pop)
+; Weakened guards: missing pool guard, generation reuse, foreign refund.
+(push)(assert (= op 0))(assert (not active))(assert (> b (- cb ub)))(assert (= UB (+ ub b)))(assert (> UB cb))(check-sat)(pop)
+(push)(assert (= g maxgen))(assert (not active))(assert A)(assert (= G g))(assert (not (inv A G UA UB)))(check-sat)(pop)
+(push)(assert (= op 1))(assert active)(assert (not owner-ok))(assert (not A))(assert (= UA (- ua a)))(assert (= UB (- ub b)))(check-sat)(pop)

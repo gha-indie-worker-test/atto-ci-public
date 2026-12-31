@@ -1,0 +1,29 @@
+name: Task child staging layout proof
+on:
+  pull_request:
+    paths: ['formal/TaskChildStagingLayout.smt2','.github/workflows/task-child-staging-layout.yml']
+  push:
+    branches: [main]
+    paths: ['formal/TaskChildStagingLayout.smt2','.github/workflows/task-child-staging-layout.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/TaskChildStagingLayout.smt2 | tee "$RUNNER_TEMP/result"
+          { for i in {1..9}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+          sed '/^(define-fun scratch /s/(bvadd base (_ bv4 32))/base/' formal/TaskChildStagingLayout.smt2 > "$RUNNER_TEMP/mutant.smt2"
+          ! cmp -s formal/TaskChildStagingLayout.smt2 "$RUNNER_TEMP/mutant.smt2"
+          z3 -T:30 "$RUNNER_TEMP/mutant.smt2" > "$RUNNER_TEMP/mutant.log"
+          test "$(sed -n '4p' "$RUNNER_TEMP/mutant.log")" = sat
+          echo TASK_CHILD_SCRATCH_MUTANT_DETECTED

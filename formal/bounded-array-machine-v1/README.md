@@ -1,0 +1,3 @@
+# Machine-width bounded Array arithmetic
+
+Companion to the mathematical relocation reference #1103 and Rust #1248, LLVM #1476, Forge #591. Uses actual 32-bit bitvectors for length/capacity/base/used/budget and signed 64-bit index. Proves inductive metadata, charge, byte interval, exact narrowing, failure atomicity and disjoint growth under stated input invariants. Three nonvacuity queries and three weakened-rule witnesses. Models live admitted buffer only; initial invalid-budget state and reset handled separately by executable tests. Does not prove actual emitted instructions, payload preservation, runtime ownership, concurrency or physical erasure. The bitvector assumptions explicitly bound base before addition, preventing precondition wrap.

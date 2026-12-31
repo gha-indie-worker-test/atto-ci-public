@@ -1,0 +1,149 @@
+name: Conformance harness unit checks (not compiler parity)
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  harness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify filter-free exact checkout and raw Git blob identity
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_raw_checkout.py
+      - name: Verify source identity before oracle checks
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          # Avoid git diff/status clean-filter execution and include ignored
+          # untracked sources in the exact-checkout integrity decision.
+          python3 scripts/verify-raw-worktree.py --self-test
+          python3 scripts/verify-raw-worktree.py .
+          echo "Conformance source commit: $EXPECTED_SOURCE_SHA"
+          echo "Conformance source tree: $(git rev-parse 'HEAD^{tree}')"
+      - name: Exercise raw-checkout preflight against malicious worktrees
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_verify_raw_checkout.py' -q
+          python3 -m unittest discover -s tests -p 'test_workflow_source_admission.py' -q
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: M0 source-free security oracles (NOT MCP server/backend parity)
+        run: |
+          set -euo pipefail
+          node --test tests/mcp-m0-admission-ledger.test.mjs tests/mcp-m0-frame-guard.test.mjs tests/mcp-dev-control-m0-v1.test.mjs
+      - name: Test source-free conformance and provenance validators
+        run: npm test
+      - name: Validate 52-repository candidate structure (offline only)
+        run: |
+          npm run check:integration
+          npm run check:compatibility
+          npm run check:head-snapshot
+          npm run check:ml-source-lock
+      - name: Prove unverified candidate cannot pass release gate
+        shell: bash
+        run: |
+          set +e
+          npm run gate:release > gate-output.txt 2>&1
+          gate_status=$?
+          set -e
+          cat gate-output.txt
+          if [ "$gate_status" -ne 3 ]; then
+            echo "Expected gate:release to return 3; got $gate_status" >&2
+            exit 1
+          fi
+          grep -q 'RELEASE_BLOCKED' gate-output.txt
+      - name: Merge-wave exact-head Node 22 regression receipt (HOST-ONLY, NON-AUTHORIZING)
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          case "$(node --version)" in v22.*) ;; *) echo "REJECT_NON_NODE22" >&2; exit 1 ;; esac
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          EXPECTED_TREE_SHA="$(git rev-parse 'HEAD^{tree}')"
+          export EXPECTED_TREE_SHA
+          [[ "$EXPECTED_TREE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          for name in \
+            tests/merge-wave-readiness-v1.test.mjs \
+            tests/merge-wave-adversarial-v1.test.mjs \
+            tests/merge-wave-provider-v1.test.mjs \
+            tests/merge-wave-governance-v1.test.mjs \
+            tests/merge-wave-protected-v1.test.mjs \
+            tests/merge-wave-postmerge-v1.test.mjs; do
+            test -f "$name"
+            git ls-files --error-unmatch -- "$name" >/dev/null
+          done
+          node --test --test-reporter=tap tests/merge-wave-*.test.mjs | tee "$RUNNER_TEMP/merge-wave-exact-head.tap"
+          node - "$RUNNER_TEMP/merge-wave-exact-head.tap" "$EXPECTED_SOURCE_SHA" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          const [tapPath, expectedHead] = process.argv.slice(2);
+          const treeSha = process.env.EXPECTED_TREE_SHA;
+          if (!/^[a-f0-9]{40}$/.test(treeSha || '')) throw new Error('MISSING_SOURCE_TREE_IDENTITY');
+          const tap = readFileSync(tapPath, 'utf8');
+          const summary = key => {
+            const rows = [...tap.matchAll(new RegExp('^# ' + key + ' (\\d+)$', 'gm'))];
+            if (rows.length !== 1) throw new Error('AMBIGUOUS_TAP_SUMMARY_' + key);
+            return Number(rows[0][1]);
+          };
+          const tests = summary('tests'), pass = summary('pass'), fail = summary('fail');
+          const skipped = summary('skipped'), cancelled = summary('cancelled'), todo = summary('todo');
+          if (tests < 339 || pass !== tests || fail !== 0 || skipped !== 0 ||
+              cancelled !== 0 || todo !== 0)
+            throw new Error('MERGE_WAVE_EXACT_HEAD_TEST_EVIDENCE_INCOMPLETE');
+          const receipt = {
+            kind: 'source-owned-merge-wave-node22-regression',
+            exact_head_sha: expectedHead, exact_tree_sha: treeSha,
+            suite: 'tests/merge-wave-*.test.mjs',
+            executed_tests: tests, passed: pass, failed: fail, skipped, cancelled, todo,
+            guest_compiler_parity: false, independent_approval: false, merge_authorized: false
+          };
+          process.stdout.write('MERGE_WAVE_EXECUTION_RECEIPT=' + JSON.stringify(receipt) + '\n');
+          NODE
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE_SHA"
+          python3 scripts/verify-raw-worktree.py .
+      - name: Reject unproven external integration claims and issue inventory drift
+        run: node bin/check-external-ores-audit.mjs
+      - name: Independent Draft 2020-12 performance and Zorde handoff schema checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ores-evidence-schema-venv"
+          "$RUNNER_TEMP/ores-evidence-schema-venv/bin/python" -m pip install --disable-pip-version-check --no-input "jsonschema==4.26.0"
+          set -euo pipefail
+          "$RUNNER_TEMP/ores-evidence-schema-venv/bin/python" -m unittest discover -s tests -p 'test_*_schema.py' -v
+          receipt="$("$RUNNER_TEMP/ores-evidence-schema-venv/bin/python" bin/check-zorde-handoff.py evidence/zorde-contract-handoff.pending.json)"
+          test "$receipt" = ZORDE_HANDOFF_SHAPE_ONLY_UNAUTHENTICATED
+          echo "$receipt"
+      - name: Confirm mandatory real compiler gate cannot pass unconfigured
+        run: |
+          for backend in java llvm net wasm forge js; do
+            if node bin/conformance.mjs "--backend=$backend" --require; then
+              echo "ERROR: unconfigured $backend compiler unexpectedly counted as passing" >&2
+              exit 1
+            fi
+          done
+
+  actor-tree-wire-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned TypeSpec and Ajv
+        run: npm install --prefix contracts/actor-tree/v1/typespec --no-audit --no-fund
+      - name: Compile TypeSpec to JSON Schema
+        run: npm run compile --prefix contracts/actor-tree/v1/typespec
+      - name: Assert schema fixtures and strict lifecycle trace checks
+        run: npm test --prefix contracts/actor-tree/v1/typespec

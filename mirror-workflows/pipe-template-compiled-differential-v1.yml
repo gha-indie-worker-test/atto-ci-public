@@ -1,0 +1,42 @@
+name: Static pipe compiled JS and Rust differential
+on:
+  pull_request:
+    paths: ['tests/pipe-template-compiled-differential-v1.mjs','contracts/pipe-template-strings-v1.json','.github/workflows/pipe-template-compiled-differential-v1.yml']
+  push:
+    branches: [main]
+    paths: ['tests/pipe-template-compiled-differential-v1.mjs','contracts/pipe-template-strings-v1.json','.github/workflows/pipe-template-compiled-differential-v1.yml']
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build exact public compiler revisions and execute shared fixtures
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          for backend in rs js; do
+            case "$backend" in
+              rs) head=3455ca243d5d1a68f9479a12d972a26a881657db ;;
+              js) head=325c25a2a3b8338de79007ba47acaafe30ebdaa5 ;;
+            esac
+            dir="$RUNNER_TEMP/atto-$backend"
+            mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$head"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          (cd "$RUNNER_TEMP/atto-rs" && cargo build --locked --offline --bin attoc)
+          ATTO_JS_ROOT="$RUNNER_TEMP/atto-js" ATTOC="$RUNNER_TEMP/atto-rs/target/debug/attoc" node tests/pipe-template-compiled-differential-v1.mjs
+          git log -1 --format='CONFORMANCE_HEAD_TREE %H %T'

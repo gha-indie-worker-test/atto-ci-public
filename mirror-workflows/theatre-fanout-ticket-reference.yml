@@ -1,0 +1,348 @@
+name: "Theatre atomic multicast ticket reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreAtomicFanoutReference.mjs'
+      - 'formal/TheatreFanoutReservationReference.mjs'
+      - 'formal/TheatreReusableFanoutTicketReference.mjs'
+      - 'formal/TheatreMulticastByteBudget.smt2'
+      - 'formal/TheatreMulticastPolicyBudgetReference.mjs'
+      - 'formal/TheatreSharedPayloadLifetimeReference.mjs'
+      - 'formal/TheatreSharedPayloadCountInduction.smt2'
+      - 'tests/theatre_fixed_payload_pool_v1.cpp'
+      - 'tests/theatre_fixed_payload_pool_v2.cpp'
+      - 'tests/theatre_fixed_payload_pool_v3.cpp'
+      - 'tests/theatre_fixed_payload_pool_v4.cpp'
+      - 'formal/TheatreBoundedProducerFairnessReference.mjs'
+      - 'formal/TheatreWeightedFifoFanoutReference.mjs'
+      - 'formal/TheatreHierarchicalFifoBackingReference.mjs'
+      - 'formal/TheatreHierarchicalBackingInduction.smt2'
+      - 'formal/TheatreTreePathBackingReference.mjs'
+      - 'formal/TheatreStickyProducerWakeReference.mjs'
+      - 'formal/TheatreContinuationDispatchReference.mjs'
+      - 'formal/TheatreAbandonedDispatchRecoveryReference.mjs'
+      - 'tests/theatre_continuation_dispatch_v1.cpp'
+      - 'tests/theatre_continuation_recovery_v2.cpp'
+      - 'tests/theatre_producer_wake_v1.cpp'
+      - 'formal/TheatreTreeQuotaU64.smt2'
+      - 'tests/theatre_tree_path_backing_v1.cpp'
+      - 'tests/theatre_tree_lease_v2.cpp'
+      - 'tests/theatre_hierarchical_fifo_v1.cpp'
+      - 'tests/theatre_weighted_fifo_v1.cpp'
+      - 'tests/theatre_producer_fifo_v1.cpp'
+      - 'fixtures/theatre-fanout-ticket-v1/**'
+      - '.github/workflows/theatre-fanout-ticket-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreAtomicFanoutReference.mjs'
+      - 'formal/TheatreFanoutReservationReference.mjs'
+      - 'formal/TheatreReusableFanoutTicketReference.mjs'
+      - 'formal/TheatreMulticastByteBudget.smt2'
+      - 'formal/TheatreMulticastPolicyBudgetReference.mjs'
+      - 'formal/TheatreSharedPayloadLifetimeReference.mjs'
+      - 'formal/TheatreSharedPayloadCountInduction.smt2'
+      - 'tests/theatre_fixed_payload_pool_v1.cpp'
+      - 'tests/theatre_fixed_payload_pool_v2.cpp'
+      - 'tests/theatre_fixed_payload_pool_v3.cpp'
+      - 'tests/theatre_fixed_payload_pool_v4.cpp'
+      - 'formal/TheatreBoundedProducerFairnessReference.mjs'
+      - 'formal/TheatreWeightedFifoFanoutReference.mjs'
+      - 'formal/TheatreHierarchicalFifoBackingReference.mjs'
+      - 'formal/TheatreHierarchicalBackingInduction.smt2'
+      - 'formal/TheatreTreePathBackingReference.mjs'
+      - 'formal/TheatreStickyProducerWakeReference.mjs'
+      - 'formal/TheatreContinuationDispatchReference.mjs'
+      - 'formal/TheatreAbandonedDispatchRecoveryReference.mjs'
+      - 'tests/theatre_continuation_dispatch_v1.cpp'
+      - 'tests/theatre_continuation_recovery_v2.cpp'
+      - 'tests/theatre_producer_wake_v1.cpp'
+      - 'formal/TheatreTreeQuotaU64.smt2'
+      - 'tests/theatre_tree_path_backing_v1.cpp'
+      - 'tests/theatre_tree_lease_v2.cpp'
+      - 'tests/theatre_hierarchical_fifo_v1.cpp'
+      - 'tests/theatre_weighted_fifo_v1.cpp'
+      - 'tests/theatre_producer_fifo_v1.cpp'
+      - 'fixtures/theatre-fanout-ticket-v1/**'
+      - '.github/workflows/theatre-fanout-ticket-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify exact head and four input blobs
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          test "$(git hash-object --no-filters -- 'formal/TheatreAtomicFanoutReference.mjs')" = "c060b130f7c5845c4e4530553fcbbd92079d3211"
+          test "$(git hash-object --no-filters -- 'formal/TheatreFanoutReservationReference.mjs')" = "5ef06e771c58422cbe8071afbcc7acfb26ca5464"
+          test "$(git hash-object --no-filters -- 'formal/TheatreReusableFanoutTicketReference.mjs')" = "0971d16c4d35b865351e450f51aa3f4057547e32"
+          test "$(git hash-object --no-filters -- 'fixtures/theatre-fanout-ticket-v1/traces.json')" = "0e4bf18d82e71ff3b858a14cc1b455d117baa56d"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute all three bounded references and bind portable vectors
+        run: |
+          set -euo pipefail
+          timeout 60s node formal/TheatreAtomicFanoutReference.mjs
+          timeout 60s node formal/TheatreFanoutReservationReference.mjs
+          timeout 60s node formal/TheatreReusableFanoutTicketReference.mjs > "$RUNNER_TEMP/theatre-ticket-result.json"
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const b=JSON.parse(fs.readFileSync("fixtures/theatre-fanout-ticket-v1/traces.json","utf8")); assert.equal(b.version,1); assert.deepEqual(a.bounds,b.bounds); assert.deepEqual(a.cases,b.cases); assert.equal(a.traceSteps,20); assert.equal(Object.keys(a.negative).length,5); console.log(JSON.stringify(a,null,2));' "$RUNNER_TEMP/theatre-ticket-result.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Prove parameterized multicast byte budgets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreMulticastByteBudget.smt2)" = 9da4a147ab826f870b11f669be18a57d4872ec5e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 30s z3 -smt2 formal/TheatreMulticastByteBudget.smt2 > "$RUNNER_TEMP/theatre-byte-budget.out" 2> "$RUNNER_TEMP/theatre-byte-budget.err"
+          test ! -s "$RUNNER_TEMP/theatre-byte-budget.err"
+          printf '%s\n' atomic_batch_reserve unsat publish_retains_bytes unsat dispatch_retains_bytes unsat cancel_refunds_reserved unsat finish_refunds_active unsat stop_retains_active unsat aggregate_batch_refund unsat local_only_admission_mutant sat double_refund_mutant sat early_release_mutant sat partial_batch_mutant sat > "$RUNNER_TEMP/theatre-byte-budget.expected"
+          diff -u "$RUNNER_TEMP/theatre-byte-budget.expected" "$RUNNER_TEMP/theatre-byte-budget.out"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify optional multicast byte queue policies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreMulticastPolicyBudgetReference.mjs)" = 2f409ff86848b666ad9e4bd736835ef3b80ae320
+          timeout 60s node formal/TheatreMulticastPolicyBudgetReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify shared payload lifetime and backing credits
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreSharedPayloadLifetimeReference.mjs)" = a1fbe101a1c98d89b95bde811367f7ab42abe37c
+          timeout 60s node formal/TheatreSharedPayloadLifetimeReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Prove parameterized shared backing conservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreSharedPayloadCountInduction.smt2)" = 7446ff70c3a822fd5c4f16630109b187bd01bb5b
+          timeout 30s z3 -smt2 formal/TheatreSharedPayloadCountInduction.smt2 > "$RUNNER_TEMP/theatre-backing.out" 2> "$RUNNER_TEMP/theatre-backing.err"
+          test ! -s "$RUNNER_TEMP/theatre-backing.err"
+          printf '%s\n' reserve_one_backing unsat commit_retains_backing unsat claim_retains_backing unsat cancel_or_allocation_failure unsat finish_last_or_nonlast unsat discard_last_or_nonlast unsat other_backing_charge unsat early_free_mutant sat last_release_leak_mutant sat double_release_mutant sat capacity_bypass_mutant sat per_recipient_backing_charge_mutant sat > "$RUNNER_TEMP/theatre-backing.expected"
+          diff -u "$RUNNER_TEMP/theatre-backing.expected" "$RUNNER_TEMP/theatre-backing.out"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute native fixed payload pool reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_fixed_payload_pool_v1.cpp)" = f582f1ef7e5907964d1eaf920834bcc2bac90a38
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_fixed_payload_pool_v1.cpp -o "$RUNNER_TEMP/theatre-pool"
+          timeout 30s "$RUNNER_TEMP/theatre-pool"
+          clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_fixed_payload_pool_v1.cpp -o "$RUNNER_TEMP/theatre-pool-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-pool-san"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute incarnation fenced move-only payload reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_fixed_payload_pool_v2.cpp)" = c6a6441293019c166d3629b9b97b5ccc5b052ca0
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_fixed_payload_pool_v2.cpp -o "$RUNNER_TEMP/theatre-pool-v2"
+          timeout 30s "$RUNNER_TEMP/theatre-pool-v2"
+          clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_fixed_payload_pool_v2.cpp -o "$RUNNER_TEMP/theatre-pool-v2-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-pool-v2-san"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute concurrent payload pool reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_fixed_payload_pool_v3.cpp)" = 871996f0fe53f092774df4227e964a3181641e93
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_fixed_payload_pool_v3.cpp -o "$RUNNER_TEMP/theatre-pool-v3"
+          timeout 60s "$RUNNER_TEMP/theatre-pool-v3"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_fixed_payload_pool_v3.cpp -o "$RUNNER_TEMP/theatre-pool-v3-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 60s "$RUNNER_TEMP/theatre-pool-v3-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread tests/theatre_fixed_payload_pool_v3.cpp -o "$RUNNER_TEMP/theatre-pool-v3-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 90s "$RUNNER_TEMP/theatre-pool-v3-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute structured lease cleanup reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_fixed_payload_pool_v4.cpp)" = 0de55fd4e26a7103961149bc9f11d64603f34ca4
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_fixed_payload_pool_v4.cpp -o "$RUNNER_TEMP/theatre-pool-v4"
+          timeout 60s "$RUNNER_TEMP/theatre-pool-v4"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_fixed_payload_pool_v4.cpp -o "$RUNNER_TEMP/theatre-pool-v4-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 60s "$RUNNER_TEMP/theatre-pool-v4-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread tests/theatre_fixed_payload_pool_v4.cpp -o "$RUNNER_TEMP/theatre-pool-v4-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 90s "$RUNNER_TEMP/theatre-pool-v4-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify bounded producer FIFO and cancellation rank
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreBoundedProducerFairnessReference.mjs)" = 4cd771312e5aee7ba05c460ca08ffb32311107b7
+          timeout 60s node formal/TheatreBoundedProducerFairnessReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute native bounded producer admission reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_producer_fifo_v1.cpp)" = 38870ec8e6bafa836464d55c088a29cf923377b3
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_producer_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-fifo"
+          timeout 30s "$RUNNER_TEMP/theatre-fifo"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_producer_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-fifo-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-fifo-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread tests/theatre_producer_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-fifo-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-fifo-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify weighted FIFO fanout reservations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreWeightedFifoFanoutReference.mjs)" = 594fd3bd13a1f42bc399cd4d1021a34707f6a348
+          timeout 60s node formal/TheatreWeightedFifoFanoutReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute native weighted FIFO fanout composition
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_weighted_fifo_v1.cpp)" = dd2c9d09900e9b5e7727a7bc085db460ac13f570
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_weighted_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-weighted"
+          timeout 30s "$RUNNER_TEMP/theatre-weighted"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_weighted_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-weighted-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-weighted-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread tests/theatre_weighted_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-weighted-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-weighted-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify hierarchical backing credit and supervisor sealing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreHierarchicalFifoBackingReference.mjs)" = a54410fec1fa3bd9d91cf633d5bdd2e17bf58891
+          timeout 60s node formal/TheatreHierarchicalFifoBackingReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute native hierarchical quota and shutdown reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_hierarchical_fifo_v1.cpp)" = efdcdf3b07a083a57c7b0c0a705206e1a3316785
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_hierarchical_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-hier"
+          timeout 30s "$RUNNER_TEMP/theatre-hier"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_hierarchical_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-hier-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-hier-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread tests/theatre_hierarchical_fifo_v1.cpp -o "$RUNNER_TEMP/theatre-hier-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-hier-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Prove hierarchical quota induction step
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreHierarchicalBackingInduction.smt2)" = c96ba50dd94597644bf9840982320f925c0429a4
+          timeout 60s z3 -smt2 formal/TheatreHierarchicalBackingInduction.smt2 > "$RUNNER_TEMP/theatre-hier-induct.out" 2> "$RUNNER_TEMP/theatre-hier-induct.err"
+          test ! -s "$RUNNER_TEMP/theatre-hier-induct.err"
+          printf '%s\n' reserve_child unsat reserve_local unsat refund_child unsat refund_local unsat nonfinal_finish unsat final_finish unsat seal_retains_active unsat seal_no_active_refund unsat skip_ancestor_mutant sat ancestor_limit_bypass_mutant sat double_refund_mutant sat early_seal_refund_mutant sat > "$RUNNER_TEMP/theatre-hier-induct.expected"
+          diff -u "$RUNNER_TEMP/theatre-hier-induct.expected" "$RUNNER_TEMP/theatre-hier-induct.out"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify nested and branched quota paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreTreePathBackingReference.mjs)" = 376c8ec691055c4da21223a1b5bc41d3bb97bb75
+          timeout 60s node formal/TheatreTreePathBackingReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute generic native tree path backing reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_tree_path_backing_v1.cpp)" = 3448667465ae26515e550ec22ddde732365b695f
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_tree_path_backing_v1.cpp -o "$RUNNER_TEMP/theatre-tree"
+          timeout 30s "$RUNNER_TEMP/theatre-tree"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_tree_path_backing_v1.cpp -o "$RUNNER_TEMP/theatre-tree-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-tree-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread tests/theatre_tree_path_backing_v1.cpp -o "$RUNNER_TEMP/theatre-tree-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-tree-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Prove checked uint64 tree quota arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreTreeQuotaU64.smt2)" = a7a75ed887243c49490436ff11bbf4cf77483e7f
+          timeout 45s z3 -smt2 formal/TheatreTreeQuotaU64.smt2 > "$RUNNER_TEMP/theatre-tree-u64.out" 2> "$RUNNER_TEMP/theatre-tree-u64.err"
+          test ! -s "$RUNNER_TEMP/theatre-tree-u64.err"
+          printf '%s\n' checked_reserve_no_wrap unsat checked_reserve_within_cap unsat checked_refund_no_wrap unsat checked_refund_within_cap unsat reserve_refund_inverse unsat wrapping_add_guard_mutant sat unchecked_refund_mutant sat > "$RUNNER_TEMP/theatre-tree-u64.expected"
+          diff -u "$RUNNER_TEMP/theatre-tree-u64.expected" "$RUNNER_TEMP/theatre-tree-u64.out"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute incarnation fenced tree leases
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_tree_lease_v2.cpp)" = 0db5570d3b2c4fb175a1619f304e61567789ea63
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_tree_lease_v2.cpp -o "$RUNNER_TEMP/theatre-tree-lease"
+          timeout 30s "$RUNNER_TEMP/theatre-tree-lease"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_tree_lease_v2.cpp -o "$RUNNER_TEMP/theatre-tree-lease-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-tree-lease-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread -no-pie tests/theatre_tree_lease_v2.cpp -o "$RUNNER_TEMP/theatre-tree-lease-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-tree-lease-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify sticky FIFO producer wakeup protocol
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreStickyProducerWakeReference.mjs)" = 0bb8b5547c72304b44154247e3c0210d23b49ceb
+          timeout 60s node formal/TheatreStickyProducerWakeReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute native predicate based producer wakeups
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_producer_wake_v1.cpp)" = 9b87ec6b7799aae33fea34168071c5b013c43ebc
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_producer_wake_v1.cpp -o "$RUNNER_TEMP/theatre-wake"
+          timeout 30s "$RUNNER_TEMP/theatre-wake"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_producer_wake_v1.cpp -o "$RUNNER_TEMP/theatre-wake-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-wake-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread -no-pie tests/theatre_producer_wake_v1.cpp -o "$RUNNER_TEMP/theatre-wake-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-wake-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify targeted continuation dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreContinuationDispatchReference.mjs)" = d47cf20a2d7938e933f9030fa948722131705dea
+          timeout 60s node formal/TheatreContinuationDispatchReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute native targeted continuation dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_continuation_dispatch_v1.cpp)" = e652d14ae8ec351d7ae83840c2627b36add349f0
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_continuation_dispatch_v1.cpp -o "$RUNNER_TEMP/theatre-dispatch"
+          timeout 30s "$RUNNER_TEMP/theatre-dispatch"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_continuation_dispatch_v1.cpp -o "$RUNNER_TEMP/theatre-dispatch-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-dispatch-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread -no-pie tests/theatre_continuation_dispatch_v1.cpp -o "$RUNNER_TEMP/theatre-dispatch-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-dispatch-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Execute native continuation abandonment recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- tests/theatre_continuation_recovery_v2.cpp)" = 812bad4c8e49b6e6575d52ec916a32b2ef7cf41a
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O2 tests/theatre_continuation_recovery_v2.cpp -o "$RUNNER_TEMP/theatre-recovery"
+          timeout 30s "$RUNNER_TEMP/theatre-recovery"
+          clang++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer tests/theatre_continuation_recovery_v2.cpp -o "$RUNNER_TEMP/theatre-recovery-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-recovery-san"
+          g++ -std=c++17 -pthread -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=thread -no-pie tests/theatre_continuation_recovery_v2.cpp -o "$RUNNER_TEMP/theatre-recovery-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/theatre-recovery-tsan"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify abandoned dispatch and physical exit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- formal/TheatreAbandonedDispatchRecoveryReference.mjs)" = 37fecd267e2a0cd1c19968b8da667e2a6688fdb3
+          timeout 60s node formal/TheatreAbandonedDispatchRecoveryReference.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"

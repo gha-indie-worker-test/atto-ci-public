@@ -1,0 +1,25 @@
+name: Theatre durable transaction handoff (HOST MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/theatre-durable-tx-handoff.mjs'
+      - '.github/workflows/theatre-durable-tx-handoff.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact candidate and bounded transaction model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/theatre-durable-tx-handoff.mjs)" = 463b7093fea20bc79ff9f1fddd659fd9d17c0839
+          node formal/theatre-durable-tx-handoff.mjs

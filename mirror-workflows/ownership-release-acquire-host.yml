@@ -1,0 +1,44 @@
+name: Ownership release-acquire host probe (HOST ONLY)
+on:
+  pull_request:
+    paths: ['verification/ownership_release_acquire.cpp', '.github/workflows/ownership-release-acquire-host.yml']
+  push:
+    branches: [main, test/ownership-release-acquire-host-v1-20261205]
+    paths: ['verification/ownership_release_acquire.cpp', '.github/workflows/ownership-release-acquire-host.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile actual host probe and run five profiles plus payload mutation
+        run: |
+          set -euo pipefail
+          src=verification/ownership_release_acquire.cpp
+          test "$(git hash-object "$src")" = faec22d257e456171e850e0cb0b498b0a1236c6b
+          for cc in g++ clang++; do
+            for opt in 0 2; do
+              "$cc" -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread "$src" -latomic -o "$RUNNER_TEMP/probe"
+              timeout 20 "$RUNNER_TEMP/probe" | tee "$RUNNER_TEMP/probe.log"
+              grep -Ex 'HANDOFF_RELEASE_ACQUIRE_PASS transfers=100000 atomic_lock_free=[01]' "$RUNNER_TEMP/probe.log"
+            done
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all "$src" -latomic -o "$RUNNER_TEMP/probe-san"
+          timeout 20 "$RUNNER_TEMP/probe-san" | tee "$RUNNER_TEMP/probe-san.log"
+          grep -Ex 'HANDOFF_RELEASE_ACQUIRE_PASS transfers=100000 atomic_lock_free=[01]' "$RUNNER_TEMP/probe-san.log"
+          test "$(grep -Fc 'payload.inverse = ~(expected + 1);' "$src")" = 1
+          sed 's/payload.inverse = ~(expected + 1);/payload.inverse = expected + 1;/' "$src" > "$RUNNER_TEMP/mutant.cpp"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread "$RUNNER_TEMP/mutant.cpp" -latomic -o "$RUNNER_TEMP/mutant"
+          ulimit -c 0
+          set +e
+          timeout 20 "$RUNNER_TEMP/mutant" > "$RUNNER_TEMP/mutant.log" 2>&1
+          rc=$?
+          set -e
+          test "$rc" = 134
+          grep -Fx HANDOFF_PAYLOAD_MISMATCH "$RUNNER_TEMP/mutant.log"
+          git diff --exit-code HEAD --

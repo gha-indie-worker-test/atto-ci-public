@@ -1,0 +1,158 @@
+{
+  "schema": "atto.nominal.construction.convergence.v1",
+  "status": "TARGET_NOT_EXECUTED",
+  "spec_candidate": "https://github.com/atto-lang/atto-spec/pull/687",
+  "notes": "Candidate source spellings and diagnostic categories, not ratified grammar or compiler execution. Explicit final avoids the disputed bare class field default. Profile-specific unsupported is not a semantic pass.",
+  "backend_status": {
+    "java": "NOT_EXECUTED",
+    "llvm": "NOT_EXECUTED",
+    "net": "NOT_EXECUTED",
+    "wasm-independent": "NOT_EXECUTED",
+    "rs-native": "NOT_EXECUTED",
+    "rs-browser-wasm": "NOT_EXECUTED",
+    "js": "NOT_EXECUTED",
+    "forge": "NOT_EXECUTED",
+    "cranelift": "NOT_EXECUTED",
+    "atto-bootstrap": "NOT_EXECUTED",
+    "realtime": "NOT_EXECUTED",
+    "hdl": "NOT_EXECUTED"
+  },
+  "cases": [
+    {
+      "id": "struct-distinct-arity",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor() { self.x = 1; self.y = 2; }\n    constructor(int x) { self.x = x; self.y = 2; }\n    constructor(int x, int y) { self.x = x; self.y = y; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int { let a = Point(); let b = Point(10); let c = Point(20, 22); stdio.println(a.sum()); stdio.println(b.sum()); stdio.println(c.sum()); return 0; }\n",
+      "expect": "accept",
+      "expected_stdout": "3\n12\n42\n",
+      "expected_exit": 0,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-named-formal-order",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(int x, int y) { self.x = x; self.y = y; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int { let p = Point(y: 22, x: 20); stdio.println(p.sum()); return 0; }\n",
+      "expect": "accept",
+      "expected_stdout": "42\n",
+      "expected_exit": 0,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-branch-complete",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(bool choice) { if choice then self.x = 20; else self.x = 21; fi self.y = 22; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int { let a = Point(true); let b = Point(false); stdio.println(a.sum()); stdio.println(b.sum()); return 0; }\n",
+      "expect": "accept",
+      "expected_stdout": "42\n43\n",
+      "expected_exit": 0,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-overload-label-only",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(int x, int y) { self.x = x; self.y = y; }\n    constructor(int a, int b) { self.x = a; self.y = b; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "duplicate nominal constructor",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-overload-missing",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(int x, int y) { self.x = x; self.y = y; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int { let p = Point(); return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "no matching constructor",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-named-duplicate",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(int x, int y) { self.x = x; self.y = y; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int { let p = Point(x: 20, x: 22); return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "duplicate argument label",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-named-unknown",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(int x, int y) { self.x = x; self.y = y; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int { let p = Point(x: 20, z: 22); return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "unknown argument label",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-named-positional-after",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(int x, int y) { self.x = x; self.y = y; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int { let p = Point(x: 20, 22); return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "positional argument after named",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-branch-missing",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(bool choice) { if choice then self.x = 20; fi self.y = 22; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "definite initialization",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-branch-repeated",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(bool choice) { if choice then self.x = 20; fi self.x = 21; self.y = 22; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "repeated initialization",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "struct-branch-read",
+      "source": "type Point = struct {\n    int x;\n    int y;\n} with {\n    constructor(bool choice) { if choice then self.x = 20; fi self.y = self.x; }\n    mtd sum(): int { return self.x + self.y; }\n}\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "uninitialized field read",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "class-final-distinct-arity",
+      "source": "define class Counter as\n    final int id;\n    constructor() { self.id = 7; }\n    constructor(int id) { self.id = id; }\n    mtd get_id(): int { return self.id; }\nend\npub fnc main(): int { let a = new Counter(); let b = new Counter(42); stdio.println(a.get_id()); stdio.println(b.get_id()); return 0; }\n",
+      "expect": "accept",
+      "expected_stdout": "7\n42\n",
+      "expected_exit": 0,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "class-final-missing",
+      "source": "define class Counter as\n    final int id;\n    constructor() { }\n    mtd get_id(): int { return self.id; }\nend\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "definite initialization",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "class-final-double",
+      "source": "define class Counter as\n    final int id;\n    constructor(int id) { self.id = id; self.id = 42; }\n    mtd get_id(): int { return self.id; }\nend\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "repeated initialization",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "class-final-default-reassign",
+      "source": "define class Counter as\n    final int id = 7;\n    constructor(int id) { self.id = id; }\nend\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "repeated initialization",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "incomplete-actor-unused",
+      "source": "declare actor Worker;\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "incomplete nominal owner",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    },
+    {
+      "id": "incomplete-struct-unused",
+      "source": "declare struct Point;\npub fnc main(): int {  return 0; }\n",
+      "expect": "reject",
+      "diagnostic_category": "incomplete nominal owner",
+      "no_artifact": true,
+      "status": "NOT_EXECUTED"
+    }
+  ]
+}

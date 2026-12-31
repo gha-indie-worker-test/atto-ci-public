@@ -1,0 +1,3 @@
+# Mutable self-update version admission
+
+Abstract sequential model for an assignment of the form x = x + x. Both reads refer to the existing version; a successful publication allocates a later version and preserves two read occurrences and one write. Failure preserves previous version and published count. This is a relation on unbounded integer version IDs, not on machine arithmetic values. Assumes checked binding identity, sequential emission and atomic publication; does not prove actual parser, SSA lowering, runtime effects or branch/loop version joins. Run z3 -smt2 version.smt2: five UNSAT obligations and three SAT controls. Complementary to the binding-level mutable facts oracle; its stable source identity must not be confused with SSA version identity.

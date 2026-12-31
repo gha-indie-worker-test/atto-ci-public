@@ -1,0 +1,40 @@
+name: "Theatre native concurrent ticket reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreTicketConcurrentReference.cpp'
+      - 'formal/TheatreTicketJavaReference.java'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - '.github/workflows/theatre-ticket-concurrent-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreTicketConcurrentReference.cpp'
+      - 'formal/TheatreTicketJavaReference.java'
+      - 'formal/theatre-ticket-transition-replay.mjs'
+      - '.github/workflows/theatre-ticket-concurrent-reference.yml'
+permissions:
+  contents: read
+jobs:
+  concurrent-host-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Native differential and threaded histories
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" formal/TheatreTicketJavaReference.java
+          java -cp "$RUNNER_TEMP" TheatreTicketJavaReference > "$RUNNER_TEMP/java.tsv"
+          node formal/theatre-ticket-transition-replay.mjs > "$RUNNER_TEMP/js.tsv"
+          cmp "$RUNNER_TEMP/java.tsv" "$RUNNER_TEMP/js.tsv"
+          for flags in '-O2' '-O1 -fsanitize=undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreTicketConcurrentReference.cpp -o "$RUNNER_TEMP/ticket"
+            "$RUNNER_TEMP/ticket" --differential > "$RUNNER_TEMP/cpp.tsv"
+            cmp "$RUNNER_TEMP/java.tsv" "$RUNNER_TEMP/cpp.tsv"
+            test "$(wc -l < "$RUNNER_TEMP/cpp.tsv")" -eq 8362
+            "$RUNNER_TEMP/ticket" | tee "$RUNNER_TEMP/history"
+            grep -Fx 'race_profiles=6 histories=30000 operations=60000' "$RUNNER_TEMP/history"
+          done

@@ -1,0 +1,33 @@
+name: "Theatre reusable atomic publisher admission (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreAtomicPublisher.cpp'
+      - 'formal/TheatreReusablePublisherReference.mjs'
+      - '.github/workflows/theatre-reusable-publisher.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreAtomicPublisher.cpp'
+      - 'formal/TheatreReusablePublisherReference.mjs'
+      - '.github/workflows/theatre-reusable-publisher.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute reusable generation model and mutation controls
+        run: node formal/TheatreReusablePublisherReference.mjs
+      - name: Execute native atomic queue and wait-notify witnesses
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all' '-O1 -g -fsanitize=thread'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreAtomicPublisher.cpp -o "$RUNNER_TEMP/witness"
+            TSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -E '^submissions=6000 completed=[0-9]+ cancelled=[0-9]+ stale_checks=17991 close_drain=1$' "$RUNNER_TEMP/receipt"
+          done

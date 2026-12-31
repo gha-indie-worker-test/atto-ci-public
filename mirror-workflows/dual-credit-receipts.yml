@@ -1,0 +1,41 @@
+name: Dual credit physical receipt reference
+on:
+  pull_request:
+    paths: ['verification/formal/atto_dual_credit_receipts.py', '.github/workflows/dual-credit-receipts.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/atto_dual_credit_receipts.py', '.github/workflows/dual-credit-receipts.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact dual-credit proof reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          model=verification/formal/atto_dual_credit_receipts.py
+          test "$(git hash-object "$model")" = c1b348b4604c778d3caa664f369f1e3335544ef9
+          scratch=$(mktemp -d "$RUNNER_TEMP/dual-credit.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          timeout 60s python3 -I "$model" > "$scratch/normal" 2> "$scratch/normal.err"
+          timeout 60s python3 -I -O "$model" > "$scratch/optimized" 2> "$scratch/optimized.err"
+          test ! -s "$scratch/normal.err"
+          test ! -s "$scratch/optimized.err"
+          diff -u "$scratch/normal" "$scratch/optimized"
+          grep -Fx "BASE 36 2472 92776 5196 ['byte-denial', 'closed-drain', 'empty-denial', 'exhaustion', 'item-denial', 'not-quiescent', 'stale-ticket', 'wrong-slot', 'zero-byte-item']" "$scratch/normal"
+          for fault in closed_admit ignore_items ignore_bytes reuse_ticket early_refund settle_live ignore_slot ignore_ticket ignore_quiet block_closed_drain; do
+            test "$(grep -c "^MUTANT $fault (False," "$scratch/normal")" = 1
+          done
+          test "$(wc -l < "$scratch/normal")" = 11
+          git diff --exit-code HEAD --
+          echo DUAL_CREDIT_RECEIPTS_PASS_ABSTRACT_ONLY

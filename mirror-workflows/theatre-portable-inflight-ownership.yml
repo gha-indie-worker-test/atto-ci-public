@@ -1,0 +1,29 @@
+name: Theatre portable in-flight ownership reference
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-portable-inflight-ownership-v1.mjs'
+      - '.github/workflows/theatre-portable-inflight-ownership.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify same repository
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/theatre-portable-inflight-ownership-v1.mjs)" = eb41a425a833199352ceb99f3e171aba9fd58f11
+          node models/theatre-portable-inflight-ownership-v1.mjs

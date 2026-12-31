@@ -1,0 +1,29 @@
+name: Periodic ticket inductive safety (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['verification/formal/periodic-ticket-induction-v1.smt2', '.github/workflows/periodic-ticket-induction-v1.yml']
+  push:
+    branches: [main]
+    paths: ['verification/formal/periodic-ticket-induction-v1.smt2', '.github/workflows/periodic-ticket-induction-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact solver transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          output="$(z3 -T:30 verification/formal/periodic-ticket-induction-v1.smt2)"
+          printf '%s\n' "$output"
+          test "$output" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"

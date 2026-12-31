@@ -1,0 +1,36 @@
+// Candidate pure scalar guest. No allocator, I/O or runtime claim.
+// Admission checks slot and charged-byte budgets without adding signed i64 values.
+pub fnc admit(int free_slots, int free_bytes, int overhead, int payload): bool {
+  if free_slots <= 0 || free_bytes < 0 || overhead <= 0 || payload < 0 then
+    return false;
+  fi
+  if overhead > free_bytes then
+    return false;
+  fi
+  return payload <= free_bytes - overhead;
+}
+pub fnc main(): int {
+  val int limit = 9223372036854775807;
+  if !admit(1, 1, 1, 0) then
+    return 1;
+  fi
+  if admit(0, 1, 1, 0) || admit(1, 0, 1, 0) then
+    return 2;
+  fi
+  if admit(1, 3, 2, 2) || !admit(1, 4, 2, 2) then
+    return 3;
+  fi
+  if admit(1, limit, 1, limit) || !admit(1, limit, 1, limit - 1) then
+    return 4;
+  fi
+  if !admit(1, limit, limit, 0) || admit(1, limit, limit, 1) then
+    return 5;
+  fi
+  if admit(-1, 1, 1, 0) || admit(1, -1, 1, 0) then
+    return 6;
+  fi
+  if admit(1, 1, 0, 0) || admit(1, 1, -1, 0) || admit(1, 1, 1, -1) then
+    return 7;
+  fi
+  return 42;
+}

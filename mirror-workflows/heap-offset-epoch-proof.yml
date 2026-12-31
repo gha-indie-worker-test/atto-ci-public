@@ -1,0 +1,38 @@
+name: Full-width heap offset and epoch proof
+on:
+  pull_request:
+    paths:
+      - 'formal/HeapOffsetAndEpoch.smt2'
+      - '.github/workflows/heap-offset-epoch-proof.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+      - name: Verify exact source and ordered solver results
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/HeapOffsetAndEpoch.smt2)" = '5e526e4ec9c9676d9a22ba78b00f11f7ed360c66'
+          actual="$(timeout 60s z3 -smt2 formal/HeapOffsetAndEpoch.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat)"
+          test "$actual" = "$expected"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

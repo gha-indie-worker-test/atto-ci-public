@@ -1,0 +1,73 @@
+name: Scheduler simulation reference (host-only)
+on:
+  pull_request:
+    paths:
+      - 'scripts/simulation-time-policy-v1.mjs'
+      - 'tests/simulation-time-policy-v1.test.mjs'
+      - 'scripts/scheduler-config-policy-v1.mjs'
+      - 'tests/scheduler-config-policy-v1.test.mjs'
+      - 'tests/scheduler-mode-selection-v1.test.mjs'
+      - 'verification/formal/simulation-release-v1.smt2'
+      - 'verification/formal/simulation-edf-v1.smt2'
+      - 'verification/formal/scheduler-budget-lifecycle-v1.mjs'
+      - 'tests/scheduler-budget-lifecycle-v1.test.mjs'
+      - 'verification/formal/scheduler-multi-actor-v1.mjs'
+      - 'tests/scheduler-multi-actor-v1.test.mjs'
+      - '.github/workflows/scheduler-simulation-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/simulation-time-policy-v1.mjs'
+      - 'tests/simulation-time-policy-v1.test.mjs'
+      - 'scripts/scheduler-config-policy-v1.mjs'
+      - 'tests/scheduler-config-policy-v1.test.mjs'
+      - 'tests/scheduler-mode-selection-v1.test.mjs'
+      - 'verification/formal/simulation-release-v1.smt2'
+      - 'verification/formal/simulation-edf-v1.smt2'
+      - 'verification/formal/scheduler-budget-lifecycle-v1.mjs'
+      - 'tests/scheduler-budget-lifecycle-v1.test.mjs'
+      - 'verification/formal/scheduler-multi-actor-v1.mjs'
+      - 'tests/scheduler-multi-actor-v1.test.mjs'
+      - '.github/workflows/scheduler-simulation-reference.yml'
+permissions:
+  contents: read
+jobs:
+  host-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Run source-free scheduler reference tests (NOT guest parity)
+        run: node --test tests/scheduler-mode-selection-v1.test.mjs tests/simulation-time-policy-v1.test.mjs tests/scheduler-config-policy-v1.test.mjs tests/scheduler-budget-lifecycle-v1.test.mjs tests/scheduler-multi-actor-v1.test.mjs
+  formal-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact checkout and install SMT solver
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain)"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -version
+      - name: Verify formal model queries, including SAT sanity controls
+        run: |
+          set -euo pipefail
+          release="$(z3 -T:30 verification/formal/simulation-release-v1.smt2)"
+          edf="$(z3 -T:30 verification/formal/simulation-edf-v1.smt2)"
+          printf '%s\n' "$release" "$edf"
+          test "$release" = "$(printf 'sat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nunsat\nunsat\nsat')"
+          test "$edf" = "$(printf 'sat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nunsat')"

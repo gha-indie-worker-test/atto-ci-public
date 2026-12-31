@@ -1,0 +1,50 @@
+name: Multiple pin retirement (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/multi-pin-retirement.smt2, .github/workflows/multi-pin-retirement.yml]
+  push:
+    branches: [main]
+    paths: [verification/multi-pin-retirement.smt2, .github/workflows/multi-pin-retirement.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact proof
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/multi-pin-retirement.smt2)" = f0b6811a9f822dc40af9ea7d5692d592a3d2a57d
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/multi-pin-retirement.smt2 > "$RUNNER_TEMP/actual"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          inductive-pin-bound
+          unsat
+          sealed-no-new-pins
+          unsat
+          invalid-release-neutral
+          unsat
+          reclaim-requires-zero-pins
+          unsat
+          reclaimed-absorbing
+          unsat
+          sealed-release-strictly-decreases-rank
+          unsat
+          control-premature-reclaim
+          sat
+          control-invalid-release-debits
+          sat
+          control-sealed-acquire
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"

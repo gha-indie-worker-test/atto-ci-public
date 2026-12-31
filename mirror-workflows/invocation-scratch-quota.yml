@@ -1,0 +1,30 @@
+name: Invocation scratch quota reference
+on:
+  pull_request:
+    paths:
+      - 'formal/check-invocation-scratch-quota-v1.mjs'
+      - 'formal/invocation-scratch-quota-v1.smt2'
+      - '.github/workflows/invocation-scratch-quota.yml'
+permissions:
+  contents: read
+jobs:
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute finite model and SMT obligations
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git hash-object formal/check-invocation-scratch-quota-v1.mjs)" = 1123a8ff1397d0ec88b0e44107555d401db747c0
+          test "$(git hash-object formal/invocation-scratch-quota-v1.smt2)" = b5251e3f932c181e4278d74985621bfda6112dd8
+          node formal/check-invocation-scratch-quota-v1.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -version
+          z3 formal/invocation-scratch-quota-v1.smt2 | tee "$RUNNER_TEMP/smt.log"
+          test "$(grep -E '^(sat|unsat|unknown)$' "$RUNNER_TEMP/smt.log" | paste -sd, -)" = unsat,unsat,unsat,unsat,sat,sat

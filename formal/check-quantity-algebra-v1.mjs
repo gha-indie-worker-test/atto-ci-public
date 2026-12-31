@@ -1,0 +1,11 @@
+import {spawnSync} from "node:child_process";
+import assert from "node:assert/strict";
+import {fileURLToPath} from "node:url";
+const unsat = "product-commutes quotient-cancels-product admitted-product-bounded admitted-quotient-bounded associativity-if-intermediates-admitted exact-scale-inverse exact-downscale-unique nonintegral-downscale-no-exact-result scale-up-boundary-reject negative-scale-up-boundary-reject".split(" ");
+const sat = "overflow-mutant-witness rounding-mutant-witness intermediate-bound-matters".split(" ");
+const expected = [...unsat.flatMap(n=>[n,"unsat"]), ...sat.flatMap(n=>[n,"sat"])].join("\n")+"\n";
+const r = spawnSync("z3", ["-smt2",fileURLToPath(new URL("./quantity-algebra-v1.smt2",import.meta.url))], {encoding:"utf8",timeout:30000});
+assert.ok(!r.error && r.status===0 && !r.stderr?.trim(), JSON.stringify({error:String(r.error),status:r.status,stdout:r.stdout,stderr:r.stderr}));
+assert.equal(r.stdout,expected);
+console.log(r.stdout.trim());
+console.log("PASS: 10 abstract obligations, 3 witnesses; NOT compiler refinement");

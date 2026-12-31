@@ -1,0 +1,29 @@
+name: Structured MinMax loop proof
+on:
+  pull_request:
+    paths:
+      - 'verification/structured-minmax-loop/**'
+      - '.github/workflows/structured-minmax-loop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Verify exact source and proof transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cd verification/structured-minmax-loop
+          z3 minmax-loop.smt2 > "$RUNNER_TEMP/minmax-loop.txt"
+          diff -u expected.txt "$RUNNER_TEMP/minmax-loop.txt"

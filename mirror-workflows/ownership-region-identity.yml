@@ -1,0 +1,37 @@
+name: Ownership region identity proof
+on:
+  pull_request:
+    paths: ['formal/OwnershipRegionIdentityV1.smt2','formal/check-region-identity-v1.py','.github/workflows/ownership-region-identity.yml']
+  push:
+    branches: [main]
+    paths: ['formal/OwnershipRegionIdentityV1.smt2','formal/check-region-identity-v1.py','.github/workflows/ownership-region-identity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay proof and mutant controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object formal/check-region-identity-v1.py)" = "$(git rev-parse HEAD:formal/check-region-identity-v1.py)"
+          for mode in normal optimized; do
+            flags=(-I)
+            if [ "$mode" = optimized ]; then flags+=(-O); fi
+            python3 "${flags[@]}" formal/check-region-identity-v1.py formal/OwnershipRegionIdentityV1.smt2 > "$RUNNER_TEMP/$mode.out"
+            printf '%s\n' 'REGION_IDENTITY_PASS unsat=3 sat=5 mutants=3' | diff - "$RUNNER_TEMP/$mode.out"
+            cat "$RUNNER_TEMP/$mode.out"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'

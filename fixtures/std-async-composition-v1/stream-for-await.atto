@@ -1,0 +1,18 @@
+// for await ends when the channel is closed and drained.
+pub susp fnc main(): void {
+  val Channel<int> ch = Channel.new<int>(4);
+  let Future<void> producer = task {
+    writech ch, 1;
+    writech ch, 2;
+    writech ch, 3;
+    ch.close();
+    return;
+  };
+  val it = Stream.from_ch(ch).async_iter();
+  for await const v of it {
+    stdio.stdout.write(v);
+    stdio.stdout.write(" ");
+  }
+  stdio.stdout.write("|end");
+  await producer;
+}

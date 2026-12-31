@@ -1,0 +1,45 @@
+name: Portable replay window arithmetic reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ReplayWindowAbsoluteSymbolic.smt2'
+      - 'formal/ReplayWindowUniversalQuotient.smt2'
+      - '.github/workflows/replay-window-arithmetic-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/ReplayWindowAbsoluteSymbolic.smt2'
+      - 'formal/ReplayWindowUniversalQuotient.smt2'
+      - '.github/workflows/replay-window-arithmetic-reference.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact arithmetic reference only
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ReplayWindowAbsoluteSymbolic.smt2)" = c84712c2db76c5d884222f7fd256b11f605cc5d1
+          test "$(git hash-object formal/ReplayWindowUniversalQuotient.smt2)" = 82df8b6be1611f76c8bd7036106d83d4ca02462c
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 100s z3 -smt2 formal/ReplayWindowAbsoluteSymbolic.smt2 > "$RUNNER_TEMP/absolute.txt"
+          printf 'unsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/absolute.expected"
+          diff -u "$RUNNER_TEMP/absolute.expected" "$RUNNER_TEMP/absolute.txt"
+          timeout 60s z3 -smt2 formal/ReplayWindowUniversalQuotient.smt2 > "$RUNNER_TEMP/quotient.txt"
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/quotient.expected"
+          diff -u "$RUNNER_TEMP/quotient.expected" "$RUNNER_TEMP/quotient.txt"
+          git diff --exit-code
+          echo 'REPLAY_WINDOW_REFERENCE_ONLY_PASS unsat=6 sat=4'

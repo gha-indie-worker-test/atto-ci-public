@@ -1,0 +1,33 @@
+name: formal - full-width same-place sibling borrow mask safety
+on:
+  pull_request:
+    paths:
+      - 'formal/SiblingBorrowMask.smt2'
+      - '.github/workflows/sibling-borrow-mask.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/SiblingBorrowMask.smt2)" = 695fe283bbdf1d52293ab6762be44e4a492d9579
+          sudo apt-get update
+          sudo apt-get install -y z3
+          actual="$(timeout 60s z3 -smt2 formal/SiblingBorrowMask.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat sat sat sat sat)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

@@ -1,0 +1,41 @@
+name: Shared conditional affine resource join
+on:
+  pull_request:
+    paths:
+      - 'formal/conditional-resource-join.smt2'
+      - '.github/workflows/conditional-resource-join.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/conditional-resource-join.smt2'
+      - '.github/workflows/conditional-resource-join.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install SMT solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Exact proof and mutation transcript (abstract model only)
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object formal/conditional-resource-join.smt2)" = "$(git rev-parse HEAD:formal/conditional-resource-join.smt2)"
+          z3 -version
+          timeout 60s z3 -smt2 formal/conditional-resource-join.smt2 | tee "$RUNNER_TEMP/conditional-join-actual"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/conditional-join-actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'CONDITIONAL_AFFINE_JOIN_REFERENCE_PASS unsat=5 sat=5 scope=ABSTRACT_TWO_RESOURCE_JOIN'

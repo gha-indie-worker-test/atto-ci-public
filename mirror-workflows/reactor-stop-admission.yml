@@ -1,0 +1,44 @@
+name: Reactor stop admission reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ReactorStopAdmissionV1.mjs'
+      - 'tests/reactor_shutdown_reference.cpp'
+      - '.github/workflows/reactor-stop-admission.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [gcc, clang-sanitized, tsan]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check exact source and execute model and native races
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PROFILE: ${{ matrix.profile }}
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/ReactorStopAdmissionV1.mjs)" = d2481ba9f06da3b4d02dc4696a2e0b6016fbd144
+          test "$(git hash-object tests/reactor_shutdown_reference.cpp)" = 55be6137f8b900c62d639c1a9ab47d8456caa35b
+          node formal/ReactorStopAdmissionV1.mjs
+          case "$PROFILE" in
+            gcc) compiler=g++; flags=(-O2);;
+            clang-sanitized) compiler=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            tsan) compiler=g++; flags=(-O1 -g -fsanitize=thread);;
+            *) exit 1;;
+          esac
+          "$compiler" -std=c++20 -Wall -Wextra -Werror -pthread "${flags[@]}" tests/reactor_shutdown_reference.cpp -o "$RUNNER_TEMP/stop-reference"
+          timeout 30s "$RUNNER_TEMP/stop-reference"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

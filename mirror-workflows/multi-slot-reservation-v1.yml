@@ -1,0 +1,31 @@
+name: Abstract multi-slot reservation accounting
+on:
+  pull_request:
+    paths:
+      - formal/multi-slot-reservation-v1.mjs
+      - .github/workflows/multi-slot-reservation-v1.yml
+  push:
+    branches: ['proof/multi-slot-reservation-v1-20261202']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source and execute independent admission oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          test "$(git hash-object formal/multi-slot-reservation-v1.mjs)" = 59ded070024c01794056571668e6e951a70ef023
+          node --version
+          node formal/multi-slot-reservation-v1.mjs | tee "$RUNNER_TEMP/reservation.log"
+          grep -Fx 'MULTI_SLOT_RESERVATION_PASS' "$RUNNER_TEMP/reservation.log"
+          test -z "$(git status --porcelain --untracked-files=all)"

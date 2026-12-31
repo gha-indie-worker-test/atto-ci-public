@@ -1,0 +1,35 @@
+name: Director bound roster finite model
+on:
+  pull_request:
+    paths:
+      - 'verification/director-bound-roster/roster-model.mjs'
+      - '.github/workflows/director-bound-roster-model.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Replay bounded model and mutation controls
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/director-bound-roster/roster-model.mjs)" = 03082d46dc154d3330cf16764920e0472d3f9cbd
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          node verification/director-bound-roster/roster-model.mjs | tee "$work/result"
+          grep -Fxq 'PASS BOUND_ROSTER_MODEL {"states":248,"checks":6944,"violations":0}' "$work/result"
+          test "$(grep -c '^DETECTED ' "$work/result")" = 4
+          grep -Fxq 'PASS ROLLBACK_ADMISSION {"checks":24,"accepted":4}' "$work/result"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo "DIRECTOR_BOUNDED_MODEL_ONLY=$EXPECTED_HEAD"

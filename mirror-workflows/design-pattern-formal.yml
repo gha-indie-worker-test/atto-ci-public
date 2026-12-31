@@ -1,0 +1,42 @@
+name: Design pattern scalar reference proof
+on:
+  pull_request:
+    paths:
+      - 'formal/design-patterns-v1/**'
+      - 'fixtures/design-pattern-guests-v1/**'
+      - '.github/workflows/design-pattern-formal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require same repository source
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Execute reference proof and transcript checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          node --test formal/design-patterns-v1/check.test.mjs
+          node formal/design-patterns-v1/check.mjs
+          printf 'REFERENCE_PROOF_ONLY HEAD=%s TREE=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"

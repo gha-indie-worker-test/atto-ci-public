@@ -1,0 +1,84 @@
+name: Q31 cross-backend formal proof matrix
+on:
+  pull_request:
+    paths:
+      - 'formal/q31/**'
+      - '.github/workflows/q31-cross-backend-matrix.yml'
+permissions:
+  contents: read
+jobs:
+  q31:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install solver and verify manifest
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/q31/cross-backend-manifest.json)" = bac07d1cdfd2f216fe29f3189717803050e38bb2
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+      - name: Replay pinned Cranelift Q31 proofs
+        run: |
+          set -euo pipefail
+          clone_ref() {
+            name="$1"; repo="$2"; ref="$3"
+            dir="$RUNNER_TEMP/$name"
+            git init -q "$dir"
+            git -C "$dir" remote add origin "https://github.com/$repo.git"
+            git -C "$dir" fetch --quiet --depth=1 origin "$ref"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$ref"
+          }
+          replay() {
+            dir="$1"; path="$2"; blob="$3"; expected="$4"
+            file="$dir/$path"
+            test "$(git -C "$dir" hash-object "$file")" = "$blob"
+            z3 -smt2 "$file" > "$RUNNER_TEMP/actual"
+            printf '%s\n' $expected > "$RUNNER_TEMP/expected"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+            echo "Q31_PROOF_PASS $path"
+          }
+          clone_ref cranelift atto-lang/atto-source.cranelift d679b9fa2ecec4de2f9fce72e659d3e9cf93464a
+          c="$RUNNER_TEMP/cranelift/formal"
+          replay "$RUNNER_TEMP/cranelift" formal/q31-finish-machine.smt2 8635eb5d69ba9c01b544049fae237d584cff4e79 'unsat unsat unsat unsat sat sat sat'
+          replay "$RUNNER_TEMP/cranelift" formal/q31-finish-order.smt2 f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f 'unsat unsat unsat unsat unsat unsat sat sat sat sat'
+          replay "$RUNNER_TEMP/cranelift" formal/q31-merge-machine.smt2 756496973b8ebb7878558e316d5b7e178d2a3c29 'unsat unsat unsat unsat unsat unsat sat sat sat'
+          replay "$RUNNER_TEMP/cranelift" formal/q31-signed64-intermediates.smt2 19dcd4b31425c0f07c38900c3107e9f37bd6023d 'sat unsat unsat unsat unsat sat sat sat'
+          replay "$RUNNER_TEMP/cranelift" formal/q31-three-way-associativity.smt2 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7 'unsat unsat unsat unsat unsat unsat sat sat sat'
+      - name: Verify signed64 proof parity in Rust and i64 product-fit parity in LLVM/Wasm
+        run: |
+          set -euo pipefail
+          clone_ref() {
+            name="$1"; repo="$2"; ref="$3"
+            dir="$RUNNER_TEMP/$name"
+            git init -q "$dir"
+            git -C "$dir" remote add origin "https://github.com/$repo.git"
+            git -C "$dir" fetch --quiet --depth=1 origin "$ref"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$ref"
+          }
+          clone_ref rust atto-lang/atto-source.rs ad20b176c45c5f6b235454f54409445ff6c57fc8
+          clone_ref llvm atto-lang/atto-source.llvm beea8ec7dd00dac92c2f35b02e36ced677035948
+          clone_ref wasm atto-lang/atto-runtime.wasm f65c3deb3434a32c25f6dacc7356bc9445d8d3e7
+          for dir in cranelift rust; do
+            f="$RUNNER_TEMP/$dir/formal/q31-signed64-intermediates.smt2"
+            test "$(git -C "$RUNNER_TEMP/$dir" hash-object "$f")" = 19dcd4b31425c0f07c38900c3107e9f37bd6023d
+            z3 -smt2 "$f" > "$RUNNER_TEMP/$dir.expected"
+            printf '%s\n' sat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/$dir.transcript"
+            diff -u "$RUNNER_TEMP/$dir.transcript" "$RUNNER_TEMP/$dir.expected"
+          done
+          cmp "$RUNNER_TEMP/cranelift/formal/q31-signed64-intermediates.smt2" "$RUNNER_TEMP/rust/formal/q31-signed64-intermediates.smt2"
+          for dir in llvm wasm; do
+            f="$RUNNER_TEMP/$dir/formal/checked-i64-product-fit.smt2"
+            test "$(git -C "$RUNNER_TEMP/$dir" hash-object "$f")" = f89c3c1dfbaec5c024649e40e81c1c9e0d654e29
+            z3 -smt2 "$f" > "$RUNNER_TEMP/$dir.expected"
+            printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/$dir.transcript"
+            diff -u "$RUNNER_TEMP/$dir.transcript" "$RUNNER_TEMP/$dir.expected"
+          done
+          cmp "$RUNNER_TEMP/llvm/formal/checked-i64-product-fit.smt2" "$RUNNER_TEMP/wasm/formal/checked-i64-product-fit.smt2"
+          echo 'Q31_CROSS_BACKEND_MATRIX_PASS proofs=7 obligations=53'
+          git diff --exit-code HEAD --

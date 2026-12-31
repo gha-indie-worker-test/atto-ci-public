@@ -1,0 +1,30 @@
+name: Branchless checked magnitude proof
+on:
+  pull_request:
+    paths:
+      - 'verification/branchless-checked-abs/**'
+      - '.github/workflows/branchless-checked-abs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  symbolic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Compare exact-head proof transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          z3 --version
+          cd verification/branchless-checked-abs
+          z3 branchless_checked_abs.smt2 > "$RUNNER_TEMP/checked-abs.txt"
+          diff -u expected.txt "$RUNNER_TEMP/checked-abs.txt"

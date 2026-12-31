@@ -1,0 +1,25 @@
+name: Multi-pool CAS bounded reference
+on:
+  pull_request:
+    paths: ['formal/MultiPoolCasReference.py', '.github/workflows/multi-pool-cas-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact-head bounded SC reference (not runtime qualification)
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MultiPoolCasReference.py)" = bd7c0cb5692804ad62904e03b27db6c935a64dc3
+          python3 -I formal/MultiPoolCasReference.py | tee "$RUNNER_TEMP/cas.out"
+          printf '%s\n' 'CAS_REFERENCE_PASS 46658 487319 93316 20739' 'CAS_MUTANT_DETECTED stale-success' 'CAS_MUTANT_DETECTED stale-denial' | diff - "$RUNNER_TEMP/cas.out"

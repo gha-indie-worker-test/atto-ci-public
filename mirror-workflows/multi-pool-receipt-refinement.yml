@@ -1,0 +1,29 @@
+name: Three-client receipt refinement (bounded model)
+on:
+  pull_request:
+    paths: ['formal/MultiPoolReceiptRefinement.py', '.github/workflows/multi-pool-receipt-refinement.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded model in normal and optimized Python
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MultiPoolReceiptRefinement.py)" = 4fa2627a692a024de32b68715bb2d165a4df9b08
+          for mode in normal optimized; do
+            opts=()
+            if [[ "$mode" == optimized ]]; then opts=(-O); fi
+            timeout 60s python3 -I "${opts[@]}" formal/MultiPoolReceiptRefinement.py | tee "$RUNNER_TEMP/receipt"
+            printf '%s\n' 'RECEIPT_REFINEMENT_PASS 1909 29064 2988 2664 1896 51' 'RECEIPT_MUTANT_DETECTED omit-capacity reserve response differs' 'RECEIPT_MUTANT_DETECTED partial-charge reserve conservation' 'RECEIPT_MUTANT_DETECTED stale-refund reclaim response differs' 'RECEIPT_MUTANT_DETECTED wrap-generation generation invariant' 'RECEIPT_MUTANT_DETECTED partial-refund reclaim conservation' | diff - "$RUNNER_TEMP/receipt"
+          done

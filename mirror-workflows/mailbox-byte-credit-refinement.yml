@@ -1,0 +1,64 @@
+name: Mailbox independent byte and slot credits (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths:
+      - verification/mailbox-byte-credit-refinement.smt2
+      - .github/workflows/mailbox-byte-credit-refinement.yml
+  push:
+    branches: [main]
+    paths:
+      - verification/mailbox-byte-credit-refinement.smt2
+      - .github/workflows/mailbox-byte-credit-refinement.yml
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact named solver transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters verification/mailbox-byte-credit-refinement.smt2)" = d0ec8caac7a2cbd5ac657e00f9b984b1cd65c310
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/mailbox-byte-credit-refinement.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          inductive-two-budget-invariant
+          unsat
+          commit-preserves-total-bytes
+          unsat
+          poll-refunds-selected-queued-bytes-only
+          unsat
+          rollback-refunds-selected-pending-bytes-only
+          unsat
+          close-preserves-queued-bytes
+          unsat
+          abort-refunds-all-bytes-and-slots
+          unsat
+          rejected-reservation-is-neutral
+          unsat
+          invalid-ticket-is-neutral
+          unsat
+          closed-drained-stable
+          unsat
+          control-slot-only-admission-overflows-bytes
+          sat
+          control-byte-only-admission-overflows-slots
+          sat
+          control-close-drops-queued-credit
+          sat
+          control-commit-double-charges
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

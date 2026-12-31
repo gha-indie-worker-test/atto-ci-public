@@ -1,0 +1,27 @@
+name: Theatre owner free FIFO model (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-owner-free-fifo-v1.mjs'
+      - '.github/workflows/theatre-owner-free-fifo.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/theatre-owner-free-fifo-v1.mjs)" = c87f5a90316ee5dc0a0f0e5c62692f33d9293949
+          node models/theatre-owner-free-fifo-v1.mjs | tee "$RUNNER_TEMP/model.json"
+          node -e 'const r=require(process.argv[1]);if(r.positive.states!==1184||r.positive.edges!==24864||r.positive.stale!==10824||r.positive.witness.length!==6||Object.keys(r.negative).length!==4)throw Error("coverage");' "$RUNNER_TEMP/model.json"
+          echo 'HOST_REFERENCE_ONLY; guest NOT_EXECUTED'

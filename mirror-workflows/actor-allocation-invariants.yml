@@ -1,0 +1,41 @@
+name: Actor allocation invariant proof
+on:
+  pull_request:
+    paths:
+      - 'formal/WeightedActorAllocationInvariant.smt2'
+      - 'formal/ActorReservationInterleavings.mjs'
+      - '.github/workflows/actor-allocation-invariants.yml'
+      - 'contracts/actor-allocation-invariants-v1.md'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head proof and finite interleavings
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          test "$(git hash-object formal/WeightedActorAllocationInvariant.smt2)" = 571be0dadf8c69e0c643f22231dbb9d332da1ea5
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          timeout 60s z3 -smt2 formal/WeightedActorAllocationInvariant.smt2 | tee "$tmp"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$tmp"
+          actual="$(timeout 30s node formal/ActorReservationInterleavings.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"states":1453,"edges":10171,"denied":8050,"retirements":785,"mutants":{"staleAdmission":52,"doubleRefund":676,"retireLeak":276,"reviveRetired":234}}'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

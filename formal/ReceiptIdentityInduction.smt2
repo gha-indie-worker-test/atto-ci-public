@@ -1,0 +1,72 @@
+; Arbitrary finite receipt-ID and generation limits, one selected slot.
+; Atomic transitions; authentic token tuple is an assumption, not proved here.
+; A Boolean ledger represents the active IDs of the current generation.
+; Exact cardinality follows by induction from empty initialization and fresh
+; insertion / active deletion, not from a solver encoding of array cardinality.
+; Z3 4.8 rejects constant arrays under its QF_AUFLIA parser.
+; ALL admits the same quantifier-free formulas and constant arrays.
+(set-logic ALL)
+(declare-const lim Int)
+(declare-const gmax Int)
+(declare-const g Int)
+(declare-const p Int)
+(declare-const next Int)
+(declare-const count Int)
+(declare-const active (Array Int Bool))
+(declare-const closed Bool)
+(declare-const slot Int)
+(declare-const tokenSlot Int)
+(declare-const tokenGen Int)
+(declare-const tokenId Int)
+(declare-const obs Int)
+(declare-const op Int)
+(define-fun live ((phase Int)) Bool (or (= phase 1) (= phase 2)))
+(define-fun valid ((phase Int) (gen Int) (issued Int) (pins Int)) Bool
+  (and (<= 0 phase 3) (<= 0 gen gmax) (<= 0 pins issued lim)
+       (=> (= phase 0) (< gen gmax))
+       (=> (live phase) (> gen 0))
+       (=> (= phase 3) (= gen gmax))
+       (=> (not (live phase)) (= pins 0))))
+(define-fun prefix ((i Int)) Bool (=> (select active i) (and (<= 0 i) (< i next))))
+(assert (and (> lim 0) (> gmax 0) (valid p g next count)
+             (prefix obs) (prefix next) (prefix tokenId)))
+; op: allocate, pin, retire, release, reclaim, close.
+(define-fun alloc () Bool (and (= op 0) (= p 0) (not closed)))
+(define-fun pin () Bool (and (= op 1) (= p 1) (not closed) (< next lim)))
+(define-fun retire () Bool (and (= op 2) (= p 1)))
+(define-fun release () Bool (and (= op 3) (live p) (> count 0)
+  (= tokenSlot slot) (= tokenGen g) (<= 0 tokenId) (< tokenId next) (select active tokenId)))
+(define-fun reclaim () Bool (and (= op 4) (= p 2) (= count 0)))
+(define-fun p2 () Int (ite alloc 1 (ite retire 2 (ite reclaim (ite (= g gmax) 3 0) p))))
+(define-fun g2 () Int (+ g (ite alloc 1 0)))
+(define-fun next2 () Int (ite alloc 0 (+ next (ite pin 1 0))))
+(define-fun count2 () Int (ite alloc 0 (+ count (ite pin 1 0) (- (ite release 1 0)))))
+(define-fun active2 () (Array Int Bool)
+  (ite (or alloc reclaim) ((as const (Array Int Bool)) false)
+    (ite pin (store active next true) (ite release (store active tokenId false) active))))
+(define-fun closed2 () Bool (or closed (= op 5)))
+; 1-4: initialization, preservation, arbitrary observer prefix, freshness.
+(push) (assert (not (valid 0 0 0 0))) (check-sat) (pop)
+(push) (assert (not (valid p2 g2 next2 count2))) (check-sat) (pop)
+(push) (assert (select active2 obs)) (assert (not (and (<= 0 obs) (< obs next2)))) (check-sat) (pop)
+(push) (assert pin) (assert (or (select active next) (not (select active2 next)) (distinct next2 (+ next 1)))) (check-sat) (pop)
+; 5-9: exact authority, release clears exactly one identity, no replay.
+(push) (assert release) (assert (distinct tokenSlot slot)) (check-sat) (pop)
+(push) (assert release) (assert (distinct tokenGen g)) (check-sat) (pop)
+(push) (assert release) (assert (not (select active tokenId))) (check-sat) (pop)
+(push) (assert release) (assert (select active2 tokenId)) (check-sat) (pop)
+(push) (assert release) (assert (distinct obs tokenId)) (assert (distinct (select active2 obs) (select active obs))) (check-sat) (pop)
+; 10-16: count update, saturation, closure, reclaim and non-reuse.
+(push) (assert (not alloc)) (assert (distinct count2 (+ count (ite pin 1 0) (- (ite release 1 0))))) (check-sat) (pop)
+(push) (assert (= next lim)) (assert pin) (check-sat) (pop)
+(push) (assert closed) (assert (or alloc pin (not closed2))) (check-sat) (pop)
+(push) (assert reclaim) (assert (> count 0)) (check-sat) (pop)
+(push) (assert (or (< g2 g) (> g2 gmax) (and (= p 3) (distinct p2 3)))) (check-sat) (pop)
+(push) (assert alloc) (assert (or (distinct next2 0) (distinct count2 0) (select active2 obs) (<= g2 g))) (check-sat) (pop)
+(push) (assert reclaim) (assert (select active2 obs)) (check-sat) (pop)
+; 17-21: satisfiable local transitions (not global reachability proofs).
+(push) (assert (and (> lim 1000000) pin)) (check-sat) (pop)
+(push) (assert (and closed (= p 2) release)) (check-sat) (pop)
+(push) (assert (and (= g gmax) reclaim (= p2 3))) (check-sat) (pop)
+(push) (assert (and (= p 1) (= op 3) (> count 0) (= tokenSlot slot) (= tokenGen g) (<= 0 tokenId) (< tokenId next) (not (select active tokenId)) (not release))) (check-sat) (pop)
+(push) (assert (and pin (distinct obs next) (select active obs) (select active2 obs))) (check-sat) (pop)

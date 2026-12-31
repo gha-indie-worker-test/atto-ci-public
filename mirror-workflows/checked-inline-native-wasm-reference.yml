@@ -1,0 +1,51 @@
+name: Checked inline native/Wasm/JVM reference (NOT compiler parity)
+on:
+  pull_request:
+    paths:
+      - 'verification/checked-inline-access.c'
+      - 'verification/CheckedInlineAccess.java'
+      - 'verification/checked-inline-access.test.mjs'
+      - '.github/workflows/checked-inline-native-wasm-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'verification/checked-inline-access.c'
+      - 'verification/CheckedInlineAccess.java'
+      - 'verification/checked-inline-access.test.mjs'
+      - '.github/workflows/checked-inline-native-wasm-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Identify exact source and install tools
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          git hash-object verification/checked-inline-access.c
+          git hash-object verification/checked-inline-access.test.mjs
+          git hash-object verification/CheckedInlineAccess.java
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld libclang-rt-dev openjdk-21-jdk-headless
+          clang --version
+          node --version
+          java -version
+          javac -version
+      - name: Run differential native, Wasm and JVM references with native sanitizers
+        run: |
+          set -euo pipefail
+          node verification/checked-inline-access.test.mjs | tee "$RUNNER_TEMP/inline-reference.log"
+          grep -Fx 'REFERENCE_PASS -O0 geometry=35152 memory=1809 native+wasm' "$RUNNER_TEMP/inline-reference.log"
+          grep -Fx 'REFERENCE_PASS -O2 geometry=35152 memory=1809 native+wasm' "$RUNNER_TEMP/inline-reference.log"
+          grep -Fx 'REFERENCE_PASS -Xint geometry=35152 memory=1809 jvm' "$RUNNER_TEMP/inline-reference.log"
+          grep -Fx 'REFERENCE_PASS -Xcomp geometry=35152 memory=1809 jvm' "$RUNNER_TEMP/inline-reference.log"

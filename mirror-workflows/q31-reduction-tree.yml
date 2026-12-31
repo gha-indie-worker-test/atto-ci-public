@@ -1,0 +1,29 @@
+name: Q31 reduction tree mathematical reference
+on:
+  pull_request:
+    paths: ['formal/q31-reduction-tree.smt2','.github/workflows/q31-reduction-tree.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact algebraic Q31 reduction model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object formal/q31-reduction-tree.smt2)" = 9a5048ca2480e02e48f9e39370d25358c67d9061
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          actual="$(timeout 30s z3 -smt2 formal/q31-reduction-tree.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' sat unsat unsat unsat unsat unsat unsat sat sat)"
+          echo Q31_REDUCTION_TREE_MATH_ONLY_PASS properties=6 controls=3

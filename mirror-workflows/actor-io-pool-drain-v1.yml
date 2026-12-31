@@ -1,0 +1,28 @@
+name: Actor I/O pool drain (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorIoPoolDrainV1.smt2'
+      - '.github/workflows/actor-io-pool-drain-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          echo '15bdcd47f3d6f1e9b7c8bdbf4bb28de4a46219b7354ff2ac588e41fc873e1201  formal/ActorIoPoolDrainV1.smt2' | sha256sum -c -
+          for ((i=0;i<11;i++)); do echo unsat; done > "$RUNNER_TEMP/expected"
+          for ((i=0;i<7;i++)); do echo sat; done >> "$RUNNER_TEMP/expected"
+          z3 -smt2 formal/ActorIoPoolDrainV1.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

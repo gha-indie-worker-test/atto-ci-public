@@ -1,0 +1,84 @@
+name: Actor cache shard redistribution reference
+on:
+  pull_request:
+    paths: ['tests/actor-cache-shard-redistribution-v1.mjs', 'tests/actor-cache-shard-escrow-v1.mjs', 'formal/ActorCacheEscrow64.smt2', 'formal/ActorCacheShardRedistribution64.smt2', 'verification/ActorCacheRedistributionV1.cpp', 'verification/ActorCacheRedistributionV1.java', '.github/workflows/actor-cache-shard-redistribution.yml']
+  push:
+    branches: [main]
+    paths: ['tests/actor-cache-shard-redistribution-v1.mjs', 'tests/actor-cache-shard-escrow-v1.mjs', 'formal/ActorCacheEscrow64.smt2', 'formal/ActorCacheShardRedistribution64.smt2', 'verification/ActorCacheRedistributionV1.cpp', 'verification/ActorCacheRedistributionV1.java', '.github/workflows/actor-cache-shard-redistribution.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and model results
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/actor-cache-shard-redistribution-v1.mjs)" = 4fefa6534e5f6c08d1492a809f27f87359b15446
+          test "$(git hash-object formal/ActorCacheShardRedistribution64.smt2)" = 3f3f6452455ba6030b11112cc6828b98978356f5
+          timeout 60s node tests/actor-cache-shard-redistribution-v1.mjs > "$RUNNER_TEMP/model.json"
+          node --input-type=module - "$RUNNER_TEMP/model.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual([r.states,r.admitted,r.denied,r.transfers,r.offlineReleases,r.exhausted],[496,3456,13408,848,208,208]);
+          assert.deepEqual(r.mutations.map(m=>m.mutant),['transfer_live','mint_capacity','stale_release','offline_release']);
+          assert(r.mutations.every(m=>typeof m.witness==='string'&&m.witness.length>0));
+          console.log(JSON.stringify(r));
+          JS
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/ActorCacheShardRedistribution64.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          test "$(git hash-object tests/actor-cache-shard-escrow-v1.mjs)" = 6aca6543196400bf1d046e25c7063f5523c7c917
+          test "$(git hash-object formal/ActorCacheEscrow64.smt2)" = 0f430c97be299e7222cfcaa84e60f7213fe064fd
+          timeout 60s node tests/actor-cache-shard-escrow-v1.mjs > "$RUNNER_TEMP/escrow.json"
+          node --input-type=module - "$RUNNER_TEMP/escrow.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual([r.states,r.admitted,r.denied,r.prepared,r.committed,r.cancelled,r.offlineSettlements,r.bothPending,r.maxGenerationPending],[3720,31590,102330,430,1720,1720,2580,160,1096]);
+          assert.deepEqual(r.mutations.map(x=>x.mutant),['steal_live','mint_escrow','stale_ticket','double_settle','stranded_offline']);
+          assert(r.mutations.every(x=>typeof x.witness==='string'&&x.witness.length>0));
+          console.log(JSON.stringify(r));
+          JS
+          timeout 60s z3 -smt2 formal/ActorCacheEscrow64.smt2 > "$RUNNER_TEMP/escrow.out" 2> "$RUNNER_TEMP/escrow.err"
+          test ! -s "$RUNNER_TEMP/escrow.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/escrow.out"
+          git diff --exit-code
+  executable-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify and run both reference implementations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/ActorCacheRedistributionV1.cpp)" = 3dfcacf2320ecbf0fc363cabea127bd01e04238a
+          test "$(git hash-object verification/ActorCacheRedistributionV1.java)" = 67b66594c286011e0c4494bd3fd8714abfa4845b
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread verification/ActorCacheRedistributionV1.cpp -latomic -o "$RUNNER_TEMP/native"
+          clang++ -std=c++20 -O1 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined verification/ActorCacheRedistributionV1.cpp -latomic -o "$RUNNER_TEMP/san"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/ActorCacheRedistributionV1.java
+          timeout 60s "$RUNNER_TEMP/native" | tee "$RUNNER_TEMP/native.out"
+          timeout 60s "$RUNNER_TEMP/san" | tee "$RUNNER_TEMP/san.out"
+          timeout 60s java -cp "$RUNNER_TEMP" ActorCacheRedistributionV1 | tee "$RUNNER_TEMP/java.out"
+          timeout 60s java -Xint -cp "$RUNNER_TEMP" ActorCacheRedistributionV1 | tee "$RUNNER_TEMP/xint.out"
+          for out in native san java xint; do
+            grep -Ex 'redistribution_cases=820800 concurrent_attempts=20000 completed=[0-9]+' "$RUNNER_TEMP/$out.out"
+          done
+          git diff --exit-code

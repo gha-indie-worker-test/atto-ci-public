@@ -1,0 +1,3 @@
+# Shared straight-line CFG oracle
+
+Run `python3 tools/index-declaration-v1/shared_scalar_cfg_v1.py PRODUCER COMPILER [ARGS...]` with an exact built compiler. Three common closed integer fixtures are mandatory for seven producer families (Rust, Java, LLVM, JavaScript, .NET, Cranelift, Forge). Additional checked add/subtract/multiply fixtures are required for all seven. Two lossless logical keys, exact source digest, deterministic raw receipt, independent static definition/use checking, call-cycle rejection, ordered call and arithmetic evaluation, and four real negative CLI controls per producer. This is a bounded receipt oracle, not source-to-guest proof, branching parity, or full index admission. HDL and Wasm are not counted as independent scalar CFG producers here.

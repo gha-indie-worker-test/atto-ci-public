@@ -1,0 +1,35 @@
+name: Shared-document SQLite crash reference (host only)
+on:
+  pull_request:
+    paths:
+      - 'verification/theatre-durable/shared-document-sqlite-crash-v1.mjs'
+      - 'verification/theatre-durable/shared-document-sqlite-fenced-race-v1.mjs'
+      - '.github/workflows/shared-document-sqlite-crash-v1.yml'
+permissions:
+  contents: read
+jobs:
+  crash-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact source and real child process kills
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/theatre-durable/shared-document-sqlite-crash-v1.mjs)" = 841e55e2dd9d36c8d36773d3ab9a9441d12416e6
+          node --experimental-sqlite verification/theatre-durable/shared-document-sqlite-crash-v1.mjs | tee "$RUNNER_TEMP/document-crash.log"
+          grep -Fx 'DOCUMENT_SQLITE_HOST_PASS|checks=76|guest_atto=0' "$RUNNER_TEMP/document-crash.log"
+          test "$(git hash-object verification/theatre-durable/shared-document-sqlite-fenced-race-v1.mjs)" = 1fd717271b34d9879a32ecac1330d63ca105a742
+          for attempt in 1 2 3; do
+            timeout 60s node --experimental-sqlite verification/theatre-durable/shared-document-sqlite-fenced-race-v1.mjs | tee "$RUNNER_TEMP/document-race.log"
+            grep -Fx 'DOCUMENT_FENCED_RACE_HOST_PASS|checks=225|guest_atto=0' "$RUNNER_TEMP/document-race.log"
+          done

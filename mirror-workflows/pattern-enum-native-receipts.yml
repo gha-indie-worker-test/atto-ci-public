@@ -1,0 +1,23 @@
+name: Native named pattern receipt integrity (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'contracts/pattern-enum-native-receipts-v1.json'
+      - 'tests/pattern-enum-native-receipts.test.mjs'
+      - '.github/workflows/pattern-enum-native-receipts.yml'
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify registry and receipt integrity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git hash-object contracts/pattern-enum-closed-i64-v1.json)" = "f36b6d5d03e91b035cab38892681f135bd3dc121"
+          node --test tests/pattern-enum-native-receipts.test.mjs

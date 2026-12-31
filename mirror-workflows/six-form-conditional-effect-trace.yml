@@ -1,0 +1,29 @@
+name: Six-form conditional effect-trace model
+on:
+  pull_request:
+    paths:
+      - 'formal/conditional-effect-trace-1698.*'
+      - '.github/workflows/six-form-conditional-effect-trace.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/conditional-effect-trace-1698.*'
+      - '.github/workflows/six-form-conditional-effect-trace.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check exact model blob and execute reference
+        run: |
+          set -euo pipefail
+          f=formal/conditional-effect-trace-1698.mjs
+          test "$(git hash-object "$f")" = 43bb398b6fa05292d9f3362c4771a716877e3a88
+          node "$f" | tee "$RUNNER_TEMP/conditional-trace"
+          grep -Fx 'CONDITIONAL_EFFECT_TRACE_REFERENCE {"total":288,"accepted":60,"rejected":228,"detected":{"double-predicate":60,"eager-other":54,"wrong-return-scope":27,"skip-dead-type":27,"drop-cleanup":54,"reverse-cleanup":54}}' "$RUNNER_TEMP/conditional-trace"
+          git diff --exit-code HEAD --

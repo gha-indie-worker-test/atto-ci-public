@@ -1,0 +1,12 @@
+define actor Relay(ActorTargets<int> downstream) as
+  state {
+    val ActorTargets<int> targets = downstream;
+    let int admitted = 0;
+  }
+  receive(ActorMail<int> mail): void using state.read, state.write, sends int {
+    self.handle_state(critical-write |s| -> {
+      val report = self.targets.broadcast(1);
+      s.admitted = report.admitted_count;
+    });
+  }
+end

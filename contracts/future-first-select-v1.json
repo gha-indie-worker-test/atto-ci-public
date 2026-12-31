@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "contract": "future-first-select-v1",
+  "authority": "https://github.com/atto-lang/atto-spec/pull/812",
+  "status": "not_executed",
+  "note": "Candidate complete default-only scalar source profiles; no runtime, formatter or compiler execution. A positive control must compile and run on the same exact compiler before a semantic negative is credited; unrelated parser rejection is not a pass. Default-only and detached supervision admission remain unverified. Detached local exit checks only syntax and caller tail, not asynchronous scheduling or failure routing. Preserve old registry as historical evidence, never promote superseded cases.",
+  "backend_evidence": {
+    "java": "not_executed",
+    "rs": "not_executed",
+    "llvm": "not_executed",
+    "forge": "not_executed",
+    "wasm": "not_executed",
+    "net": "not_executed",
+    "cranelift": "not_executed",
+    "js": "not_executed",
+    "atto": "not_executed",
+    "hdl": "not_executed",
+    "realtime": "not_executed"
+  },
+  "superseded_dispatch_v1_ids": [
+    "do-select-normal",
+    "do-select-callable-return",
+    "do-select-wrong-callable-type",
+    "do-select-bare-return-nonvoid",
+    "do-select-caret-callable-return",
+    "do-select-void-callable-return"
+  ],
+  "cases": [
+    {
+      "id": "typed-future",
+      "mode": "future",
+      "source": "pub susp fnc main(): int {\n  const Future<int> f = select<int> { default: -> 7 };\n  return (await f) + 35;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "typed-awaited",
+      "mode": "await",
+      "source": "pub susp fnc main(): int {\n  const int v = await select<int> { default: -> 7 };\n  return v + 35;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "await-discard",
+      "mode": "completion",
+      "source": "pub susp fnc main(): int {\n  await select<int> { default: -> 7 };\n  return 42;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "detached-local-exit",
+      "mode": "detached",
+      "source": "pub susp fnc main(): int {\n  do select { default: -> { return; } }\n  return 42;\n}\n",
+      "expect": {
+        "exit": 42
+      }
+    },
+    {
+      "id": "future-not-value",
+      "mode": "future",
+      "source": "pub susp fnc main(): int {\n  const int v = select<int> { default: -> 7 };\n  return v + 35;\n}\n",
+      "expect": {
+        "reject": "Future-to-value"
+      },
+      "paired_control": "typed-future"
+    },
+    {
+      "id": "nb-retired",
+      "mode": "future",
+      "source": "pub susp fnc main(): int {\n  const Future<int> f = nb select<int> { default: -> 7 };\n  return (await f) + 35;\n}\n",
+      "expect": {
+        "reject": "retired-nb-select"
+      },
+      "paired_control": "typed-future"
+    },
+    {
+      "id": "hyphen-nb-retired",
+      "mode": "future",
+      "source": "pub susp fnc main(): int {\n  const Future<int> f = nb-select<int> { default: -> 7 };\n  return (await f) + 35;\n}\n",
+      "expect": {
+        "reject": "retired-nb-select"
+      },
+      "paired_control": "typed-future"
+    },
+    {
+      "id": "bare-discard",
+      "mode": "completion",
+      "source": "pub susp fnc main(): int {\n  select<int> { default: -> 7 };\n  return 42;\n}\n",
+      "expect": {
+        "reject": "unused-select-future"
+      },
+      "paired_control": "await-discard"
+    },
+    {
+      "id": "discard-still-typechecks",
+      "mode": "completion",
+      "source": "pub susp fnc main(): int {\n  await select<int> { default: -> true };\n  return 42;\n}\n",
+      "expect": {
+        "reject": "incompatible-arm-result"
+      },
+      "paired_control": "await-discard"
+    },
+    {
+      "id": "detached-return-value",
+      "mode": "detached",
+      "source": "pub susp fnc main(): int {\n  do select { default: -> { return 7; } }\n  return 42;\n}\n",
+      "expect": {
+        "reject": "detached-arm-value-return"
+      },
+      "paired_control": "detached-local-exit"
+    },
+    {
+      "id": "detached-caret-value",
+      "mode": "detached",
+      "source": "pub susp fnc main(): int {\n  do select { default: -> { ^ 7; } }\n  return 42;\n}\n",
+      "expect": {
+        "reject": "detached-arm-value-return"
+      },
+      "paired_control": "detached-local-exit"
+    },
+    {
+      "id": "do-nb-retired",
+      "mode": "detached",
+      "source": "pub susp fnc main(): int {\n  do nb select { default: -> { return; } }\n  return 42;\n}\n",
+      "expect": {
+        "reject": "retired-nb-select"
+      },
+      "paired_control": "detached-local-exit"
+    }
+  ],
+  "required_runtime_discriminators": [
+    "pending future creation does not suspend caller",
+    "explicit await cooperatively suspends and resumes once",
+    "void future completion",
+    "ready and delayed await discard preserve effects and faults",
+    "observable destructor timing and ownership",
+    "before/after commit cancellation and STOP",
+    "losing read/write effects and FAIR cursor",
+    "detached capture lifetime and supervisor terminal fault",
+    "no cross-frame return or loop transfer",
+    "result-slot/future allocation elision only when equivalent"
+  ]
+}

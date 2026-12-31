@@ -1,0 +1,277 @@
+name: Owner free stack membership reference
+on:
+  pull_request:
+    paths:
+      - 'formal/verify-owner-free-stack-membership.mjs'
+      - 'formal/owner-slot-generation.smt2'
+      - 'formal/owner-slot-membership.smt2'
+      - 'formal/owner-free-stack-refinement.smt2'
+      - 'formal/owner-terminal-accounting.smt2'
+      - 'formal/owner-terminal-counter-bounds.smt2'
+      - 'formal/owner-ticket-identity-bv.smt2'
+      - 'formal/owner_terminal_publication.cpp'
+      - 'formal/OwnerTerminalPublication.java'
+      - 'formal/OwnerFencedRetirement.java'
+      - 'formal/OwnerBoundedRetirement.java'
+      - 'formal/owner_fenced_retirement.cpp'
+      - 'formal/owner_fenced_retirement_alloc.cpp'
+      - 'formal/owner_terminal_publication.rs'
+      - 'formal/OwnerTerminalPublication.cs'
+      - 'formal/OwnerTerminalPublication.csproj'
+      - 'formal/verify-owner-terminal-identity.mjs'
+      - 'formal/verify-owner-fenced-retirement.mjs'
+      - '.github/workflows/owner-free-stack-membership.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact-head index membership and mutation checks
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node formal/verify-owner-free-stack-membership.mjs
+
+      - name: Execute single-slot generation induction
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner-slot-generation.smt2)" = e2d76ca8364eba398d9cf2f272711744f811e513
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+          z3 -T:20 formal/owner-slot-generation.smt2 > "$RUNNER_TEMP/slot-verdicts"
+          { for i in $(seq 1 9); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; } > "$RUNNER_TEMP/slot-expected"
+          diff -u "$RUNNER_TEMP/slot-expected" "$RUNNER_TEMP/slot-verdicts"
+          cat "$RUNNER_TEMP/slot-verdicts"
+
+      - name: Execute parametric per-slot membership induction
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner-slot-membership.smt2)" = f5a8915b99d930674044c5c6638093ce60ae5c68
+          z3 -T:20 formal/owner-slot-membership.smt2 > "$RUNNER_TEMP/membership-verdicts"
+          { for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > "$RUNNER_TEMP/membership-expected"
+          diff -u "$RUNNER_TEMP/membership-expected" "$RUNNER_TEMP/membership-verdicts"
+          cat "$RUNNER_TEMP/membership-verdicts"
+
+      - name: Execute free-stack prefix refinement
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner-free-stack-refinement.smt2)" = 575dba758c77335110feb76c52adc7c8f8eba7ef
+          z3 -T:20 formal/owner-free-stack-refinement.smt2 > "$RUNNER_TEMP/stack-verdicts"
+          { for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > "$RUNNER_TEMP/stack-expected"
+          diff -u "$RUNNER_TEMP/stack-expected" "$RUNNER_TEMP/stack-verdicts"
+          cat "$RUNNER_TEMP/stack-verdicts"
+
+      - name: Execute terminal message accounting induction
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner-terminal-accounting.smt2)" = 1f5abbcc7acd60a40467d9401d3ae747a9af5760
+          z3 -T:20 formal/owner-terminal-accounting.smt2 > "$RUNNER_TEMP/terminal-verdicts"
+          { for i in $(seq 1 11); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > "$RUNNER_TEMP/terminal-expected"
+          diff -u "$RUNNER_TEMP/terminal-expected" "$RUNNER_TEMP/terminal-verdicts"
+          cat "$RUNNER_TEMP/terminal-verdicts"
+
+      - name: Replay coupled terminal identity and count model
+        run: |
+          set -eu
+          test "$(git hash-object formal/verify-owner-terminal-identity.mjs)" = abf221e261d1690cf0551d9139d42bf8b0207754
+          node formal/verify-owner-terminal-identity.mjs
+
+      - name: Prove unsigned 64-bit terminal counter bounds
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner-terminal-counter-bounds.smt2)" = 8d9b7c3453b55c96509e1fb6390a97d37b94a8f8
+          z3 -T:20 formal/owner-terminal-counter-bounds.smt2 > "$RUNNER_TEMP/counter-verdicts"
+          { for i in $(seq 1 10); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > "$RUNNER_TEMP/counter-expected"
+          diff -u "$RUNNER_TEMP/counter-expected" "$RUNNER_TEMP/counter-verdicts"
+          cat "$RUNNER_TEMP/counter-verdicts"
+
+      - name: Execute concurrent terminal publication reference
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner_terminal_publication.cpp)" = e67fda8be6ca8f4743c40730f01910716d847333
+          g++ --version
+          clang++ --version
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -pthread formal/owner_terminal_publication.cpp -o "$RUNNER_TEMP/terminal-publication"
+          timeout 90 "$RUNNER_TEMP/terminal-publication"
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer formal/owner_terminal_publication.cpp -o "$RUNNER_TEMP/terminal-publication-sanitized"
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/terminal-publication-sanitized"
+
+      - name: Execute JVM terminal publication parity
+        run: |
+          set -eu
+          test "$(git hash-object formal/OwnerTerminalPublication.java)" = 36cc991f37fa98f2519209a2bd5f10eb31fb8668
+          java -version
+          javac -version
+          mkdir -p "$RUNNER_TEMP/terminal-jvm"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/terminal-jvm" formal/OwnerTerminalPublication.java
+          timeout 90 java -cp "$RUNNER_TEMP/terminal-jvm" OwnerTerminalPublication > "$RUNNER_TEMP/terminal-jvm-normal.log"
+          timeout 90 java -Xint -cp "$RUNNER_TEMP/terminal-jvm" OwnerTerminalPublication > "$RUNNER_TEMP/terminal-jvm-interpreted.log"
+          printf '%s\n' 'TERMINAL_PUBLICATION_PASS rounds=512 contenders=2048 readers=1024 stable_reads=32768 late_denials=2048' > "$RUNNER_TEMP/terminal-jvm-expected.log"
+          diff -u "$RUNNER_TEMP/terminal-jvm-expected.log" "$RUNNER_TEMP/terminal-jvm-normal.log"
+          diff -u "$RUNNER_TEMP/terminal-jvm-expected.log" "$RUNNER_TEMP/terminal-jvm-interpreted.log"
+          cat "$RUNNER_TEMP/terminal-jvm-normal.log" "$RUNNER_TEMP/terminal-jvm-interpreted.log"
+
+      - name: Execute Rust terminal publication parity
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner_terminal_publication.rs)" = 3468dd1c55d62bb574b9540b12bc706b7d217046
+          rustc --version
+          rustc --edition=2021 -D warnings -C opt-level=0 -C overflow-checks=yes formal/owner_terminal_publication.rs -o "$RUNNER_TEMP/terminal-rust-debug"
+          rustc --edition=2021 -D warnings -C opt-level=3 -C overflow-checks=yes formal/owner_terminal_publication.rs -o "$RUNNER_TEMP/terminal-rust-release"
+          timeout 90 "$RUNNER_TEMP/terminal-rust-debug" > "$RUNNER_TEMP/terminal-rust-debug.log"
+          timeout 90 "$RUNNER_TEMP/terminal-rust-release" > "$RUNNER_TEMP/terminal-rust-release.log"
+          diff -u "$RUNNER_TEMP/terminal-jvm-expected.log" "$RUNNER_TEMP/terminal-rust-debug.log"
+          diff -u "$RUNNER_TEMP/terminal-jvm-expected.log" "$RUNNER_TEMP/terminal-rust-release.log"
+          cat "$RUNNER_TEMP/terminal-rust-debug.log" "$RUNNER_TEMP/terminal-rust-release.log"
+
+      - name: Replay owner and incarnation fenced retirement contract
+        run: |
+          set -eu
+          test "$(git hash-object formal/verify-owner-fenced-retirement.mjs)" = 0fac74000ee752d441933cfa73d42c82ed7922cb
+          node formal/verify-owner-fenced-retirement.mjs
+
+      - name: Execute JVM opaque retirement capability tests
+        run: |
+          set -eu
+          test "$(git hash-object formal/OwnerFencedRetirement.java)" = 3fcadcf81775abb691cd6e3d47da246600bbb297
+          mkdir -p "$RUNNER_TEMP/fenced-jvm"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/fenced-jvm" formal/OwnerFencedRetirement.java
+          printf '%s\n' 'FENCED_RETIREMENT_PASS races=256 attempts=1024 wins=256 denials=768' > "$RUNNER_TEMP/fenced-expected.log"
+          timeout 90 java -cp "$RUNNER_TEMP/fenced-jvm" OwnerFencedRetirement > "$RUNNER_TEMP/fenced-normal.log"
+          timeout 90 java -Xint -cp "$RUNNER_TEMP/fenced-jvm" OwnerFencedRetirement > "$RUNNER_TEMP/fenced-interpreted.log"
+          diff -u "$RUNNER_TEMP/fenced-expected.log" "$RUNNER_TEMP/fenced-normal.log"
+          diff -u "$RUNNER_TEMP/fenced-expected.log" "$RUNNER_TEMP/fenced-interpreted.log"
+          cat "$RUNNER_TEMP/fenced-normal.log" "$RUNNER_TEMP/fenced-interpreted.log"
+
+  native-fenced-retirement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute fixed-capacity native retirement reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/owner_fenced_retirement.cpp)" = 4502caa0d8ff848fe51fbc47e55fee6c0eb2bc4b
+          g++ --version
+          clang++ --version
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -pthread formal/owner_fenced_retirement.cpp -o "$RUNNER_TEMP/fenced-native"
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer formal/owner_fenced_retirement.cpp -o "$RUNNER_TEMP/fenced-native-san"
+          printf '%s\n' 'FENCED_NATIVE_PASS races=256 attempts=1024 wins=256 denials=768 reuse=256' > "$RUNNER_TEMP/fenced-native-expected.log"
+          timeout 90 "$RUNNER_TEMP/fenced-native" > "$RUNNER_TEMP/fenced-native.log"
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/fenced-native-san" > "$RUNNER_TEMP/fenced-native-san.log"
+          diff -u "$RUNNER_TEMP/fenced-native-expected.log" "$RUNNER_TEMP/fenced-native.log"
+          diff -u "$RUNNER_TEMP/fenced-native-expected.log" "$RUNNER_TEMP/fenced-native-san.log"
+          cat "$RUNNER_TEMP/fenced-native.log" "$RUNNER_TEMP/fenced-native-san.log"
+
+      - name: Measure allocations in initialized retirement gate
+        run: |
+          set -eu
+          test "$(git hash-object formal/owner_fenced_retirement.cpp)" = 4502caa0d8ff848fe51fbc47e55fee6c0eb2bc4b
+          test "$(git hash-object formal/owner_fenced_retirement_alloc.cpp)" = 284afe156beb5f72dc4de7076d7afded6a1d2b75
+          printf '%s\n' 'FENCED_ALLOC_PASS cycles=16384 races=128 attempts=512 controls=9 intercepted_allocations=0' > "$RUNNER_TEMP/fenced-alloc-expected.log"
+          flags=(-std=c++17 -Wall -Wextra -Wpedantic -Werror -pthread -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=aligned_alloc -Wl,--wrap=posix_memalign)
+          for profile in gcc-o0 gcc-o2 clang-o2; do
+            case "$profile" in
+              gcc-o0) compiler=g++; optimization=-O0 ;;
+              gcc-o2) compiler=g++; optimization=-O2 ;;
+              clang-o2) compiler=clang++; optimization=-O2 ;;
+            esac
+            "$compiler" "${flags[@]}" "$optimization" formal/owner_fenced_retirement_alloc.cpp -o "$RUNNER_TEMP/fenced-alloc-$profile"
+            timeout 90 "$RUNNER_TEMP/fenced-alloc-$profile" > "$RUNNER_TEMP/fenced-alloc-$profile.log"
+            diff -u "$RUNNER_TEMP/fenced-alloc-expected.log" "$RUNNER_TEMP/fenced-alloc-$profile.log"
+            cat "$RUNNER_TEMP/fenced-alloc-$profile.log"
+          done
+
+  dotnet-publication:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact-head .NET publication in debug and release modes
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/OwnerTerminalPublication.cs)" = 5ccedbf23b8a418403536a9b586b44684536ecc9
+          test "$(git hash-object formal/OwnerTerminalPublication.csproj)" = 410c7eda2a1590db2a3366799c0b23832169c422
+          dotnet --info
+          dotnet --list-sdks
+          mkdir -p "$RUNNER_TEMP/terminal-dotnet"
+          cp formal/OwnerTerminalPublication.cs formal/OwnerTerminalPublication.csproj "$RUNNER_TEMP/terminal-dotnet/"
+          cd "$RUNNER_TEMP/terminal-dotnet"
+          printf '%s\n' 'TERMINAL_PUBLICATION_PASS rounds=512 contenders=2048 readers=1024 stable_reads=32768 late_denials=2048' > expected.log
+          for configuration in Debug Release; do
+            dotnet build OwnerTerminalPublication.csproj --configuration "$configuration" --nologo
+            timeout 90 dotnet "bin/$configuration/net8.0/OwnerTerminalPublication.dll" > "$configuration.log"
+            diff -u expected.log "$configuration.log"
+            cat "$configuration.log"
+          done
+
+  jvm-bounded-retirement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute measured JVM retirement allocation gate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/OwnerBoundedRetirement.java)" = 6d18b00c321e70445acfe69a1eafe37667039545
+          java -version
+          javac -version
+          mkdir -p "$RUNNER_TEMP/bounded-retirement"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/bounded-retirement" formal/OwnerBoundedRetirement.java
+          printf '%s\n' 'BOUNDED_JVM_PASS cycles=16384 races=128 attempts=512 allocation_controls=1 allocated_bytes=0 concurrent_bytes=0' > "$RUNNER_TEMP/bounded-expected.log"
+          timeout 90 java -cp "$RUNNER_TEMP/bounded-retirement" OwnerBoundedRetirement > "$RUNNER_TEMP/bounded-normal.log"
+          timeout 90 java -Xint -cp "$RUNNER_TEMP/bounded-retirement" OwnerBoundedRetirement > "$RUNNER_TEMP/bounded-interpreted.log"
+          diff -u "$RUNNER_TEMP/bounded-expected.log" "$RUNNER_TEMP/bounded-normal.log"
+          diff -u "$RUNNER_TEMP/bounded-expected.log" "$RUNNER_TEMP/bounded-interpreted.log"
+          cat "$RUNNER_TEMP/bounded-normal.log" "$RUNNER_TEMP/bounded-interpreted.log"
+
+  ticket-identity-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify full-width ticket matching and exhaustion
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/owner-ticket-identity-bv.smt2)" = 568de445b6d6e8e98657758ff8e4b73ca998b9af
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+          z3 -T:20 formal/owner-ticket-identity-bv.smt2 > "$RUNNER_TEMP/ticket-verdicts"
+          { for i in $(seq 1 13); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > "$RUNNER_TEMP/ticket-expected"
+          diff -u "$RUNNER_TEMP/ticket-expected" "$RUNNER_TEMP/ticket-verdicts"
+          cat "$RUNNER_TEMP/ticket-verdicts"

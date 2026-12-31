@@ -1,0 +1,5 @@
+# Dependency closure equivalence (arbitrary vertex domain)
+
+Let S include every owner of an edge in the symmetric difference of old and new dependency graphs. An edge u→v means u depends on v. For any D containing S, if D is closed under reverse reachability in old, consider a new edge u→v with v in D. Either the edge already existed, so old closure implies u in D, or its owner u is in S, so u is in D. The converse is symmetric. Thus the families of closed supersets coincide for old, new and union. Their intersection (the least closed superset) is identical. This argument has no finite vertex bound and allows cycles.
+
+Run Z3 on closure.smt2: four UNSAT closure obligations and three SAT controls (nonvacuity and missing changed-owner assumptions on insertion/deletion). The last two are local edge witnesses, not complete graph models. This is a conditional graph theorem, not proof of actual dependency discovery, graph completeness, durable transactions or compiler behavior. Complements the 32,768 bounded cases in verification/index_dependency_invalidation_model.mjs.

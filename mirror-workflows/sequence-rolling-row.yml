@@ -1,0 +1,27 @@
+name: Rolling-row sequence feasibility proof
+on:
+  pull_request:
+    paths: ['formal/SequenceRollingRowV1.smt2','.github/workflows/sequence-rolling-row.yml']
+  push:
+    branches: [main]
+    paths: ['formal/SequenceRollingRowV1.smt2','.github/workflows/sequence-rolling-row.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object formal/SequenceRollingRowV1.smt2)" = f4741b384e553a405ce25baf8e6cae97163b2d6f
+          z3 -version
+          timeout 60 z3 -smt2 formal/SequenceRollingRowV1.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt

@@ -1,0 +1,27 @@
+name: Bounded i64 sorting reference only
+on:
+  pull_request:
+    paths:
+      - 'fixtures/natural-sort-v1/**'
+      - 'tests/bounded-sort-reference-v1.mjs'
+      - '.github/workflows/bounded-sort-reference-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify pinned reference fixtures and finite schedule
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node tests/bounded-sort-reference-v1.mjs
+          git diff --exit-code HEAD --

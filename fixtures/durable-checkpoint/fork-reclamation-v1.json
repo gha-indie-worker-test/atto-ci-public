@@ -1,0 +1,68 @@
+{
+  "status": "NOT_EXECUTED",
+  "source": "https://github.com/atto-lang/atto-common-source/pull/524",
+  "scope": "host-only local checkpoint fork; not actor runtime qualification",
+  "cases": [
+    {
+      "id": "F01",
+      "setup": "parent committed generation 1, epoch 1, chunks A and B",
+      "action": "authorized state-only fork into unallocated child",
+      "expect": "child generation 1, inactive epoch 0, cursor 0, same chunk hashes; parent unchanged"
+    },
+    {
+      "id": "F02",
+      "action": "child attempts publish before acquisition",
+      "expect": "reject; child seed and parent unchanged"
+    },
+    {
+      "id": "F03",
+      "action": "acquire child, update only chunk B to C",
+      "expect": "child refers A,C; parent refers A,B; roots A,B,C"
+    },
+    {
+      "id": "F04",
+      "action": "fork with stale source epoch or generation, including source acquired but not checkpointed",
+      "expect": "reject, no child"
+    },
+    {
+      "id": "F05",
+      "action": "fork into occupied child ID even if it has no checkpoint",
+      "expect": "reject, existing identity preserved"
+    },
+    {
+      "id": "F06",
+      "action": "host authorization rejects non-forkable capability or pending effects",
+      "expect": "reject, no child"
+    },
+    {
+      "id": "F07",
+      "action": "source references missing or corrupt immutable chunk",
+      "expect": "reject, no child"
+    },
+    {
+      "id": "F08",
+      "action": "two distinct source publishers race for same child",
+      "expect": "at most one seed; no overwrite"
+    },
+    {
+      "id": "F09",
+      "action": "process exits before/after child insert transaction commit",
+      "expect": "reopen observes absent or complete seed, never partial"
+    },
+    {
+      "id": "R01",
+      "action": "inventory after child fork and divergence",
+      "expect": "union of all committed roots; inactive child included"
+    },
+    {
+      "id": "R02",
+      "action": "attempt deletion based only on committed root inventory",
+      "expect": "not authorized; require restore pins, pending upload reservations, historical retention and coordinated sweep"
+    },
+    {
+      "id": "R03",
+      "action": "concurrent restore or unpublished writer uses chunk not in latest checkpoint roots",
+      "expect": "must not reclaim until protection ends"
+    }
+  ]
+}

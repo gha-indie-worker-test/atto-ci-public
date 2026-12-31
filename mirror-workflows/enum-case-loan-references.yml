@@ -1,0 +1,35 @@
+name: Shared enum case loan references
+on:
+  pull_request:
+    paths:
+      - 'formal/EnumCaseLoanReference.mjs'
+      - 'formal/NestedEnumCaseLoanReference.mjs'
+      - '.github/workflows/enum-case-loan-references.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute bounded references
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          test "$(git hash-object formal/EnumCaseLoanReference.mjs)" = "df1061f2cc84106cae0a713f2bc7dd63f650aefb"
+          test "$(git hash-object formal/NestedEnumCaseLoanReference.mjs)" = "c4d23ee43dc0d20ac6412cc396b4a65b09fef5e1"
+          first="$(timeout 30s node formal/EnumCaseLoanReference.mjs)"
+          test "$first" = '{"states":13,"checks":182,"accepted":{"enter":4,"exit":9,"borrow0":3,"borrow1":3,"move0":5,"move1":5,"read0":3,"read1":3,"take0":0,"take1":0,"return0":0,"return1":0,"suspend":8,"borrowTemporary":0},"mutants":{"moveBorrowed":6,"suspendBorrowed":5,"returnBorrowed":6,"takeBorrowed":6,"retainOnExit":5,"temporaryRoot":9,"crossSubjectBlock":2,"readAfterExit":4}}'
+          second="$(timeout 30s node formal/NestedEnumCaseLoanReference.mjs)"
+          test "$second" = '{"states":38,"checks":646,"positive":{"enter":13,"leave":34,"unwind":34,"borrow0":13,"borrow1":13,"move0":10,"move1":10,"readOuter0":13,"readOuter1":13,"readInner0":10,"readInner1":10,"take0":0,"take1":0,"return0":0,"return1":0,"suspend":12,"temporary":0},"mutants":{"forgetOuter":16,"retainInner":16,"retainUnwind":16,"ignoreOuterMove":16,"ignoreOuterSuspend":10,"wrongFrameRead":26,"takeLoan":36,"returnLoan":36,"blockDisjointMove":8,"temporaryRoot":34}}'
+          printf '%s\n%s\n' "$first" "$second"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

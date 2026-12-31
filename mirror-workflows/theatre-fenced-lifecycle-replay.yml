@@ -1,0 +1,37 @@
+name: "Theatre fenced lifecycle replay (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreFencedLifecycleReplay.java'
+      - 'formal/theatre-fenced-lifecycle-replay.mjs'
+      - '.github/workflows/theatre-fenced-lifecycle-replay.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreFencedReceipt.java'
+      - 'formal/TheatreFencedLifecycleReplay.java'
+      - 'formal/theatre-fenced-lifecycle-replay.mjs'
+      - '.github/workflows/theatre-fenced-lifecycle-replay.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compare portable operation results
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" formal/TheatreFencedReceipt.java formal/TheatreFencedLifecycleReplay.java
+          node formal/theatre-fenced-lifecycle-replay.mjs --operations > "$RUNNER_TEMP/ops"
+          node formal/theatre-fenced-lifecycle-replay.mjs > "$RUNNER_TEMP/expected"
+          test "$(wc -l < "$RUNNER_TEMP/expected")" -eq 33024
+          echo "7e71fa07e0fe916f01e5ac264ac4303f3aca1408b56d08c844f88c51e3e9a285  $RUNNER_TEMP/expected" | sha256sum -c -
+          java -cp "$RUNNER_TEMP" TheatreFencedLifecycleReplay < "$RUNNER_TEMP/ops" > "$RUNNER_TEMP/default"
+          java -Xint -cp "$RUNNER_TEMP" TheatreFencedLifecycleReplay < "$RUNNER_TEMP/ops" > "$RUNNER_TEMP/interpreted"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/default"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/interpreted"

@@ -1,0 +1,27 @@
+name: Multicore independent host progress (source-free)
+on:
+  pull_request:
+    paths:
+      - 'formal/multicore-host-progress-v1/**'
+      - '.github/workflows/multicore-host-progress-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-progress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify and run source-free host fixture
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/multicore-host-progress-v1/verify-host.mjs)" = 497393c6ae4bf141c995b6d9d9d3f303205e5cfa
+          node formal/multicore-host-progress-v1/verify-host.mjs
+          echo 'HOST_ONLY; no AttoLang runtime or compiler qualification'

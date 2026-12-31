@@ -1,0 +1,50 @@
+name: Vector allocator trace rollback qualification
+on:
+  pull_request:
+    paths: ['formal/vector-allocator-trace.cpp','formal/vector-allocator-trace.test.mjs','.github/workflows/vector-allocator-trace.yml']
+  push:
+    branches: [main]
+    paths: ['formal/vector-allocator-trace.cpp','formal/vector-allocator-trace.test.mjs','.github/workflows/vector-allocator-trace.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Reconcile actual scoped allocation and rollback
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/vector-allocator-trace.cpp)" = abf25862f5fcc51bbfc57470477b50100f4a8af4
+          test "$(git hash-object --no-filters formal/vector-allocator-trace.test.mjs)" = 4336a9f930ef03bbb432fe19bf398222305d7006
+          git init -q "$RUNNER_TEMP/provider"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/provider" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/provider" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          h="$RUNNER_TEMP/provider/src/main/cpp/oreslang/runtime"
+          test "$(git hash-object --no-filters "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object --no-filters "$h/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          for profile in debug optimized sanitize; do
+            case "$profile" in
+              debug) cxx=g++; flags=(-O0);;
+              optimized) cxx=g++; flags=(-O2);;
+              sanitize) cxx=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cxx" -std=c++20 -Wall -Wextra -Werror -pthread "${flags[@]}" -I"$h" 'formal/vector-allocator-trace.cpp' -o "$RUNNER_TEMP/trace-$profile"
+            timeout 60 "$RUNNER_TEMP/trace-$profile" > "$RUNNER_TEMP/$profile.trace"
+            timeout 60 node 'formal/vector-allocator-trace.test.mjs' "$RUNNER_TEMP/$profile.trace" | tee "$RUNNER_TEMP/$profile.out"
+            grep -Fx 'VECTOR_TRACE_PASS cases=256 allocs=192 frees=192 injected_failures=128 negative=1536' "$RUNNER_TEMP/$profile.out"
+          done
+          cmp "$RUNNER_TEMP/debug.trace" "$RUNNER_TEMP/optimized.trace"
+          cmp "$RUNNER_TEMP/debug.trace" "$RUNNER_TEMP/sanitize.trace"
+          git diff --exit-code HEAD --

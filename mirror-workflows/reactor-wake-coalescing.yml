@@ -1,0 +1,31 @@
+name: Reactor wake coalescing model
+on:
+  pull_request:
+    paths:
+      - 'formal/ReactorWakeCoalescingV1.mjs'
+      - 'formal/ReactorMultiWakeV1.mjs'
+      - '.github/workflows/reactor-wake-coalescing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact wake coalescing model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/ReactorWakeCoalescingV1.mjs)" = 97c490c8e4c336286b2db5dd7b13f257b960525d
+          node formal/ReactorWakeCoalescingV1.mjs
+          test "$(git hash-object formal/ReactorMultiWakeV1.mjs)" = c83dbd724088c0ee4feaca27e7b11e1e44a732cb
+          node formal/ReactorMultiWakeV1.mjs
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

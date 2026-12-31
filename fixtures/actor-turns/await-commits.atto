@@ -1,0 +1,19 @@
+// Moves 10 from a to b with an await in between, then fails.
+define serial actor Bank as
+  state { let int a = 10; let int b = 0; }
+  susp receive(ActorMail<int> mail): void using state.read, state.write {
+    if mail.value eq 1 {
+      self.handle_state(critical-write |s| -> { s.a = s.a - 10; });
+      await process.sleep_async(5);
+      panic! new Error("between the two halves");
+    }
+    val int a = self.handle_state(critical-read |s| -> s.a);
+    val int b = self.handle_state(critical-read |s| -> s.b);
+    stdio.println("total " + to_string(a + b));
+  }
+end
+pub susp fnc main(): int {
+  val x = await spawn Bank();
+  x.send(0); x.send(1); x.send(0);
+  return 0;
+}

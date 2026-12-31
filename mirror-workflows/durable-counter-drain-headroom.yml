@@ -1,0 +1,28 @@
+name: Durable counter drain headroom (REFERENCE MODEL ONLY)
+on:
+  pull_request:
+    paths: ['formal/durable-counter-drain-headroom.*','ci/check-durable-counter-drain-headroom.mjs','.github/workflows/durable-counter-drain-headroom.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install solver
+        run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Exact head and strict model/verdict gate
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          z3 --version
+          node ci/check-durable-counter-drain-headroom.mjs | tee "$RUNNER_TEMP/headroom"
+          grep -Fx 'DURABLE_HEADROOM_GATE_PASS unsat=7 sat=3 states=24 edges=31 model_mutations=2 transcript_mutations=9' "$RUNNER_TEMP/headroom"

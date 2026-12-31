@@ -1,0 +1,5 @@
+# Registry Loom checks
+
+Test-only harness for the public Wasm allocator and completion ledger, pinned to source head 3ce474f14cd079efcc012614ad9788471f339e6b and exact blobs verified by prepare.py. The allocator function body is copied unchanged, with Loom atomics supplied by imports. The ledger's standard Arc import is replaced by Loom Arc; test module is excluded. The mutex wrapper models caller serialization, not the actual Wasmtime registry or socket worker. Three allocator contenders at the full-width exhaustion boundary and two concurrent receipt consumers, foreign token and same-ID reuse. No unbounded proof, real I/O, Store memory model, or general runtime certification. Loom version pinned; Cargo.lock captured from successful hosted qualification and checked in. Use cargo test --locked. Run prepare.py with the verified source checkout, then cargo test from this directory.
+
+Additional checks use the instrumented ledger inside a deliberately abstract mutex-serialized broker: admission vs close vs worker join, and duplicate settlement while a second owner remains. These are not actual registry implementation or OS socket refinement tests.

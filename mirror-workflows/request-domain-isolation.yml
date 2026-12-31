@@ -1,0 +1,87 @@
+name: Request domain isolation (abstract model only)
+on:
+  pull_request:
+    paths:
+      - 'formal/request-domain-isolation-model.mjs'
+      - 'formal/request-domain-cancellation-model.mjs'
+      - 'formal/request-domain-ticket-model.mjs'
+      - 'formal/request-domain-composed-model.mjs'
+      - 'formal/request-domain-ledger-induction.smt2'
+      - 'formal/request-domain-counter-bv64.smt2'
+      - 'formal/request-domain-counter-boundary.mjs'
+      - 'formal/request-counter-boundary.rs'
+      - 'formal/request-counter-boundary.cpp'
+      - 'formal/RequestCounterBoundary.java'
+      - 'formal/RequestCounterBoundary.cs'
+      - 'formal/request-counter-boundary.wat'
+      - 'formal/request-counter-wasm-test.mjs'
+      - 'formal/request-completion-race-model.mjs'
+      - 'formal/request-counter-boundary.sv'
+      - '.github/workflows/request-domain-isolation.yml'
+permissions:
+  contents: read
+jobs:
+  abstract-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require same repository
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Execute exact-head abstract model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node formal/request-domain-isolation-model.mjs
+          node formal/request-domain-cancellation-model.mjs
+          node formal/request-domain-ticket-model.mjs
+          node formal/request-domain-composed-model.mjs
+          node formal/request-domain-counter-boundary.mjs
+          node formal/request-completion-race-model.mjs
+          echo 'HOST_ABSTRACT_ONLY; ALL_BACKENDS=NOT_EXECUTED'
+      - name: Install distribution solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Check induction and negative controls
+        run: |
+          set -eu
+          timeout 30s z3 -smt2 formal/request-domain-ledger-induction.smt2 > "$RUNNER_TEMP/request-proof"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/request-proof"
+          cat "$RUNNER_TEMP/request-proof"
+      - name: Check fixed-width counter obligations
+        run: |
+          set -eu
+          timeout 30s z3 -smt2 formal/request-domain-counter-bv64.smt2 > "$RUNNER_TEMP/counter-proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/counter-proof"
+          cat "$RUNNER_TEMP/counter-proof"
+      - name: Compile and compare native counter reference summaries
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 -D warnings -C opt-level=2 -C overflow-checks=yes formal/request-counter-boundary.rs -o "$RUNNER_TEMP/counter-rs"
+          "$RUNNER_TEMP/counter-rs" | tee "$RUNNER_TEMP/counter-rs.out"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fsanitize=undefined -fno-sanitize-recover=all formal/request-counter-boundary.cpp -o "$RUNNER_TEMP/counter-cpp"
+          "$RUNNER_TEMP/counter-cpp" | tee "$RUNNER_TEMP/counter-cpp.out"
+          javac -d "$RUNNER_TEMP" formal/RequestCounterBoundary.java
+          java -cp "$RUNNER_TEMP" RequestCounterBoundary | tee "$RUNNER_TEMP/counter-java.out"
+          diff "$RUNNER_TEMP/counter-rs.out" "$RUNNER_TEMP/counter-cpp.out"
+          diff "$RUNNER_TEMP/counter-rs.out" "$RUNNER_TEMP/counter-java.out"
+      - name: Execute .NET Wasm and RTL references
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends wabt iverilog
+          wat2wasm formal/request-counter-boundary.wat -o "$RUNNER_TEMP/counter.wasm"
+          node formal/request-counter-wasm-test.mjs "$RUNNER_TEMP/counter.wasm"
+          dotnet new console --no-restore -o "$RUNNER_TEMP/counter-dotnet"
+          cp formal/RequestCounterBoundary.cs "$RUNNER_TEMP/counter-dotnet/Program.cs"
+          dotnet run --project "$RUNNER_TEMP/counter-dotnet" -c Release
+          iverilog -g2012 -s request_counter_tb -o "$RUNNER_TEMP/counter-rtl" formal/request-counter-boundary.sv
+          vvp "$RUNNER_TEMP/counter-rtl"

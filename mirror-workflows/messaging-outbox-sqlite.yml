@@ -1,0 +1,29 @@
+name: Messaging two-store SQLite outbox reference
+on:
+  pull_request:
+    paths:
+      - 'models/messaging-outbox-sqlite.py'
+      - 'models/messaging-outbox-linearizability.py'
+      - '.github/workflows/messaging-outbox-sqlite.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact public reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object models/messaging-outbox-sqlite.py)" = 9179c47d1cfe0e75a4534e59512d22aae743ba59
+          test "$(git hash-object models/messaging-outbox-linearizability.py)" = 0ce2b7c1aaf3d5660e9fc9ab7557454a7a78505e
+          python3 models/messaging-outbox-sqlite.py
+          python3 models/messaging-outbox-linearizability.py

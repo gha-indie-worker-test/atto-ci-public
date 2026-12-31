@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "schema": "atto.select.policy-target-v1",
+  "description": "Target grammar fragments, NOT standalone compilable guest fixtures; target accepts may be unsupported on any backend. No evidence status promotion from host model.",
+  "specPR": "https://github.com/atto-lang/atto-spec/pull/782",
+  "backends": {
+    "java-graalvm": "not-executed",
+    "llvm": "not-executed",
+    "net": "not-executed",
+    "rs": "not-executed",
+    "wasm": "not-executed",
+    "js": "not-executed",
+    "forge": "not-executed",
+    "cranelift": "not-executed",
+    "atto": "not-executed",
+    "hdl": "not-executed",
+    "realtime": "not-executed"
+  },
+  "cases": [
+    {
+      "id": "ready-inline",
+      "source": "ready<rl=100, per=1s, burst=20> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "accept",
+        "obligation": "canonical Ready(100,1000000000ns,20)"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-alias",
+      "source": "declare type MyReadyParams = Ready<rl=100, per=1s, burst=20>;\nready<MyReadyParams> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "accept",
+        "obligation": "same immutable descriptor as ready-inline"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-reordered",
+      "source": "ready<burst=20, per=1000ms, rl=100> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "accept",
+        "obligation": "same normalized units/formals as ready-inline"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-default-period",
+      "source": "ready<rl=100, burst=20> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "accept",
+        "obligation": "same descriptor with default one second"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-independent",
+      "source": "ready<MyReadyParams> a >> val x -> consume(x);\nready<MyReadyParams> b >> val y -> consume(y);",
+      "target": {
+        "mode": "accept",
+        "obligation": "separate per-arm activation state"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-cycle",
+      "source": "declare type A = B;\ndeclare type B = A;\nready<A> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "alias cycle"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-wrong-schema",
+      "source": "declare type A = Array<int>;\nready<A> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "wrong schema"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-duplicate",
+      "source": "ready<rl=2, rl=2> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "duplicate formal"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-unknown",
+      "source": "ready<r1=100> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "unknown formal"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-runtime",
+      "source": "ready<rl=runtime_value> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "nonconstant runtime argument"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-invalid-burst",
+      "source": "ready<rl=2, burst=3> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "burst exceeds rolling cap"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-missing-rate",
+      "source": "ready<burst=20> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "burst needs rl"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-invalid-period",
+      "source": "ready<rl=100, per=0s> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "nonpositive duration"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "ready-alias-mixed",
+      "source": "ready<MyReadyParams, rl=2> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "reject",
+        "obligation": "alias plus inline overrides not admitted"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "once-one",
+      "source": "once ch >> val x -> consume(x);",
+      "target": {
+        "mode": "accept",
+        "obligation": "one commit per activation"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "once-count",
+      "source": "once<count=3> ch >> val x -> consume(x);",
+      "target": {
+        "mode": "accept",
+        "obligation": "three commits per activation"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "combination-all",
+      "source": "when<all>(a >> val x, b >> val y) -> consume(x,y);",
+      "target": {
+        "mode": "accept",
+        "obligation": "all or none"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "combination-aliased",
+      "source": "when<all>(a >> val x, a >> val y) -> consume(x,y);",
+      "target": {
+        "mode": "reject",
+        "obligation": "duplicate endpoint identity"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "combination-quorum-invalid",
+      "source": "when<quorum=3>(a >> val x, b >> val y) -> consume();",
+      "target": {
+        "mode": "reject",
+        "obligation": "quorum exceeds arity"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    },
+    {
+      "id": "combination-eager",
+      "source": "when<all>(await eager_a, await eager_b) -> consume();",
+      "target": {
+        "mode": "reject",
+        "obligation": "no transactional receive adapter"
+      },
+      "scope": "source-fragment; requires typed harness",
+      "evidenceStatus": "not-executed"
+    }
+  ]
+}

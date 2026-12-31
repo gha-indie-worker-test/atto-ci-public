@@ -1,0 +1,30 @@
+name: Index loan lifetime coverage reference
+on:
+  pull_request:
+    paths:
+      - 'formal/IndexLoanLifetimeCoverage.mjs'
+      - '.github/workflows/index-loan-lifetime-coverage.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute bounded lifetime coverage and unsound admission controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          actual="$(timeout 90s node formal/IndexLoanLifetimeCoverage.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"histories":196608,"accepted":2316,"conservativeDenials":18852,"actualConflicts":175440,"unsafeAdmissions":0,"mutants":{"entryOnly":32292,"firstPathOnly":26832,"inclusiveBoundary":12348,"sameTimeOnly":41040}}'
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

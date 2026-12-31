@@ -1,0 +1,29 @@
+name: Checked narrowing and negation width model
+on:
+  pull_request:
+    paths:
+      - 'formal/CheckedNarrowNegWidths.mjs'
+      - '.github/workflows/checked-narrow-neg-widths.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git hash-object formal/CheckedNarrowNegWidths.mjs)" = 4eca4ff676944bdeeaa8873867ae0a547d2881e7
+          node formal/CheckedNarrowNegWidths.mjs > "$RUNNER_TEMP/proof.smt2"
+          test "$(git hash-object "$RUNNER_TEMP/proof.smt2")" = e023b64328b61486e86e96f463801a6f4a56c7b2
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 "$RUNNER_TEMP/proof.smt2" | tee "$RUNNER_TEMP/results"
+          for i in {1..4}; do printf '%s\n' unsat unsat unsat unsat sat sat sat sat; done | diff - "$RUNNER_TEMP/results"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

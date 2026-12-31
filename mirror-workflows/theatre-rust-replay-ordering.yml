@@ -1,0 +1,61 @@
+name: "Theatre Rust lifecycle replay and ordering (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/theatre_fenced_receipt.rs'
+      - 'formal/theatre_eight_lifecycle_replay.rs'
+      - 'formal/theatre-eight-lifecycle-replay.mjs'
+      - 'formal/TheatrePayloadHappensBefore.smt2'
+      - '.github/workflows/theatre-rust-replay-ordering.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/theatre_fenced_receipt.rs'
+      - 'formal/theatre_eight_lifecycle_replay.rs'
+      - 'formal/theatre-eight-lifecycle-replay.mjs'
+      - 'formal/TheatrePayloadHappensBefore.smt2'
+      - '.github/workflows/theatre-rust-replay-ordering.yml'
+permissions:
+  contents: read
+jobs:
+  rust-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile and run Rust reference tests
+        run: |
+          set -euo pipefail
+          rustc --version
+          rustc --edition=2021 -D warnings --test formal/theatre_fenced_receipt.rs -o "$RUNNER_TEMP/tests"
+          timeout 90 "$RUNNER_TEMP/tests"
+      - name: Compare Rust debug and optimized replay with oracle
+        run: |
+          set -euo pipefail
+          node formal/theatre-eight-lifecycle-replay.mjs --operations > "$RUNNER_TEMP/ops"
+          node formal/theatre-eight-lifecycle-replay.mjs > "$RUNNER_TEMP/expected"
+          test "$(wc -l < "$RUNNER_TEMP/expected")" -eq 65792
+          echo "4077f8244315791e1144634c1787ed589657210f1ac1948b58365b96a30cc8b7  $RUNNER_TEMP/expected" | sha256sum -c -
+          for level in 0 2; do
+            rustc --edition=2021 -D warnings -C "opt-level=$level" formal/theatre_eight_lifecycle_replay.rs -o "$RUNNER_TEMP/replay"
+            timeout 90 "$RUNNER_TEMP/replay" < "$RUNNER_TEMP/ops" > "$RUNNER_TEMP/actual"
+            cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          done
+  ordering:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute abstract event-order queries
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+          z3 formal/TheatrePayloadHappensBefore.smt2 > "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat sat sat sat unsat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof"

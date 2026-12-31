@@ -1,0 +1,86 @@
+name: Indexed continuation receipt reference
+on:
+  pull_request:
+    paths:
+      - 'formal/IndexedContinuationReceipt.smt2'
+      - 'verification/formal/indexed_continuation_receipt.py'
+      - '.github/workflows/indexed-continuation-receipt.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/IndexedContinuationReceipt.smt2'
+      - 'verification/formal/indexed_continuation_receipt.py'
+      - '.github/workflows/indexed-continuation-receipt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Reject foreign PR source
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: exit 1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Replay indexed safety obligations and deliberate mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          EXPECTED_SHA="$EXPECTED_HEAD" python3 scripts/verify_raw_checkout.py
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git rev-parse HEAD:formal/IndexedContinuationReceipt.smt2)" = b7fc56e0641813011d36d90b73f9a4dc54397ab4
+          test "$(git rev-parse HEAD:verification/formal/indexed_continuation_receipt.py)" = 5548ded47d5ba644de098ff5dd174911750f31a1
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          model = Path('formal/IndexedContinuationReceipt.smt2').read_text()
+          expected = ['unsat'] * 18 + ['sat'] * 6
+          def require(ok, message):
+              if not ok: raise RuntimeError(message)
+          def solve(s):
+              r = subprocess.run(['z3', '-in'], input=s, text=True, capture_output=True, timeout=60, check=True)
+              out = r.stdout.splitlines()
+              require(not r.stderr and len(out) == 24 and all(x in ('sat','unsat') for x in out), str(r))
+              return out
+          require(solve(model) == expected, 'baseline')
+          print('INDEXED_SMT_PASS 18 UNSAT 6 SAT')
+          for label,old,new,q in [
+              ('cross_slot','(= token-slot idx) ','',7),
+              ('stale_generation','(= token-slot idx) (= token-gen (select g idx))','(= token-slot idx) true',8),
+              ('wrong_owner','(= token-owner (select o idx)) (= caller (select o idx))))','true))',9),
+              ('capacity_bypass','(< busy cap)','true',14),
+              ('early_refund','(ite retire (store p idx 2)','(ite retire (store p idx 0)',10),
+              ('reopen_exhausted','(ite (= (select g idx) limit) 3 0)','0',12),
+              ('wrong_prefix','(> i idx)) delta','(>= i idx)) delta',2),
+              ('generation_reset','(store g idx (+ (select g idx) 1))','(store g idx 0)',17)
+          ]:
+              require(model.count(old)==1, label + ': ambiguous mutation')
+              require(solve(model.replace(old,new,1))[q-1]=='sat', label + ': survived')
+              print('INDEXED_MUTANT_DETECTED',label,q)
+          PY
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          timeout 60s python3 verification/formal/indexed_continuation_receipt.py > "$scratch/normal"
+          timeout 60s python3 -O verification/formal/indexed_continuation_receipt.py > "$scratch/optimized"
+          diff -u "$scratch/normal" "$scratch/optimized"
+          cat "$scratch/normal"
+          grep -Fx "BOUNDED_PASS 18 {'accepted': 2624, 'closed_settlement': 396, 'foreign_slot_denied': 2352, 'stale_denied': 1400, 'states': 1288, 'transitions': 1641748}" "$scratch/normal"
+          for m in capacity slot generation owner early_refund; do
+            test "$(grep -c "^MUTANT_DETECTED $m " "$scratch/normal")" = 1
+          done
+          test "$(wc -l < "$scratch/normal")" = 6
+          EXPECTED_SHA="$EXPECTED_HEAD" python3 scripts/verify_raw_checkout.py
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo INDEXED_CONTINUATION_REFERENCE_PASS_ATOMIC_ONLY

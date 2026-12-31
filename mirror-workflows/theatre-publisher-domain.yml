@@ -1,0 +1,33 @@
+name: "Theatre publisher domain and multi-waiter reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatrePublisherDomain.cpp'
+      - 'formal/TheatreMultiWaiterReference.mjs'
+      - '.github/workflows/theatre-publisher-domain.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatrePublisherDomain.cpp'
+      - 'formal/TheatreMultiWaiterReference.mjs'
+      - '.github/workflows/theatre-publisher-domain.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute multi-waiter model
+        run: node formal/TheatreMultiWaiterReference.mjs
+      - name: Execute native domain rotation and exhaustion
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatrePublisherDomain.cpp -o "$RUNNER_TEMP/witness"
+            timeout 90 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -E '^threaded_domains=128 submissions=384 completed=[0-9]+ cancelled=[0-9]+ domain_range=4095 exhausted=1$' "$RUNNER_TEMP/receipt"
+          done

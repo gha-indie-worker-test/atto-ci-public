@@ -1,0 +1,28 @@
+name: Checked actor admission order (HOST_REFERENCE)
+on:
+  pull_request:
+    paths:
+      - 'formal/checked-actor-admission-order.smt2'
+      - 'formal/check-checked-actor-admission-order.sh'
+      - '.github/workflows/checked-actor-admission-order.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Exact symbolic proof and negative controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          z3 --version
+          bash formal/check-checked-actor-admission-order.sh

@@ -1,0 +1,33 @@
+name: "Theatre domain and payload reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreTicketDomainPayloadReference.mjs'
+      - 'formal/TheatrePayloadPublicationReference.cpp'
+      - '.github/workflows/theatre-domain-payload-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreTicketDomainPayloadReference.mjs'
+      - 'formal/TheatrePayloadPublicationReference.cpp'
+      - '.github/workflows/theatre-domain-payload-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bounded domain and pin proof
+        run: node formal/TheatreTicketDomainPayloadReference.mjs
+      - name: Execute native publication and reclamation witness
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -fsanitize=undefined -fno-sanitize-recover=all' '-O1 -fsanitize=address,undefined -fno-sanitize-recover=all' '-O1 -g -fsanitize=thread'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatrePayloadPublicationReference.cpp -o "$RUNNER_TEMP/payload"
+            TSAN_OPTIONS=halt_on_error=1 timeout 60 "$RUNNER_TEMP/payload" | tee "$RUNNER_TEMP/receipt"
+            grep -Fx 'publications=100000 payload_words_checked=800000 final_empty=1' "$RUNNER_TEMP/receipt"
+          done

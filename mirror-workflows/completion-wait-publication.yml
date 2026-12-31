@@ -1,0 +1,37 @@
+name: Completion wait publication (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [formal/completion-wait-publication-v1.mjs, .github/workflows/completion-wait-publication.yml]
+  push:
+    branches: [main]
+    paths: [formal/completion-wait-publication-v1.mjs, .github/workflows/completion-wait-publication.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Require exact state coverage and five mutation witnesses
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters formal/completion-wait-publication-v1.mjs)" = 495642fd74f8687ff55175920cb692c866f025f9
+          node formal/completion-wait-publication-v1.mjs | tee "$RUNNER_TEMP/model.json"
+          node --input-type=module - "$RUNNER_TEMP/model.json" <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          assert.equal(r.qualification,'MODEL_ONLY');
+          for(const [key,value] of Object.entries({states:205,edges:3075,ready:24,drained:4,sleepReady:238,notifyWake:42}))assert.equal(r[key],value);
+          assert.deepEqual(Object.keys(r.mutants).sort(),['ignore-drain','omit-cancel','omit-complete','omit-seal','split-enrollment']);
+          for(const m of Object.values(r.mutants))assert.ok(m.witness&&Array.isArray(m.state)&&Array.isArray(m.next));
+          console.log('WAIT_PUBLICATION_MODEL_PASS');
+          JS
+          git diff --exit-code HEAD --

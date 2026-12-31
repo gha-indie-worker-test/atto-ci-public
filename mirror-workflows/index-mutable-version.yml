@@ -1,0 +1,29 @@
+name: Symbolic mutable local version admission
+on:
+  push:
+    paths:
+      - 'formal/index-mutable-version-v1/**'
+      - '.github/workflows/index-mutable-version.yml'
+  pull_request:
+    paths:
+      - 'formal/index-mutable-version-v1/**'
+      - '.github/workflows/index-mutable-version.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact SMT obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -smt2 formal/index-mutable-version-v1/version.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt
+          cat actual.txt

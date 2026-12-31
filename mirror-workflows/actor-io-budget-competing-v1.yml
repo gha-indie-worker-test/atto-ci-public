@@ -1,0 +1,28 @@
+name: Actor I/O competing credit admission (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorIoBudgetCompetingV1.smt2'
+      - '.github/workflows/actor-io-budget-competing-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          echo '8ae3320975332c81e910a8b03b24ba8676c3a0a2041d02444e3304bec50c9922  formal/ActorIoBudgetCompetingV1.smt2' | sha256sum -c -
+          for ((i=0;i<8;i++)); do echo unsat; done > "$RUNNER_TEMP/expected"
+          for ((i=0;i<3;i++)); do echo sat; done >> "$RUNNER_TEMP/expected"
+          z3 -smt2 formal/ActorIoBudgetCompetingV1.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

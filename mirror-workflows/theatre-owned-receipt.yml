@@ -1,0 +1,33 @@
+name: "Theatre owned receipt reference (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreOwnedReaderReceipt.cpp'
+      - 'formal/TheatreReceiptOwnershipReference.mjs'
+      - '.github/workflows/theatre-owned-receipt.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreOwnedReaderReceipt.cpp'
+      - 'formal/TheatreReceiptOwnershipReference.mjs'
+      - '.github/workflows/theatre-owned-receipt.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute ownership model
+        run: node formal/TheatreReceiptOwnershipReference.mjs
+      - name: Strict and sanitizer ownership witness
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all'; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreOwnedReaderReceipt.cpp -o "$RUNNER_TEMP/witness"
+            "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -Fx 'rounds=2000 pin_lifetimes=16000 reads=14000 rotations=2000' "$RUNNER_TEMP/receipt"
+          done

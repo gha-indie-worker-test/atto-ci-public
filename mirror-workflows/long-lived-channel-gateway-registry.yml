@@ -1,0 +1,32 @@
+name: Long-lived channel gateway registry integrity
+on:
+  pull_request:
+    paths:
+      - 'contracts/long-lived-channel-gateway-v1.json'
+      - 'tests/long-lived-channel-gateway-v1-registry.test.mjs'
+      - '.github/workflows/long-lived-channel-gateway-registry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  registry-integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Validate exact head and source blobs
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          for f in contracts/long-lived-channel-gateway-v1.json tests/long-lived-channel-gateway-v1-registry.test.mjs; do
+            test "$(git hash-object --no-filters -- "$f")" = "$(git rev-parse "HEAD:$f")"
+          done
+      - name: Run registry integrity tests (not guest parity)
+        run: node --test tests/long-lived-channel-gateway-v1-registry.test.mjs

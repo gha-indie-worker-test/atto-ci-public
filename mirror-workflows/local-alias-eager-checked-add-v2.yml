@@ -1,0 +1,29 @@
+name: Local alias eager checked addition (MODEL_ONLY)
+on:
+  pull_request:
+    paths: ['formal/local-alias-eager-checked-add-v2.smt2','.github/workflows/local-alias-eager-checked-add-v2.yml']
+  push:
+    branches: [main]
+    paths: ['formal/local-alias-eager-checked-add-v2.smt2','.github/workflows/local-alias-eager-checked-add-v2.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact model and strict solver transcript
+        run: |
+          set -eu
+          test -z "$(git status --porcelain)"
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y z3
+          z3 -version
+          timeout 30s z3 -smt2 formal/local-alias-eager-checked-add-v2.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

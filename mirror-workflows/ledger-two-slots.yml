@@ -1,0 +1,60 @@
+name: Exhaustive merged Java LLVM two-slot ledger histories
+on:
+  pull_request:
+    paths:
+      - 'formal/MultiPoolTwoSlots.smt2'
+      - 'verification/ledger-two-slots/**'
+      - '.github/workflows/ledger-two-slots.yml'
+  push:
+    branches: ['test/exhaustive-ledger-two-slots-dec05']
+permissions:
+  contents: read
+jobs:
+  two-slots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prove conservation and execute actual merged ledger histories
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/MultiPoolTwoSlots.smt2)" = 5be582257eb55848bc2dd18d139e53818b27e06a
+          test "$(git hash-object verification/ledger-two-slots/LedgerTwoSlots.java)" = c66f726a6372b17c867d65c9300bf7809b7f38df
+          test "$(git hash-object verification/ledger-two-slots/ledger_two_slots.cpp)" = 0ee38e6ee5c2e425fe76fc1c0a729c1d95eccd33
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 openjdk-21-jdk-headless
+          z3 --version
+          timeout 60s z3 -smt2 formal/MultiPoolTwoSlots.smt2 > "$RUNNER_TEMP/two.smt" 2> "$RUNNER_TEMP/two.err"
+          test ! -s "$RUNNER_TEMP/two.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/two.smt"
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$1"
+            git -C "$1" -c credential.helper= fetch --no-tags --depth=1 "$2" "$3"
+            test "$(git -C "$1" rev-parse FETCH_HEAD)" = "$3"
+            test "$(git -C "$1" rev-parse 'FETCH_HEAD^{tree}')" = "$4"
+          }
+          fetch_exact "$RUNNER_TEMP/java" https://github.com/atto-lang/atto-source.java.git c1847cb1274bd5e1329f749e167a35c2a152181a 7583adaa8bd81fd7834415df01b21594bc7cbe20
+          fetch_exact "$RUNNER_TEMP/llvm" https://github.com/atto-lang/atto-source.llvm.git 16e4bd0cb9ad766c0aba47b9bd425ae392c030e7 812079bbbb292b534a97944f20efb28a2c98654c
+          git -C "$RUNNER_TEMP/java" show FETCH_HEAD:src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java > "$RUNNER_TEMP/MultiPoolReservationLedgerV1.java"
+          git -C "$RUNNER_TEMP/llvm" show FETCH_HEAD:src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp > "$RUNNER_TEMP/MultiPoolReservationLedgerV1.hpp"
+          test "$(git hash-object "$RUNNER_TEMP/MultiPoolReservationLedgerV1.java")" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git hash-object "$RUNNER_TEMP/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          /usr/lib/jvm/java-21-openjdk-amd64/bin/javac -d "$RUNNER_TEMP/classes" "$RUNNER_TEMP/MultiPoolReservationLedgerV1.java" verification/ledger-two-slots/LedgerTwoSlots.java
+          timeout 90s /usr/lib/jvm/java-21-openjdk-amd64/bin/java -cp "$RUNNER_TEMP/classes" LedgerTwoSlots > "$RUNNER_TEMP/two.java"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$RUNNER_TEMP" verification/ledger-two-slots/ledger_two_slots.cpp -o "$RUNNER_TEMP/two-gcc"
+          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$RUNNER_TEMP" verification/ledger-two-slots/ledger_two_slots.cpp -o "$RUNNER_TEMP/two-clang"
+          timeout 90s "$RUNNER_TEMP/two-gcc" > "$RUNNER_TEMP/two.gcc"
+          timeout 90s "$RUNNER_TEMP/two-clang" > "$RUNNER_TEMP/two.clang"
+          for p in java gcc clang; do
+            printf '%s\n' 'LEDGER_TWO_SLOTS_PASS histories=250000 second_accepted=86569 both=33594' | diff -u - "$RUNNER_TEMP/two.$p"
+            cat "$RUNNER_TEMP/two.$p"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo MERGED_LEDGER_TWO_SLOTS_PASS configurations=3 histories=750000

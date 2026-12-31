@@ -1,0 +1,26 @@
+name: Checked integer conversion reference (host only)
+on:
+  pull_request:
+    paths:
+      - 'tests/checked-integer-conversion-boundaries-v1.test.mjs'
+      - '.github/workflows/checked-integer-conversion-boundaries-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run exact-head host reference (not compiler or guest parity)
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node --test tests/checked-integer-conversion-boundaries-v1.test.mjs

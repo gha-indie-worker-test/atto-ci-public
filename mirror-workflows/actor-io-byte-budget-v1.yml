@@ -1,0 +1,28 @@
+name: Actor I/O byte budget (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorIoByteBudgetV1.smt2'
+      - '.github/workflows/actor-io-byte-budget-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          echo 'a17d9ae705bc2a1043c2b8d9bca795036b8027352702d9713ceb63f36befd567  formal/ActorIoByteBudgetV1.smt2' | sha256sum -c -
+          for ((i=0;i<12;i++)); do echo unsat; done > "$RUNNER_TEMP/expected"
+          for ((i=0;i<9;i++)); do echo sat; done >> "$RUNNER_TEMP/expected"
+          z3 -smt2 formal/ActorIoByteBudgetV1.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

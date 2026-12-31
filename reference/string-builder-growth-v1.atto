@@ -1,0 +1,15 @@
+// Pure candidate growable text capacity policy; not an allocator or authority.
+// -1 means malformed metadata or required length exceeds the configured cap.
+// No caller may use a successful plan to bypass peak quota or loan checks.
+pub fnc sb_growth_capacity(int used, int capacity, int incoming, int maximum) -> int {
+  if used < 0 || capacity < 0 || incoming < 0 || maximum < 0 then return -1; fi
+  if maximum > 4294967295 || used > capacity || capacity > maximum then return -1; fi
+  if incoming > maximum - used then return -1; fi
+  const required = used + incoming;
+  if required <= capacity then return capacity; fi
+  if capacity == 0 then return required; fi
+  if capacity > maximum - capacity then return maximum; fi
+  const doubled = capacity + capacity;
+  if required > doubled then return required; fi
+  return doubled;
+}

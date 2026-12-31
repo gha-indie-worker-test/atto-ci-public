@@ -1,0 +1,7 @@
+# Mixed cleanup logical and physical retirement reference v1
+
+Source-free bounded differential model for the merged atto-spec #512. For one lexical frame, enumerate every sequence of zero through six defer, declining recover and accepting recover records; all seven modeled exit routes; external pin present or absent. Defers run in reverse registration order before eligible recovery handlers. Accepting recovery suppresses older recovery invocations but not their destruction. Physical retirement is conservatively delayed until every record has been destroyed and outstanding external pin acknowledged. Logical destruction is not release of the underlying storage.
+
+Run `node bin/mixed-cleanup-retirement-v1.mjs`. Local V8: 15,302 cases; 165,914 trace events; 13,440 mixed patterns; 7,651 pinned cases; 3,864 accepted recoveries; 6/6 mutation controls. The model compares a filtered traversal with an independently constructed indexed expected trace.
+
+This complements the normalized LIFO CFG verifier in common-source #240; that verifier must not directly consume raw mixed registration order. No new lexical semantics, no compiler or scheduler refinement, no actual destructor effects, allocator calls, nested scope routing, capture borrows or physical memory proof. Routes are inputs; handlers are nonthrowing. Pin acknowledgement is modeled as a single sequential event, not a synchronization proof. No backend promotion.

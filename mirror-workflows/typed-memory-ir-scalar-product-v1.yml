@@ -1,0 +1,29 @@
+name: Typed memory IR scalar product reference
+on:
+  pull_request:
+    paths:
+      - 'models/typed_memory_ir_scalar_product_v1*'
+      - 'models/typed_pointer_cfg_v1*'
+      - 'verification/data-layout-abi-v1.mjs'
+      - '.github/workflows/typed-memory-ir-scalar-product-v1.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify checkout and execute reference only
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          node --test models/typed_memory_ir_scalar_product_v1.test.mjs models/typed_pointer_cfg_v1.test.mjs
+          echo 'HOST_ONLY_NOT_COMPILER_PARITY'

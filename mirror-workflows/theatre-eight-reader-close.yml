@@ -1,0 +1,33 @@
+name: "Theatre eight-reader close witness (HOST ONLY)"
+on:
+  pull_request:
+    paths:
+      - 'formal/TheatreEightReaderClose.c'
+      - 'formal/TheatreEightReaderCloseReference.mjs'
+      - '.github/workflows/theatre-eight-reader-close.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/TheatreEightReaderClose.c'
+      - 'formal/TheatreEightReaderCloseReference.mjs'
+      - '.github/workflows/theatre-eight-reader-close.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Execute bounded close reference
+        run: node formal/TheatreEightReaderCloseReference.mjs
+      - name: Execute native shutdown and cancellation witnesses
+        run: |
+          set -euo pipefail
+          for flags in '-O2' '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all' '-O1 -g -fsanitize=thread'; do
+            gcc -std=c11 -Wall -Wextra -Werror -pedantic -pthread $flags formal/TheatreEightReaderClose.c -o "$RUNNER_TEMP/witness"
+            TSAN_OPTIONS=halt_on_error=1 timeout 120 "$RUNNER_TEMP/witness" | tee "$RUNNER_TEMP/receipt"
+            grep -E '^rounds=4000 published=[0-9]+ aborted=[0-9]+ reader_lifetimes=[0-9]+ payload_words=[0-9]+ final_empty=1$' "$RUNNER_TEMP/receipt"
+          done

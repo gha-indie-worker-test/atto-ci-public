@@ -1,0 +1,67 @@
+; Single incarnation, capacity >= 1, one physical turn, linearized transitions.
+; Credits pay for preparation, queued mail and an active turn. Fence blocks
+; admission and claim, but permits refund, completion and trusted loan release.
+; Unbounded Int counters. This abstracts away machine overflow and fairness.
+; Run z3 containment-v2.smt2. Expected unsat, unsat, unsat, sat.
+(set-logic QF_LIA)
+(declare-const cap Int)
+(declare-const free Int)
+(declare-const prep Int)
+(declare-const q Int)
+(declare-const active Int)
+(declare-const loans Int)
+(declare-const admitted Int)
+(declare-const settled Int)
+(declare-const fenced Bool)
+(declare-const finalised Bool)
+(declare-const notified Bool)
+(declare-const op Int)
+; 0 reserve, 1 publish, 2 claim, 3 finish, 4 panic, 5 refund,
+; 6 acquire loan, 7 settle loan, 8 confirm host finalization, 9 notify
+(define-fun inv ((f Int)(p Int)(m Int)(a Int)(l Int)(n Int)(s Int)
+                 (closed Bool)(done Bool)(sent Bool)) Bool
+ (and (> cap 0) (>= f 0) (>= p 0) (>= m 0) (>= a 0) (<= a 1)
+      (>= l 0) (>= s 0) (= cap (+ f p m a)) (= n (+ s m a))
+      (=> closed (= m 0)) (=> done (and closed (= f cap) (= l 0)))
+      (=> sent done)))
+(push)
+(assert (> cap 0))
+(assert (not (inv cap 0 0 0 0 0 0 false false false)))
+(check-sat)
+(pop)
+(assert (inv free prep q active loans admitted settled fenced finalised notified))
+(define-fun at ((i Int)) Bool (= op i))
+(define-fun delta ((i Int)) Int (ite (at i) 1 0))
+(define-fun abandoned () Int (ite (at 4) q 0))
+(assert (or
+ (and (at 0) (not fenced) (> free 0))
+ (and (at 1) (not fenced) (> prep 0))
+ (and (at 2) (not fenced) (> q 0) (= active 0))
+ (and (at 3) (= active 1))
+ (and (at 4) (not fenced))
+ (and (at 5) (> prep 0))
+ (and (at 6) (not fenced) (= active 1))
+ (and (at 7) (> loans 0))
+ (and (at 8) fenced (not finalised) (= active 0) (= loans 0) (= prep 0))
+ (and (at 9) finalised (not notified))))
+(push)
+(assert (not (inv
+ (+ free (- (delta 0)) (delta 3) (delta 5) abandoned)
+ (+ prep (delta 0) (- (delta 1)) (- (delta 5)))
+ (+ q (delta 1) (- (delta 2)) (- abandoned))
+ (+ active (delta 2) (- (delta 3)))
+ (+ loans (delta 6) (- (delta 7)))
+ (+ admitted (delta 1)) (+ settled (delta 3) abandoned)
+ (or fenced (at 4)) (or finalised (at 8)) (or notified (at 9)))))
+(check-sat)
+(pop)
+(push)
+; Any permitted post-panic cleanup before finalization strictly reduces debt.
+(assert (and fenced (not finalised) (not (at 8))))
+(assert (>= (- (+ active loans prep) (delta 3) (delta 5) (delta 7))
+            (+ active loans prep)))
+(check-sat)
+(pop)
+; Non-vacuity witness for simultaneous active, queued, prepared and loaned.
+(assert (and (at 4) (= active 1) (> loans 0) (> q 0) (> prep 0)))
+(check-sat)

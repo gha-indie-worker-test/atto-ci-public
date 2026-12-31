@@ -1,0 +1,26 @@
+name: Deadline retirement reservation fence
+on:
+  pull_request:
+    paths: ['formal/DeadlineRetirementReservationFence.mjs', '.github/workflows/deadline-retirement-reservation-fence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact reference and negative controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/DeadlineRetirementReservationFence.mjs)" = 1fea1bccadbea07e492d04419b0e473680f04fc3
+          node formal/DeadlineRetirementReservationFence.mjs | tee "$RUNNER_TEMP/result"
+          node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(x.states!==30||x.edges!==270||x.changed!==46||Object.keys(x.witnesses).length!==6||x.lateReservationWitness!==true)process.exit(1)' "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD

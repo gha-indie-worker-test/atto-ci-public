@@ -1,0 +1,29 @@
+name: Numeric and typed effect model replay
+on:
+  pull_request:
+    paths:
+      - 'research/2026-12/*.smt2'
+      - 'research/2026-12/verify-numeric-models.sh'
+      - '.github/workflows/numeric-model-replay.yml'
+  push:
+    branches: ['research/2026-12-05-outcome-observation-oracle']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and replay ordered solver verdicts
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          bash research/2026-12/verify-numeric-models.sh

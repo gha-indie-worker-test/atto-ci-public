@@ -1,0 +1,40 @@
+name: Cancellation capacity retirement (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/cancellation-capacity-retirement-v1.*'
+      - 'formal/cancellation-capacity-bundles-v1.mjs'
+      - '.github/workflows/cancellation-capacity-retirement-v1.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require source-local head
+        env:
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: test -n "$HEAD_REPO_ID" && test "$HEAD_REPO_ID" = "$REPO_ID"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact bounded model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/cancellation-capacity-retirement-v1.mjs)" = 64bc872ef3524d92ee6825e02c362cda754aaa6c
+          timeout 60 node formal/cancellation-capacity-retirement-v1.mjs | tee "$RUNNER_TEMP/cancel.json"
+          node -e 'const a=require("node:assert/strict"),v=JSON.parse(require("node:fs").readFileSync(process.argv[1]));a.equal(v.scope,"MODEL_ONLY");a.deepEqual([v.models,v.states,v.edges],[225,15057,31839]);a.deepEqual(v.mutants,["cancel-is-success","early-refund","early-retire","no-propagation"]);' "$RUNNER_TEMP/cancel.json"
+          test "$(git hash-object --no-filters formal/cancellation-capacity-bundles-v1.mjs)" = e91afc1eb3bc2748436cfd8e7d74f51f9986a1a6
+          timeout 180 node formal/cancellation-capacity-bundles-v1.mjs | tee "$RUNNER_TEMP/bundles.json"
+          node -e 'const a=require("node:assert/strict"),v=JSON.parse(require("node:fs").readFileSync(process.argv[1]));a.equal(v.scope,"MODEL_ONLY");a.deepEqual([v.models,v.states,v.edges,v.terminal,v.maxSteps],[19725,1351869,2735928,96258,12]);a.deepEqual(v.partialAcquisitionCounterexample,{capacity:[1,1],held:[[1,0],[0,1]],remaining:[[0,1],[1,0]]});' "$RUNNER_TEMP/bundles.json"
+          test -z "$(git status --porcelain --untracked-files=all)"

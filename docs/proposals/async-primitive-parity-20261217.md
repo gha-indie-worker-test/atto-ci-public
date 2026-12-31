@@ -1,0 +1,7 @@
+# Draft conformance plan
+
+Track join, try_join, join_all, all_settled, OnceCell, OnceLock, AsyncOnceCell, TaskGroup, OneShot first; extend to lazy, race, notification, barriers, watch/broadcast, async locks, bounded mapping and shared futures.
+
+Run canonical positive and negative guests in single-thread and multi-thread profiles where supported. Test same-task identity/no implicit spawn, result order, fairness, failure/cancellation cleanup, affine receipt reuse rejection, deadline propagation, empty and large joins, allocation measurements separately from correctness. Test once publication under contention, initializer error/panic/cancellation, retry after retirement, stale epoch rejection, waiter cancellation, wake-before-park, recursive initialization, actor escape rejection, shared value constraints and memory visibility. Test typed adapters and reject suspending callback in non-suspending position.
+
+Inventory current active backends rather than assuming retired repositories. Record exact commit, compiler/runtime versions, profile, command, executed steps and artifacts. Status: VERIFIED, PARTIAL, FAILED, NOT_EXECUTED, UNSUPPORTED, NOT_IMPLEMENTED. No passing claim without actual execution. All cases currently NOT_EXECUTED in this proposal.

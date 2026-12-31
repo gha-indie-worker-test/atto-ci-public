@@ -1,0 +1,67 @@
+name: Reactor credit trace reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ReactorCreditTrace*.mjs'
+      - 'formal/ReactorDomainIndependence.mjs'
+      - 'formal/ReactorHierarchicalCredit.mjs'
+      - 'formal/ReactorWaiterWakeReference.mjs'
+      - 'formal/ReactorCreditHistory.mjs'
+      - 'formal/ReactorPoolSnapshotReference.mjs'
+      - 'formal/ReactorMultiPoolHistory.mjs'
+      - 'tests/reactor-retirement-model.test.mjs'
+      - '.github/workflows/reactor-credit-trace-reference.yml'
+      - 'docs/reactor-mixed-load-evidence-v1.md'
+permissions:
+  contents: read
+jobs:
+  reference-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Validate reference traces and mutation controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git rev-parse HEAD 'HEAD^{tree}'
+          node --test formal/ReactorCreditTrace.test.mjs
+          node --test tests/reactor-retirement-model.test.mjs
+          test "$(git hash-object formal/ReactorCreditTraceV2.mjs)" = 6a56bd6eada3ae85c4b04ef2b3c39779e9cc9d67
+          test "$(git hash-object formal/ReactorCreditTraceV2.test.mjs)" = 53bcddfb654944c635723b45534f7d6e5ba20ecf
+          node formal/ReactorCreditTraceV2.test.mjs > "$RUNNER_TEMP/credit-v2.out" 2> "$RUNNER_TEMP/credit-v2.err"
+          test ! -s "$RUNNER_TEMP/credit-v2.err"
+          printf '%s\n' '{"positive":8,"negative":27,"generated":300}' | diff - "$RUNNER_TEMP/credit-v2.out"
+          cat "$RUNNER_TEMP/credit-v2.out"
+          git diff --exit-code HEAD --
+          test "$(git hash-object formal/ReactorDomainIndependence.mjs)" = be5b175d054740afb345a1225750ff492856908e
+          node formal/ReactorDomainIndependence.mjs > "$RUNNER_TEMP/domain-independence.out"
+          printf '%s\n' '{"result":{"states":660,"transitions":14520,"independentAdmissions":96,"drainRankChecks":504,"staleChecks":3024},"negative":[["cross-close","cross-domain mutation"],["stale","stale event mutation"],["early","terminal released credit"]]}' | diff - "$RUNNER_TEMP/domain-independence.out"
+          cat "$RUNNER_TEMP/domain-independence.out"
+          test "$(git hash-object formal/ReactorHierarchicalCredit.mjs)" = 5979dcf6ef233de3909ed5341126c9dd41d33dc2
+          node formal/ReactorHierarchicalCredit.mjs > "$RUNNER_TEMP/hierarchical-credit.out"
+          printf '%s\n' '{"result":{"states":50652,"transitions":1823472,"controlUnderSaturation":50688,"globalDenials":31680,"terminalRetentions":87696},"negative":[["ignore-global","global denial violated"],["logical-only","global denial violated"],["control-shared","reserved CONTROL denied"]]}' | diff - "$RUNNER_TEMP/hierarchical-credit.out"
+          cat "$RUNNER_TEMP/hierarchical-credit.out"
+          test "$(git hash-object formal/ReactorWaiterWakeReference.mjs)" = 2c9cf18df0ba84d72914d20fc25049c5675dba4f
+          node formal/ReactorWaiterWakeReference.mjs > "$RUNNER_TEMP/waiter-wake.out"
+          printf '%s\n' '{"result":{"states":215,"transitions":3010,"staleCommits":4,"armRaces":46,"stickyWakes":46,"parkedWakes":24},"negative":[["blind-commit","stale reservation committed"],["stale-arm","stale arm registered"],["drop-wake","sticky wake lost"],["no-signal","parked waiter not signalled"]]}' | diff - "$RUNNER_TEMP/waiter-wake.out"
+          cat "$RUNNER_TEMP/waiter-wake.out"
+          test "$(git hash-object formal/ReactorCreditHistory.mjs)" = 0bf8fd0524f5966c4eeca5c1ce6d8dd68733d6db
+          node formal/ReactorCreditHistory.mjs > "$RUNNER_TEMP/credit-history.out"
+          printf '%s\n' '{"positive":5,"negative":7,"malformed":6,"generated":1536}' | diff - "$RUNNER_TEMP/credit-history.out"
+          cat "$RUNNER_TEMP/credit-history.out"
+          test "$(git hash-object formal/ReactorPoolSnapshotReference.mjs)" = c1dce8ade61e8b3ace7ad69b41ff902d62293ac4
+          node formal/ReactorPoolSnapshotReference.mjs > "$RUNNER_TEMP/pool-snapshot.out"
+          printf '%s\n' '{"result":{"states":41,"transitions":69,"complete":4,"emptyReads":14,"fullReads":8},"negative":[["split-write","torn snapshot"],["split-read","torn snapshot"]]}' | diff - "$RUNNER_TEMP/pool-snapshot.out"
+          cat "$RUNNER_TEMP/pool-snapshot.out"
+          test "$(git hash-object formal/ReactorMultiPoolHistory.mjs)" = f73cb515f8eafa88427f443bcc9332b5cf1b3b34
+          node formal/ReactorMultiPoolHistory.mjs > "$RUNNER_TEMP/multi-pool-history.out"
+          printf '%s\n' '{"positive":6,"negative":7,"malformed":5,"generated":1728}' | diff - "$RUNNER_TEMP/multi-pool-history.out"
+          cat "$RUNNER_TEMP/multi-pool-history.out"
+          echo 'REFERENCE_ONLY: no compiler/guest parity receipt'

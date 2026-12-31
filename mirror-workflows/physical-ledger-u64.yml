@@ -1,0 +1,38 @@
+name: Physical reservation ledger unsigned 64-bit accounting
+on:
+  pull_request:
+    paths: ['formal/PhysicalLedgerUnsigned64.smt2','formal/CompetingReservations.smt2','.github/workflows/physical-ledger-u64.yml']
+  push:
+    branches: [main, 'formal/physical-ledger-u64-correspondence-20261203']
+    paths: ['formal/PhysicalLedgerUnsigned64.smt2','formal/CompetingReservations.smt2','.github/workflows/physical-ledger-u64.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/PhysicalLedgerUnsigned64.smt2)" = "$(git rev-parse HEAD:formal/PhysicalLedgerUnsigned64.smt2)"
+          git hash-object formal/PhysicalLedgerUnsigned64.smt2
+          z3 --version
+          timeout 120 z3 formal/PhysicalLedgerUnsigned64.smt2 | tee "$RUNNER_TEMP/actual"
+          { for i in $(seq 1 10); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git hash-object formal/CompetingReservations.smt2
+          timeout 60 z3 formal/CompetingReservations.smt2 | tee "$RUNNER_TEMP/pair"
+          { for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > "$RUNNER_TEMP/pair-expected"
+          diff -u "$RUNNER_TEMP/pair-expected" "$RUNNER_TEMP/pair"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

@@ -1,0 +1,27 @@
+name: Owner parked continuation formal contract v1
+on:
+  pull_request:
+    paths: ['formal/OwnerParkedContinuationV1.smt2','.github/workflows/owner-parked-continuation-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact formal contract and controls
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          result="$(z3 -smt2 formal/OwnerParkedContinuationV1.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$result" = "$expected"
+          echo OWNER_PARKED_CONTINUATION_SMT_PASS safety=10 controls=4

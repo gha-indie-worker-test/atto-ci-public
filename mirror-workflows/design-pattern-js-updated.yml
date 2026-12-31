@@ -1,0 +1,42 @@
+name: Design pattern generated JavaScript guest probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'fixtures/design-pattern-guests-v1/**'
+      - 'tests/design-pattern-js*.mjs'
+      - '.github/workflows/design-pattern-js.yml'
+permissions:
+  contents: read
+jobs:
+  generated-esm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Admit same-repository PR only
+        env:
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then test "$HEAD_ID" = "$REPO_ID"; fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch pinned public JS compiler source
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/atto-lang/atto-source.js.git "$RUNNER_TEMP/pattern-js"
+          git -C "$RUNNER_TEMP/pattern-js" checkout --detach c8894b47c7dfd80548715a153064ec9359284fdb
+          test "$(git -C "$RUNNER_TEMP/pattern-js" rev-parse HEAD^{tree})" = 933bd9b79030abb9b7896b1164aefdf1a3a51d9e
+      - name: Execute exact-source generated ESM guests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --test tests/design-pattern-guests-v1-source.test.mjs
+          ATTO_COMPILER_REPO="$RUNNER_TEMP/pattern-js" node tests/design-pattern-js.mjs

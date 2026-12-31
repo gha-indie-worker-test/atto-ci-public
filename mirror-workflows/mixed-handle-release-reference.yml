@@ -1,0 +1,31 @@
+name: Mixed Handle32 release ownership reference
+on:
+  pull_request:
+    paths:
+      - 'formal/MixedHandleReleaseReference.mjs'
+      - '.github/workflows/mixed-handle-release-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute finite reference and six mutation controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          test "$(git hash-object formal/MixedHandleReleaseReference.mjs)" = "d8a6016d16dd397e57ccb586578e49464e9737fc"
+          actual="$(timeout 30s node formal/MixedHandleReleaseReference.mjs)"
+          test "$actual" = '{"states":11,"checks":99,"positive":{"allocRaw":4,"allocHandle":3,"freeRaw":4,"freeHandle1":1,"freeHandle2":1,"freeHandle3":1,"resolve1":1,"resolve2":1,"resolve3":1},"mutants":{"rawFreesHandle":3,"ignoreGeneration":6,"wrapGeneration":1,"retainHandle":3,"allocateOverLive":7,"rawResolve":3}}'
+          printf '%s\n' "$actual"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

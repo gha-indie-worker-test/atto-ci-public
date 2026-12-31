@@ -1,0 +1,35 @@
+name: Reader writer count induction (abstract model)
+on:
+  pull_request:
+    paths:
+      - verification/formal/rw-count-induction.smt2
+      - .github/workflows/rw-count-induction.yml
+  push:
+    branches: [main]
+    paths:
+      - verification/formal/rw-count-induction.smt2
+      - .github/workflows/rw-count-induction.yml
+permissions:
+  contents: read
+jobs:
+  induction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Replay full ordered proof transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          z3 --version
+          z3 -smt2 verification/formal/rw-count-induction.smt2 | tee "$RUNNER_TEMP/actual"
+          { for i in {1..8}; do echo unsat; done; for i in {1..10}; do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

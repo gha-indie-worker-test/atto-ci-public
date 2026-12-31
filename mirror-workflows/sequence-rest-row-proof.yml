@@ -1,0 +1,26 @@
+name: Sequence rest recurrence proof
+on:
+  pull_request:
+    paths: ['formal/SequenceRestRowV1.smt2','.github/workflows/sequence-rest-row-proof.yml']
+  push:
+    branches: [main]
+    paths: ['formal/SequenceRestRowV1.smt2','.github/workflows/sequence-rest-row-proof.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object formal/SequenceRestRowV1.smt2)" = 858e6bf3b3e8fdb1e34a091e0b4ed36f39afc42c
+          timeout 30 z3 -smt2 formal/SequenceRestRowV1.smt2 > actual.txt
+          printf '%s\n' unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt

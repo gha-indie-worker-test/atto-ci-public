@@ -1,0 +1,28 @@
+name: Closed-call rank contextual reference
+on:
+  pull_request:
+    paths:
+      - 'tests/closed-call-rank-context-reference.mjs'
+      - 'contracts/closed-call-rank-context-reference.md'
+      - '.github/workflows/closed-call-rank-context-reference.yml'
+  push:
+    branches: ['formal/closed-call-rank-context-20261203']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact contextual reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/closed-call-rank-context-reference.mjs)" = 5e26ee1c351d2b8ded131cf86e566a1da13096bb
+          actual="$(node tests/closed-call-rank-context-reference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"cases":147456,"accepted":3744,"rejected":143712,"mutantMismatch":1102,"contextChangingRecursionRejected":true}'

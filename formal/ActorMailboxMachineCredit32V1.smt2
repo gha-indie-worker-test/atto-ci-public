@@ -1,0 +1,42 @@
+; MODEL_ONLY: unsigned 32-bit arithmetic for bounded mailbox credits.
+(set-logic QF_BV)
+(declare-const cap (_ BitVec 32))
+(declare-const used (_ BitVec 32))
+(declare-const n (_ BitVec 32))
+(declare-const pending (_ BitVec 32))
+(declare-const queued (_ BitVec 32))
+(declare-const serial (_ BitVec 32))
+(define-fun zero () (_ BitVec 32) (_ bv0 32))
+(define-fun one () (_ BitVec 32) (_ bv1 32))
+(define-fun max32 () (_ BitVec 32) #xffffffff)
+(define-fun wide ((x (_ BitVec 32))) (_ BitVec 33) ((_ zero_extend 1) x))
+(define-fun sum33 ((x (_ BitVec 32)) (y (_ BitVec 32))) (_ BitVec 33) (bvadd (wide x) (wide y)))
+(define-fun valid () Bool (and (bvule used cap) (= (sum33 pending queued) (wide used))))
+(define-fun reserve () Bool (and valid (bvugt n zero) (bvule n (bvsub cap used))))
+(define-fun commit () Bool (and valid (bvugt n zero) (bvule n pending)))
+(define-fun refund () Bool (and valid (bvugt n zero) (bvule n queued)))
+; Guarded admission does not overflow, and preserves cap and partition.
+(push)(assert reserve)(assert (distinct (wide (bvadd used n)) (sum33 used n)))(check-sat)(pop)
+(push)(assert reserve)(assert (bvugt (bvadd used n) cap))(check-sat)(pop)
+(push)(assert reserve)(assert (distinct (sum33 (bvadd pending n) queued) (wide (bvadd used n))))(check-sat)(pop)
+; Commit transfers credit, does not increase or decrease it.
+(push)(assert commit)(assert (distinct (wide (bvadd queued n)) (sum33 queued n)))(check-sat)(pop)
+(push)(assert commit)(assert (distinct (sum33 (bvsub pending n) (bvadd queued n)) (wide used)))(check-sat)(pop)
+; Poll refunds exactly the selected extent and preserves partition.
+(push)(assert refund)(assert (bvugt (bvsub used n) used))(check-sat)(pop)
+(push)(assert refund)(assert (distinct (sum33 pending (bvsub queued n)) (wide (bvsub used n))))(check-sat)(pop)
+; Graceful close refunds pending only. Abort refunds remaining queued credit.
+(push)(assert valid)(assert (distinct (bvsub used pending) queued))(check-sat)(pop)
+(push)(assert valid)(assert (distinct (bvsub (bvsub used pending) queued) zero))(check-sat)(pop)
+; Saturating identity admission must reject before increment at MAX.
+(push)(assert (distinct serial max32))(assert (not (bvugt (bvadd serial one) serial)))(check-sat)(pop)
+(push)(assert (= serial max32))(assert (distinct (ite (= serial max32) serial (bvadd serial one)) max32))(check-sat)(pop)
+; Witnesses: legitimate boundaries and weakened guards.
+(push)(assert reserve)(assert (= (bvadd used n) max32))(check-sat)(pop)
+(push)(assert commit)(assert (= n pending))(check-sat)(pop)
+(push)(assert refund)(assert (= n queued))(check-sat)(pop)
+(push)(assert valid)(assert (bvugt pending zero))(assert (bvugt queued zero))(check-sat)(pop)
+(push)(assert (= serial (bvsub max32 one)))(assert (= (bvadd serial one) max32))(check-sat)(pop)
+(push)(assert valid)(assert (bvugt n zero))(assert (bvule (bvadd used n) cap))(assert (bvult (bvadd used n) used))(check-sat)(pop)
+(push)(assert valid)(assert (bvugt n queued))(assert (bvugt (bvsub queued n) queued))(check-sat)(pop)
+(push)(assert (= serial max32))(assert (= (bvadd serial one) zero))(check-sat)(pop)

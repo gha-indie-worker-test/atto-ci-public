@@ -1,0 +1,49 @@
+name: PQC actor admission reference
+on:
+  pull_request:
+    paths:
+      - 'models/pqc-actor-admission-v1.*'
+      - 'models/pqc-actor-admission-lifecycle-v1.mjs'
+      - 'models/pqc-actor-admission-interleavings-v1.mjs'
+      - 'models/pqc-actor-admission-recovery-v1.mjs'
+      - 'models/pqc-provider-qualification-v1.mjs'
+      - 'models/pqc-suite-pair-qualification-v1.mjs'
+      - 'models/pqc-epoch-v1.smt2'
+      - 'models/pqc-key-lifetime-v1.smt2'
+      - '.github/workflows/pqc-actor-admission-reference.yml'
+permissions:
+  contents: read
+jobs:
+  finite-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute finite reference gates on exact head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node models/pqc-actor-admission-v1.mjs
+          node models/pqc-actor-admission-lifecycle-v1.mjs
+          node models/pqc-actor-admission-interleavings-v1.mjs
+          node models/pqc-actor-admission-recovery-v1.mjs
+          node models/pqc-provider-qualification-v1.mjs
+          node models/pqc-suite-pair-qualification-v1.mjs
+      - name: Check machine-width proof obligations
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 -T:20 models/pqc-epoch-v1.smt2 > actual.txt 2> solver-stderr.txt
+          test ! -s solver-stderr.txt
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat > expected.txt
+          diff -u expected.txt actual.txt
+          z3 -T:20 models/pqc-key-lifetime-v1.smt2 > key-actual.txt 2> key-stderr.txt
+          test ! -s key-stderr.txt
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > key-expected.txt
+          diff -u key-expected.txt key-actual.txt

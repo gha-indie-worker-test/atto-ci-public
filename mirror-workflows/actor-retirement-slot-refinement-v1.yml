@@ -1,0 +1,23 @@
+name: Actor retirement slot refinement (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'bin/actor-retirement-slot-refinement-v1.mjs'
+      - '.github/workflows/actor-retirement-slot-refinement-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          echo '4f327f444a50bf7cdcc57e72af2f87248be21bfeefb993e4352e674c43df2d9d  bin/actor-retirement-slot-refinement-v1.mjs' | sha256sum -c -
+          node bin/actor-retirement-slot-refinement-v1.mjs > "$RUNNER_TEMP/result.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.modelOnly!==true||r.states!==5124||r.transitions!==206236||r.mutations.length!==6)process.exit(1);console.log(r)' "$RUNNER_TEMP/result.json"

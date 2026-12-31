@@ -1,0 +1,97 @@
+// Narrow storage mutation candidate, not the public StringBuilder class.
+// Four scalar byte slots model a fixed capacity. No stack placement claimed.
+// Caller never receives a raw pointer or an aliased backing view.
+define class FixedText4 as
+  private mut int b0 = 0;
+  private mut int b1 = 0;
+  private mut int b2 = 0;
+  private mut int b3 = 0;
+  private mut int used = 0;
+  private mut int scalars = 0;
+
+  constructor() {
+  }
+
+  pub length() -> int {
+    return self.used;
+  }
+
+  pub scalar_count() -> int {
+    return self.scalars;
+  }
+
+  pub byte_at(int index) -> int {
+    if index < 0 || index >= self.used then return -1; fi
+    if index == 0 then return self.b0; fi
+    if index == 1 then return self.b1; fi
+    if index == 2 then return self.b2; fi
+    return self.b3;
+  }
+end
+
+// Deliberately bounded complete-scalar admission and atomic commit.
+// Unused octets are required to be zero to avoid ambiguity.
+pub mtd (mut self: FixedText4) append_scalar(int width, int a, int b, int c, int d) -> int {
+  if width < 1 || width > 4 then return 1; fi
+  if a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255 then return 1; fi
+  if width < 4 && d != 0 then return 1; fi
+  if width < 3 && c != 0 then return 1; fi
+  if width < 2 && b != 0 then return 1; fi
+  let mut int state = utf8_step(0, a);
+  if width >= 2 then
+    if state <= 0 then return 1; fi
+    state = utf8_step(state, b);
+  fi
+  if width >= 3 then
+    if state <= 0 then return 1; fi
+    state = utf8_step(state, c);
+  fi
+  if width >= 4 then
+    if state <= 0 then return 1; fi
+    state = utf8_step(state, d);
+  fi
+  if state != 0 then return 1; fi
+  if width > 4 - self.used then return 2; fi
+  let mut int i = 0;
+  while i < width do
+    let mut int value = a;
+    if i == 1 then value = b; fi
+    if i == 2 then value = c; fi
+    if i == 3 then value = d; fi
+    const index = self.used + i;
+    if index == 0 then self.b0 = value; fi
+    if index == 1 then self.b1 = value; fi
+    if index == 2 then self.b2 = value; fi
+    if index == 3 then self.b3 = value; fi
+    i = i + 1;
+  done
+  self.used = self.used + width;
+  self.scalars = self.scalars + 1;
+  return 0;
+}
+
+pub mtd (mut self: FixedText4) clear() -> void {
+  self.used = 0;
+  self.scalars = 0;
+}
+
+pub fnc main() -> int {
+  let mut builder = new FixedText4();
+  if builder.append_scalar(1, 65, 0, 0, 0) != 0 then return 10; fi
+  if builder.append_scalar(2, 195, 169, 0, 0) != 0 then return 11; fi
+  if builder.length() != 3 || builder.scalar_count() != 2 then return 12; fi
+  if builder.append_scalar(2, 195, 169, 0, 0) != 2 then return 13; fi
+  if builder.append_scalar(3, 237, 160, 128, 0) != 1 then return 14; fi
+  if builder.length() != 3 || builder.scalar_count() != 2 then return 15; fi
+  if builder.byte_at(0) != 65 || builder.byte_at(1) != 195 || builder.byte_at(2) != 169 || builder.byte_at(3) != -1 then return 16; fi
+  if builder.append_scalar(1, 0, 0, 0, 0) != 0 then return 17; fi
+  if builder.byte_at(3) != 0 || builder.length() != 4 then return 18; fi
+  builder.clear();
+  if builder.byte_at(0) != -1 || builder.scalar_count() != 0 then return 19; fi
+  if builder.append_scalar(4, 240, 159, 140, 141) != 0 then return 20; fi
+  if builder.length() != 4 || builder.scalar_count() != 1 then return 21; fi
+  if builder.byte_at(0) != 240 || builder.byte_at(1) != 159 || builder.byte_at(2) != 140 || builder.byte_at(3) != 141 then return 22; fi
+  if builder.append_scalar(2, 65, 66, 0, 0) != 1 then return 23; fi
+  if builder.length() != 4 || builder.byte_at(3) != 141 then return 24; fi
+  return 0;
+}

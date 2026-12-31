@@ -1,0 +1,27 @@
+name: Theatre owner wake settlement (HOST ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/theatre-owner-wake-settlement-v1.mjs'
+      - '.github/workflows/theatre-owner-wake-settlement.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify and execute exact bounded model
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object models/theatre-owner-wake-settlement-v1.mjs)" = 24473deffedf1e9eff2bd3df776cb2f89521ea7c
+          node models/theatre-owner-wake-settlement-v1.mjs | tee "$RUNNER_TEMP/model.json"
+          node -e 'const r=require(process.argv[1]);if(r.positive.states!==240||r.positive.edges!==4080||r.positive.witness.length!==6||Object.keys(r.negative).length!==5)throw Error("coverage");' "$RUNNER_TEMP/model.json"
+          echo 'HOST_REFERENCE_ONLY; guest NOT_EXECUTED'

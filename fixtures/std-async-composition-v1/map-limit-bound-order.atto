@@ -1,0 +1,39 @@
+// A03 + A04: never more than `limit` active; results keep input order even
+// though items finish out of order (spin length grows with x).
+define class Stats as
+  pub let int active = 0;
+  pub let int peak = 0;
+  pub let int started = 0;
+end
+pub susp fnc main(): void {
+  val stats = SharedMutex.new(new Stats());
+  val work = |int x| -> {
+    let Future<int> t = task {
+      block {
+        val g = stats.lock();
+        g.active = g.active + 1;
+        g.started = g.started + 1;
+        if g.active > g.peak; do g.peak = g.active; fi
+      }
+      let mut int spins = 0;
+      while spins < x * 3 {
+        rt cooperate;
+        spins = spins + 1;
+      }
+      block {
+        val g = stats.lock();
+        g.active = g.active - 1;
+      }
+      return x * 10;
+    };
+    return t;
+  };
+  stdio.stdout.write(await Future.map_limit([5, 1, 4, 2, 3, 1], 2, work));
+  block {
+    val g = stats.lock();
+    stdio.stdout.write("|peak=");
+    stdio.stdout.write(g.peak);
+    stdio.stdout.write("|started=");
+    stdio.stdout.write(g.started);
+  }
+}

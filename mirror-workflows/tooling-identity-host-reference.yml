@@ -1,0 +1,58 @@
+name: Tooling identity host reference
+on:
+  pull_request:
+    paths:
+      - 'tests/tooling_identity_v1.rs'
+      - 'tests/tooling_coverage_profiles_v1.rs'
+      - 'formal/coverage-profile-admission-v2.smt2'
+      - 'contracts/tooling-qualification-targets-v1.json'
+      - '.github/workflows/tooling-identity-host-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tests/tooling_identity_v1.rs'
+      - 'tests/tooling_coverage_profiles_v1.rs'
+      - 'formal/coverage-profile-admission-v2.smt2'
+      - 'contracts/tooling-qualification-targets-v1.json'
+      - '.github/workflows/tooling-identity-host-reference.yml'
+permissions:
+  contents: read
+jobs:
+  host-reference-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run bounded Rust host tests (not guest qualification)
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git rev-parse HEAD HEAD^{tree}
+          rustc --version
+          for source in tests/tooling_identity_v1.rs tests/tooling_coverage_profiles_v1.rs; do
+            test "$(git hash-object "$source")" = "$(git rev-parse "HEAD:$source")"
+            bin="$(mktemp)"
+            rustc --edition=2021 --test "$source" -o "$bin"
+            "$bin"
+            rm -f "$bin"
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Verify symbolic coverage admission and negative controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/coverage-profile-admission-v2.smt2)" = "$(git rev-parse HEAD:formal/coverage-profile-admission-v2.smt2)"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/coverage-expected"
+          timeout 30s z3 -smt2 formal/coverage-profile-admission-v2.smt2 > "$RUNNER_TEMP/coverage-actual"
+          diff -u "$RUNNER_TEMP/coverage-expected" "$RUNNER_TEMP/coverage-actual"
+          test -z "$(git status --porcelain --untracked-files=all)"

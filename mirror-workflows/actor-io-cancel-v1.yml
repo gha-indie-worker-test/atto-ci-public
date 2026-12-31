@@ -1,0 +1,28 @@
+name: Actor I/O cancellation (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/ActorIoCancelV1.smt2'
+      - '.github/workflows/actor-io-cancel-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          echo 'c72e46bf9c78a155e81d07847c74e14c2c374011ffc4aa01fcae5c0ee473314a  formal/ActorIoCancelV1.smt2' | sha256sum -c -
+          for ((i=0;i<10;i++)); do echo unsat; done > "$RUNNER_TEMP/expected"
+          for ((i=0;i<9;i++)); do echo sat; done >> "$RUNNER_TEMP/expected"
+          z3 -smt2 formal/ActorIoCancelV1.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

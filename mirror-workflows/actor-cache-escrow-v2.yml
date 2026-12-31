@@ -1,0 +1,48 @@
+name: Actor cache escrow executable reference
+on:
+  pull_request:
+    paths: ['verification/ActorCacheEscrowV2.cpp', 'verification/ActorCacheEscrowV2.java', 'tests/actor-cache-escrow-settlement-locks-v1.mjs', '.github/workflows/actor-cache-escrow-v2.yml']
+  push:
+    branches: [main]
+    paths: ['verification/ActorCacheEscrowV2.cpp', 'verification/ActorCacheEscrowV2.java', 'tests/actor-cache-escrow-settlement-locks-v1.mjs', '.github/workflows/actor-cache-escrow-v2.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and run executable references
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/ActorCacheEscrowV2.cpp)" = 8ae8a818f69e5e9fe9d8a253a99940034dd70a92
+          test "$(git hash-object verification/ActorCacheEscrowV2.java)" = c1fe6df95f7c60f10faa6bb5fe028355b330c5c6
+          test "$(git hash-object tests/actor-cache-escrow-settlement-locks-v1.mjs)" = fcc9cb06756bd405a949aa8d366bcf5d9a0fd51c
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread verification/ActorCacheEscrowV2.cpp -o "$RUNNER_TEMP/native"
+          clang++ -std=c++20 -O1 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined verification/ActorCacheEscrowV2.cpp -o "$RUNNER_TEMP/san"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/ActorCacheEscrowV2.java
+          timeout 60s "$RUNNER_TEMP/native" > "$RUNNER_TEMP/native.out"
+          timeout 60s "$RUNNER_TEMP/san" > "$RUNNER_TEMP/san.out"
+          timeout 60s java -cp "$RUNNER_TEMP" ActorCacheEscrowV2 > "$RUNNER_TEMP/java.out"
+          timeout 60s java -Xint -cp "$RUNNER_TEMP" ActorCacheEscrowV2 > "$RUNNER_TEMP/xint.out"
+          for out in native san java xint; do
+            printf '%s\n' 'escrow_cases=6720 terminal_races=1000 overlapping_routes=1000' | diff - "$RUNNER_TEMP/$out.out"
+            cat "$RUNNER_TEMP/$out.out"
+          done
+          timeout 60s node tests/actor-cache-escrow-settlement-locks-v1.mjs > "$RUNNER_TEMP/model.json"
+          node --input-type=module - "$RUNNER_TEMP/model.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual([r.states,r.edges,r.terminals,r.contended,r.partial],[1023,2372,17,592,213]);
+          assert.deepEqual(r.mutations.map(x=>x.mutant),['stale','early_unlock','skip_clear']);
+          console.log(JSON.stringify(r));
+          JS
+          git diff --exit-code

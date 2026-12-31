@@ -1,0 +1,23 @@
+name: Functional tuple evidence chain
+on:
+  pull_request:
+    paths: ['contracts/receipts/functional-tuple-*.json','tests/functional-tuple-*.test.mjs','.github/workflows/functional-tuple-evidence.yml']
+  push:
+    branches: [main]
+    paths: ['contracts/receipts/functional-tuple-*.json','tests/functional-tuple-*.test.mjs','.github/workflows/functional-tuple-evidence.yml']
+permissions:
+  contents: read
+jobs:
+  receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          node --test tests/functional-tuple-eight-backend-receipt.test.mjs tests/functional-tuple-regression-replay.test.mjs tests/functional-tuple-seven-backend-receipt.test.mjs tests/functional-tuple-six-backend-receipt.test.mjs tests/functional-tuple-four-backend-receipt.test.mjs tests/functional-tuple-archived-receipt-identity.test.mjs | tee "$RUNNER_TEMP/receipt.txt"
+          grep -Fx '# pass 59' "$RUNNER_TEMP/receipt.txt"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/receipt.txt"

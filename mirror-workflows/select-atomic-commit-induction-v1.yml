@@ -1,0 +1,35 @@
+name: Select atomic commit induction
+on:
+  pull_request:
+    paths: ['formal/SelectAtomicCommitInductionV1.smt2','.github/workflows/select-atomic-commit-induction-v1.yml']
+  push:
+    branches: [main]
+    paths: ['formal/SelectAtomicCommitInductionV1.smt2','.github/workflows/select-atomic-commit-induction-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install distribution solver
+        run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Execute exact proof and counterexample controls
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          z3 -version
+          timeout 60 z3 -smt2 formal/SelectAtomicCommitInductionV1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr" || { cat "$RUNNER_TEMP/actual" "$RUNNER_TEMP/stderr"; exit 1; }
+          test ! -s "$RUNNER_TEMP/stderr"
+          cat "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git hash-object formal/SelectAtomicCommitInductionV1.smt2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'

@@ -1,0 +1,30 @@
+name: Atomic plain publication handshake (HOST_MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/AtomicPlainPublicationHandshake.smt2'
+      - '.github/workflows/atomic-plain-publication-handshake.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check invariant and weakened-guard controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/AtomicPlainPublicationHandshake.smt2)" = 343767e0fb73ba6da49c8aac0ceb1f0df3bd5a05
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/AtomicPlainPublicationHandshake.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/error"
+          test ! -s "$RUNNER_TEMP/error"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/actual"

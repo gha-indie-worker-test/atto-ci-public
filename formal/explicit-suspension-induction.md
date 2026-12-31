@@ -1,0 +1,5 @@
+# Explicit suspension induction
+
+Under the abstract assumptions that every resolved call edge from N targets N and each N node has no lexical guest-await site, the base case and one-edge step imply by induction on path length that all nodes reached from an N root are N and await-free. The domain Node is uninterpreted, not bounded to three nodes. Cycles do not change the proof for finite prefixes. This theorem assumes the checker has correctly extracted all resolved call edges and await sites, including cleanup, closures, and imported callable summaries; it does not prove this extraction, ABI correctness, cancellation, runtime parking or compiler implementation. Effect-polymorphic substitutions must separately preserve these premises.
+
+Local solver receipt: Z3 4.13.3.0 via libz3, evaluated the SMT-LIB script with four results `unsat`, `unsat`, `sat`, `sat`. The latter two are intentional satisfiability controls (marked but immediate S and missing edge admission). The abstract induction argument is mathematical; SMT discharges its base and step, not an unbounded runtime reachability query. No compiler or guest cell promoted.

@@ -1,0 +1,25 @@
+name: Borrow chain collapse observable-boundary oracle
+on:
+  pull_request:
+    paths:
+      - 'formal/BorrowChainCollapseObservations.mjs'
+      - '.github/workflows/borrow-chain-collapse-observations.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exhaustive observation transcript
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          actual="$(timeout 90s node formal/BorrowChainCollapseObservations.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"graphs":160000,"observations":1440000,"eligible":55578,"rejected":1384422,"overflowPreserved":37052,"mutants":{"trace":72390,"cleanup":72390,"dynamic":72390,"budget":28356}}'
+          git diff --exit-code HEAD

@@ -1,0 +1,55 @@
+; Single wait episode, SC handshake order, no reset inside episode.
+; A producer stores dirty before checking waiting. Owner stores waiting
+; before checking dirty. Mutual observation failure would require a cycle.
+; The mutex/condvar handoff and actual Rust memory model are separate.
+(set-logic QF_LIA)
+(declare-const pDirty Int)
+(declare-const pRead Int)
+(declare-const oRegister Int)
+(declare-const oRead Int)
+(assert (distinct pDirty pRead oRegister oRead))
+; Correct program order and both reads observing the old false value.
+(push)
+(assert (< pDirty pRead))
+(assert (< oRegister oRead))
+(assert (< pRead oRegister))
+(assert (< oRead pDirty))
+(check-sat)
+(pop)
+; Mutation controls: move either registration or dirty publication after read.
+(push)
+(assert (< pRead pDirty))
+(assert (< oRegister oRead))
+(assert (< pRead oRegister))
+(assert (< oRead pDirty))
+(check-sat)
+(pop)
+(push)
+(assert (< pDirty pRead))
+(assert (< oRead oRegister))
+(assert (< pRead oRegister))
+(assert (< oRead pDirty))
+(check-sat)
+(pop)
+; Ready hint: producer publishes under shard mutex, then sets bit;
+; owner clears hint before inspecting the shard under mutex.
+(declare-const publish Int)
+(declare-const mark Int)
+(declare-const clear Int)
+(declare-const inspect Int)
+(assert (distinct publish mark clear inspect))
+(assert (< publish mark))
+; Work not observed by inspection AND hint erased by owner clear impossible.
+(push)
+(assert (< clear inspect))
+(assert (< inspect publish))
+(assert (< mark clear))
+(check-sat)
+(pop)
+; Clearing after inspection allows lost ready bit.
+(push)
+(assert (< inspect clear))
+(assert (< inspect publish))
+(assert (< mark clear))
+(check-sat)
+(pop)

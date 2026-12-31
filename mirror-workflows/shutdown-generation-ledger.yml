@@ -1,0 +1,60 @@
+name: Shutdown generation ledger reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ShutdownGenerationLedger*'
+      - '.github/workflows/shutdown-generation-ledger.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact finite model and inductive SMT obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/ShutdownGenerationLedgerReference.mjs)" = 4eb1c4331d1e0c725c9719b9f7d5ddb96ef47639
+          test "$(git hash-object formal/ShutdownGenerationLedgerInduction.smt2)" = 43435cff563a9f2310a0c009fb4c78359fd616a7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 -smt2 formal/ShutdownGenerationLedgerInduction.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          cat "$RUNNER_TEMP/proof.out"
+          { for i in {1..10}; do echo unsat; done; for i in {1..6}; do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+          actual="$(timeout 30s node formal/ShutdownGenerationLedgerReference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"states":75,"edges":8250,"accepted":117,"rejected":8133,"staleDenied":6600,"exhaustedDenied":9,"mutants":{"stale":468,"overwrite":252,"early":21,"prematureRestart":32,"wrap":9}}'
+          test "$(git hash-object formal/ShutdownGenerationLedgerLinearizability.mjs)" = a71738907f3c041b4315547cb8e20ae6d58f3bb5
+          actual="$(timeout 60s node formal/ShutdownGenerationLedgerLinearizability.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"states":75,"pairs":10800,"baseline":{"histories":25038,"violations":0,"retries":1260,"steps":57456},"blindCAS":{"histories":25038,"violations":1260,"retries":0,"steps":55980},"ignoreGeneration":{"histories":27384,"violations":5472,"retries":2640,"steps":67920},"earlyObserve":{"histories":25872,"violations":1620,"retries":1920,"steps":61576}}'
+          test "$(git hash-object formal/ShutdownGenerationLedgerHostTest.java)" = 2eb82e6ec0ac8cef9ff761cc09703f2f36f52a34
+          javac -version
+          mkdir -p "$RUNNER_TEMP/ledger-classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/ledger-classes" formal/ShutdownGenerationLedgerHostTest.java
+          actual="$(timeout 120s java -cp "$RUNNER_TEMP/ledger-classes" ShutdownGenerationLedgerHostTest)"
+          printf '%s\n' "$actual"
+          test "$actual" = 'HOST_LEDGER_PASS histories=10800 negativeControls=10800 workers=2'
+          test "$(git hash-object formal/ShutdownGenerationLedgerHostTest.cpp)" = c8a2ed11105aaa2aa8e16e28d201b9a6ee991164
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie formal/ShutdownGenerationLedgerHostTest.cpp -o "$RUNNER_TEMP/ledger-cpp"
+            actual="$(timeout 120s "$RUNNER_TEMP/ledger-cpp")"
+            printf '%s\n' "$actual"
+            test "$actual" = 'CPP_LEDGER_PASS histories=10800 negativeControls=10800 workers=2'
+          done
+          test "$(git hash-object formal/ShutdownGenerationLedgerArrayInduction.smt2)" = c678942b9f6203d9c2d61ef102798702fcb2403a
+          if ! timeout 60s z3 -smt2 formal/ShutdownGenerationLedgerArrayInduction.smt2 > "$RUNNER_TEMP/array.out" 2> "$RUNNER_TEMP/array.err"; then cat "$RUNNER_TEMP/array.out" "$RUNNER_TEMP/array.err"; exit 1; fi
+          test ! -s "$RUNNER_TEMP/array.err"
+          cat "$RUNNER_TEMP/array.out"
+          { for i in {1..12}; do echo unsat; done; for i in {1..6}; do echo sat; done; } | diff - "$RUNNER_TEMP/array.out"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'

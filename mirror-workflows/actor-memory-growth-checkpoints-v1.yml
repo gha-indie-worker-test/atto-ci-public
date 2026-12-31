@@ -1,0 +1,61 @@
+name: Actor memory growth checkpoint model (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/actor-memory-growth-checkpoints-v1.mjs'
+      - 'formal/ActorMemoryGrowthAdmissionV1.smt2'
+      - 'src/actor-runtime-memory-growth-stream-v1.mjs'
+      - 'src/actor-runtime-memory-observation.mjs'
+      - 'src/actor-memory-ledger-delta-v1.mjs'
+      - 'src/actor-runtime-memory-stream-v1.mjs'
+      - 'tests/actor-runtime-memory-growth-stream-v1.test.mjs'
+      - 'formal/ActorMemoryGrowthCheckpointV1.smt2'
+      - '.github/workflows/actor-memory-growth-checkpoints-v1.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Execute exact model and check transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/actor-memory-growth-checkpoints-v1.mjs)" = 'd241dff15be5c8d6261bc02778a66ed3b6085ec3'
+          node formal/actor-memory-growth-checkpoints-v1.mjs | tee model-result.txt
+          grep -Fx 'ACTOR_GROWTH_MODEL_PASS {"traces":78125,"checks":646925,"faultFamilies":10,"longRun":100000}' model-result.txt
+      - name: Execute exact SMT transition obligations
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ActorMemoryGrowthCheckpointV1.smt2)" = '6eea9021f6e9c9da1f6ef2d0d087f71c2b74d220'
+          python3 -m venv "$RUNNER_TEMP/z3-venv"
+          "$RUNNER_TEMP/z3-venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: "z3-solver==4.13.3.0"
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorMemoryGrowthCheckpointV1.smt2 | tee smt-result.txt
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > expected.txt
+          diff -u expected.txt smt-result.txt
+      - name: Execute canonical host stream adapter
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/actor-runtime-memory-observation.mjs)" = 'c8f91c0daa693e9071b55307df71ebf2fca63f53'
+          test "$(git hash-object src/actor-memory-ledger-delta-v1.mjs)" = 'c338c2ef60e3116a6be18b6d0ab5dc8667a49808'
+          test "$(git hash-object src/actor-runtime-memory-stream-v1.mjs)" = '7a66d829f0240843b8f121201247b30b1fb35140'
+          test "$(git hash-object src/actor-runtime-memory-growth-stream-v1.mjs)" = '2eed4f507d22dd13b508efde441cc829e5f5c3bf'
+          test "$(git hash-object tests/actor-runtime-memory-growth-stream-v1.test.mjs)" = '599a755b2a125631cd42cfe00212f39cc02a0583'
+          node tests/actor-runtime-memory-growth-stream-v1.test.mjs | tee stream-result.txt
+          grep -Fx 'ACTOR_GROWTH_STREAM_PASS {"histories":10000,"checks":106031}' stream-result.txt
+      - name: Prove admission stutter and high-water invariants
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ActorMemoryGrowthAdmissionV1.smt2)" = '9ead3ab13ffb192073da1a6c3ea805ff764b489a'
+          timeout 60s "$RUNNER_TEMP/z3-venv/bin/z3" -smt2 formal/ActorMemoryGrowthAdmissionV1.smt2 | tee admission-result.txt
+          diff -u expected.txt admission-result.txt

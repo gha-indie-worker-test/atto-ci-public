@@ -1,0 +1,23 @@
+// Cancelling the reader task revokes its pull without taking later items.
+pub susp fnc main(): void {
+  val Channel<int> ch = Channel.new<int>(4);
+  let Future<void> t = task {
+    defer stdio.stdout.write("d");
+    val it = Stream.from_ch(ch).async_iter();
+    for await const v of it {
+      stdio.stdout.write(v);
+    }
+    stdio.stdout.write("never");
+    return;
+  };
+  writech ch, 1;
+  let mut int i = 0;
+  while i < 200 {
+    rt cooperate;
+    i = i + 1;
+  }
+  t.cancel();
+  stdio.stdout.write(await t.get_done());
+  writech ch, 9;
+  stdio.stdout.write(readch ch);
+}

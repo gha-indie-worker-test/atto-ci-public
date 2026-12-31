@@ -1,0 +1,27 @@
+name: Borrow chain Heap32 composition proof
+on:
+  pull_request:
+    paths:
+      - 'formal/BorrowChainHeap32.smt2'
+      - '.github/workflows/borrow-chain-heap32.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Prove inductive step and detect unsafe weakened assumptions
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          timeout 60s z3 -smt2 formal/BorrowChainHeap32.smt2 | tee "$RUNNER_TEMP/proof.log"
+          actual="$(grep -Ex 'sat|unsat|unknown' "$RUNNER_TEMP/proof.log")"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat\n')"
+          git diff --exit-code HEAD

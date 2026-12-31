@@ -1,0 +1,24 @@
+name: Sequence index source corpus integrity
+on:
+  pull_request:
+    paths:
+      - 'fixtures/sequence-index-guest-v1/**'
+      - 'tests/sequence-index-guest-v1-source.test.mjs'
+      - '.github/workflows/sequence-index-guest-v1.yml'
+permissions:
+  contents: read
+jobs:
+  source-integrity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/sequence-index-guest-v1-source.test.mjs
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

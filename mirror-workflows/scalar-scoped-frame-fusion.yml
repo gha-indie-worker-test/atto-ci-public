@@ -1,0 +1,29 @@
+name: Scalar scoped frame fusion reference
+on:
+  pull_request:
+    paths:
+      - 'formal/ScalarScopedFrameFusion.*'
+      - '.github/workflows/scalar-scoped-frame-fusion.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ScalarScopedFrameFusion.mjs)" = 8e938e7e3c1b222df69acc20aa785c952d6559f5
+          actual="$(timeout 60s node formal/ScalarScopedFrameFusion.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"admitted":648,"denied":16848,"ok":42,"argTrap":567,"initTrap":39,"mutants":{"drop-arg":324,"caller-slot":81,"skip-init-trap":39,"ignore-mapping":1582}}'
+          git diff --exit-code HEAD --

@@ -1,0 +1,82 @@
+[
+  {
+    "id": "qualified",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": 42
+  },
+  {
+    "id": "prefix",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=new Rectangle(6,7); return r.area; }",
+    "expect": 42
+  },
+  {
+    "id": "fallback",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(0,7); return r.area; }",
+    "expect": 2
+  },
+  {
+    "id": "separate",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); let q=Rectangle::new(0,9); return r.area+q.area; }",
+    "expect": 44
+  },
+  {
+    "id": "earlier-arm",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; self.height=self.width+1; else self.width=1; self.height=2; fi\n        \n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": 42
+  },
+  {
+    "id": "skipped-overflow",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=self.width+9223372036854775807; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": 42
+  },
+  {
+    "id": "missing-path",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x;  fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "never-written",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        \n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "own-rhs",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=self.width; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "forward-read",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=self.height; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "guard",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.height > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "sibling",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; elif self.width > 0 do self.width=1; else self.width=2; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "double",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; self.width=y; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "possible-double",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; fi self.width=1;\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width*self.height;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "after-join",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=self.width+self.area;\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }",
+    "expect": "reject"
+  },
+  {
+    "id": "escape",
+    "source": "// atto-ownership: borrow-default-v1\ndefine class Rectangle as\n    pub final int width;\n    pub final int height;\n    pub final int area;\n    pub constructor(int x, int y) {\n        if x > 0 do self.width=x; else self.width=1; fi\n        if self.width > 1 do self.height=y; else self.height=2; fi\n        self.area=inspect(self);\n    }\nend\npub fnc main(): int { let r=Rectangle::new(6,7); return r.area; }\nfnc inspect(Rectangle r): int { return r.width; }",
+    "expect": "reject"
+  }
+]

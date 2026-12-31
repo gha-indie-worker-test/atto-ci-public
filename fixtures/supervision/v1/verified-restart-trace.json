@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "id": "verified-restart-transaction-v1",
+  "scope": "trusted-host-runtime-registry",
+  "sourceRuntimeExecution": "not-yet-executed",
+  "actions": [
+    {
+      "action": "register",
+      "expectedPhase": "ACTIVE",
+      "generation": 1
+    },
+    {
+      "action": "finalize",
+      "expectedPhase": "FINALIZED",
+      "generation": 1
+    },
+    {
+      "action": "reserve-restart",
+      "expectedPhase": "RESTARTING",
+      "generation": 1
+    },
+    {
+      "action": "stage-replacement",
+      "expectedPhase": "RESTARTING",
+      "replacement": "SPAWNED"
+    },
+    {
+      "action": "acknowledge-admission",
+      "expectedPhase": "RESTARTING",
+      "replacement": "ADMITTED"
+    },
+    {
+      "action": "commit-restart",
+      "expectedPhase": "ACTIVE",
+      "generation": 2
+    },
+    {
+      "action": "finalize",
+      "expectedPhase": "FINALIZED",
+      "generation": 2
+    },
+    {
+      "action": "reserve-restart",
+      "expectedPhase": "RESTARTING",
+      "generation": 2
+    },
+    {
+      "action": "stage-replacement",
+      "expectedPhase": "RESTARTING",
+      "replacement": "SPAWNED"
+    },
+    {
+      "action": "acknowledge-physical-cleanup",
+      "expectedPhase": "RESTARTING",
+      "replacement": "CLEANED"
+    },
+    {
+      "action": "abort-restart",
+      "expectedPhase": "FINALIZED",
+      "generation": 2
+    }
+  ],
+  "expectedTrace": "ACTIVE>FINALIZED>RESTARTING>SPAWNED>ADMITTED>ACTIVE>FINALIZED>RESTARTING>SPAWNED>CLEANED>FINALIZED",
+  "negativeTransitions": [
+    "commit without stage",
+    "commit after stage but before admitted",
+    "abort while spawned",
+    "abort after admitted without cleanup",
+    "commit after close",
+    "wrong scheduler generation",
+    "double admission",
+    "replayed restart reservation",
+    "two logical children staging the same physical ActorId",
+    "two native candidate generations staging the same scheduler slot",
+    "registering a still-staged physical replacement as a separate child",
+    "reusing a physically spawned candidate ActorId after cleanup-backed abort",
+    "reusing the same native scheduler slot and generation after abandoned RESTART",
+    "publishing a READY candidate after the supervisor CONTROL process has closed",
+    "publishing a native candidate whose scheduler readiness vanished after admission"
+  ],
+  "implementations": {
+    "java": "src/test/java/dev/oreslang/runtime/SupervisorChildRegistryTest.java",
+    "native": "tests/native_supervisor_child_registry_test.cpp"
+  },
+  "assumptions": [
+    "The host-provided readiness and cleanup callbacks are truthful.",
+    "Publication and routing exclusion must be established separately by ActorRuntime/native scheduler.",
+    "A registry-only trace does not prove real actor spawning or cleanup."
+  ],
+  "implementationNotes": {
+    "java": "One pending ActorId is reserved by exactly one child; ActorGroup teardown fences commit.",
+    "native": "One physical scheduler slot may be staged by at most one child; panic routing and registry commit publish atomically.",
+    "identityABA": "Physical identity/generation is permanently retired when staging begins, even if admission fails or RESTART is cleaned and aborted.",
+    "controlClose": "A live native bridge must reject a READY replacement if its supervisor CONTROL process has closed.",
+    "readinessRace": "Current host readiness checks are observational; an atomic scheduler/CONTROL publication lease remains a release gate."
+  }
+}

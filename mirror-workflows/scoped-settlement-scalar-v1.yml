@@ -1,0 +1,46 @@
+name: Shared scoped settlement scalar contract
+on:
+  pull_request:
+    paths: ['fixtures/scoped-settlement-scalar-v1/scoped-settlement-truth-table.atto','formal/ScopedSettlementScalar.smt2','.github/workflows/scoped-settlement-scalar-v1.yml']
+  push:
+    branches: [main]
+    paths: ['fixtures/scoped-settlement-scalar-v1/scoped-settlement-truth-table.atto','formal/ScopedSettlementScalar.smt2','.github/workflows/scoped-settlement-scalar-v1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify complete oracle inventory and ordered proof results
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object fixtures/scoped-settlement-scalar-v1/scoped-settlement-truth-table.atto)" = b0cac57dfd9792659b47748e7d73803f661a2dfb
+          test "$(git hash-object formal/ScopedSettlementScalar.smt2)" = 79bd8eb25ddaa2db3ca23c9d32a9daeb12e6bd16
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          const source=readFileSync('fixtures/scoped-settlement-scalar-v1/scoped-settlement-truth-table.atto','utf8');
+          const cases = [...source.matchAll(/if \(settlement\(([0-3]), (true|false), (true|false), (true|false)\) eq ([0-2])\) eq false then\s*return ([0-9]+);/g)];
+          if(cases.length!==32)throw Error("case inventory");
+          const seen=new Set(), failureCodes=new Set();
+          for(const [,r,s,a,d,expected,code] of cases){
+            const key=[r,s,a,d].join('/');
+            if(seen.has(key)||failureCodes.has(code))throw Error("duplicate case");
+            seen.add(key);failureCodes.add(code);
+            const ref=s==='true'?(r==='1'&&a==='true'?1:r==='2'&&d==='true'?2:0):0;
+            if(Number(expected)!==ref||Number(code)<1||Number(code)>32)throw Error("wrong oracle");
+          }
+          if(!/return 42;\s*}\s*$/.test(source))throw Error("missing terminal marker");
+          console.log("SCOPED_SETTLEMENT_SHARED_CORPUS_PASS cases="+seen.size);
+          JS
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 formal/ScopedSettlementScalar.smt2 | tee "$RUNNER_TEMP/results"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff - "$RUNNER_TEMP/results"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

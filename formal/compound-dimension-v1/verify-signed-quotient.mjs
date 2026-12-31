@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const path=fileURLToPath(new URL('./signed-quotient.smt2',import.meta.url));
+const digest=createHash('sha256').update(readFileSync(path)).digest('hex');
+assert.equal(digest,'9434109cca696c0462a765dfd057c1d16ccef545604e2338fef6b6d79c0ec21d');
+const expected=["factor-2-unique UNSAT","unsat","factor-2-quotient-range UNSAT","unsat","factor-2-quotient-sign UNSAT","unsat","factor-2-euclidean-disagrees SAT","sat","factor-3-unique UNSAT","unsat","factor-3-quotient-range UNSAT","unsat","factor-3-quotient-sign UNSAT","unsat","factor-3-euclidean-disagrees SAT","sat","factor-5-unique UNSAT","unsat","factor-5-quotient-range UNSAT","unsat","factor-5-quotient-sign UNSAT","unsat","factor-5-euclidean-disagrees SAT","sat","factor-7-unique UNSAT","unsat","factor-7-quotient-range UNSAT","unsat","factor-7-quotient-sign UNSAT","unsat","factor-7-euclidean-disagrees SAT","sat","factor-8-unique UNSAT","unsat","factor-8-quotient-range UNSAT","unsat","factor-8-quotient-sign UNSAT","unsat","factor-8-euclidean-disagrees SAT","sat","factor-10-unique UNSAT","unsat","factor-10-quotient-range UNSAT","unsat","factor-10-quotient-sign UNSAT","unsat","factor-10-euclidean-disagrees SAT","sat","factor-1000-unique UNSAT","unsat","factor-1000-quotient-range UNSAT","unsat","factor-1000-quotient-sign UNSAT","unsat","factor-1000-euclidean-disagrees SAT","sat","factor-1000000-unique UNSAT","unsat","factor-1000000-quotient-range UNSAT","unsat","factor-1000000-quotient-sign UNSAT","unsat","factor-1000000-euclidean-disagrees SAT","sat"];
+assert.deepEqual(execFileSync('z3',['-smt2',path],{encoding:'utf8',timeout:30000,maxBuffer:65536}).trim().split(/\r?\n/),expected);
+console.log(JSON.stringify({scope:'SIGNED_QUOTIENT_REFERENCE_ONLY',obligations:32,unsat:24,sat:8,proof_sha256:digest,backend_qualification:'NOT_PROVEN'}));

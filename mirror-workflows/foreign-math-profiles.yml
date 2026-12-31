@@ -1,0 +1,90 @@
+name: Foreign Math profile semantics
+on:
+  pull_request:
+    paths:
+      - 'verification/foreign-math-profiles/**'
+      - '.github/workflows/foreign-math-profiles.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  symbolic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y z3
+      - name: Verify exact source and solver transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          z3 --version
+          cd verification/foreign-math-profiles
+          z3 foreign_math_profiles.smt2 > "$RUNNER_TEMP/foreign-math-profiles.txt"
+          diff -u expected.txt "$RUNNER_TEMP/foreign-math-profiles.txt"
+          z3 guarded_magnitude.smt2 > "$RUNNER_TEMP/guarded-magnitude.txt"
+          diff -u expected-guarded-magnitude.txt "$RUNNER_TEMP/guarded-magnitude.txt"
+          sha256sum foreign_math_profiles.smt2 expected.txt
+  host-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compare Java and JS host reference profiles
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          LC_ALL: C.UTF-8
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          java -version
+          node --version
+          cd verification/foreign-math-profiles
+          java -Duser.language=en -Duser.country=US MathProfile.java > "$RUNNER_TEMP/java.csv" 2> "$RUNNER_TEMP/java-counts"
+          node math-profile.mjs > "$RUNNER_TEMP/js.csv" 2> "$RUNNER_TEMP/js-counts"
+          cmp "$RUNNER_TEMP/java.csv" "$RUNNER_TEMP/js.csv"
+          cmp "$RUNNER_TEMP/java-counts" "$RUNNER_TEMP/js-counts"
+          test "$(wc -l < "$RUNNER_TEMP/java.csv")" -eq 1331
+          grep -Fx 'cases=1331 checked_failures=121' "$RUNNER_TEMP/java-counts"
+          printf '%s  %s\n' '5d38a894e10a0a0a2e22ae416c492908a35f5217ab479726b3f357685fb73ba2' "$RUNNER_TEMP/java.csv" | sha256sum -c -
+          sha256sum MathProfile.java math-profile.mjs
+  native-wasm-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang lld
+      - name: Execute native and Wasm references and verify transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          clang --version
+          node --version
+          cd verification/foreign-math-profiles
+          clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined -fsanitize-trap=undefined -fPIC -shared math_profile.c -o "$RUNNER_TEMP/math_profile.so"
+          python3 check_native.py "$RUNNER_TEMP/math_profile.so" > "$RUNNER_TEMP/native.csv"
+          clang --target=wasm32 -std=c11 -Wall -Wextra -Werror -O2 -nostdlib -Wl,--no-entry -Wl,--export=math_wrapping -Wl,--export=math_checked -Wl,--export=math_cell -Wl,--export-memory math_profile.c -o "$RUNNER_TEMP/math_profile.wasm"
+          node check_wasm.mjs "$RUNNER_TEMP/math_profile.wasm" > "$RUNNER_TEMP/wasm.csv"
+          cmp "$RUNNER_TEMP/native.csv" "$RUNNER_TEMP/wasm.csv"
+          test "$(wc -l < "$RUNNER_TEMP/native.csv")" -eq 1331
+          printf '%s  %s\n' '5d38a894e10a0a2e22ae416c492908a35f5217ab479726b3f357685fb73ba2' "$RUNNER_TEMP/native.csv" | sha256sum -c -
+          sha256sum math_profile.c check_native.py check_wasm.mjs

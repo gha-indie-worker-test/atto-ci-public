@@ -1,0 +1,56 @@
+name: Session capacity and issuance (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/session-capacity-issuance.smt2, .github/workflows/session-capacity-issuance.yml]
+  push:
+    branches: [main]
+    paths: [verification/session-capacity-issuance.smt2, .github/workflows/session-capacity-issuance.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact model and named solver transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/session-capacity-issuance.smt2)" = ad00acaf76660c27552f5dcb001d3d6153702359
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/session-capacity-issuance.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          open-preserves-invariant
+          unsat
+          denied-open-neutral
+          unsat
+          last-slot-at-most-one-winner
+          unsat
+          last-id-at-most-one-winner
+          unsat
+          valid-abort-preserves-invariant
+          unsat
+          abort-never-restores-exhausted-issuance
+          unsat
+          full-open-then-abort-consumes-no-id
+          unsat
+          spare-open-abort-orders-agree
+          unsat
+          control-split-check-last-slot
+          sat
+          control-split-check-last-id
+          sat
+          control-abort-reuses-exhausted-id
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --

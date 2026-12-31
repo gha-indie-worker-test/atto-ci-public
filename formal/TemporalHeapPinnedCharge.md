@@ -1,0 +1,5 @@
+# Temporal heap pinned payload accounting (HOST_ONLY)
+
+Atomic per-slot specification for an arbitrary positive extent, arbitrary finite loan capacity, and nonnegative peer byte totals. Logical destroy/STOP must not refund a pinned payload or release physical host loans. Final release from draining refunds exactly the local extent. Peer charges remain unchanged in the local projection. Global STOP folding, physical allocator behavior, machine-width arithmetic, per-loan identity, synchronization, and implementation refinement require separate evidence. This is not guest permission to suspend a critical-state borrow.
+
+Exact local Z3 shared-library execution of blob cbafa08990a3cf936f4e2e35d7d86216d25965ab: eight UNSAT induction/safety obligations and eight SAT witnesses (six operation witnesses and two weakened-refund-rule witnesses). Run z3 -smt2 formal/TemporalHeapPinnedCharge.smt2 and require eight unsat followed by eight sat. Rust, Cranelift, .NET and other backend execution status remains unchanged.

@@ -1,0 +1,51 @@
+name: Composed completion drainage rank (ABSTRACT_MODEL)
+on:
+  pull_request:
+    paths: [verification/composed-drain-rank.smt2, .github/workflows/composed-drain-rank.yml]
+  push:
+    branches: [main]
+    paths: [verification/composed-drain-rank.smt2, .github/workflows/composed-drain-rank.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact solver transcript
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters verification/composed-drain-rank.smt2)" = baa14e7f8a650353ed2a165f44516ebaf6c28ef9
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 verification/composed-drain-rank.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          cat > "$RUNNER_TEMP/expected" <<'EOF'
+          inductive-credit-bound
+          unsat
+          accepted-strict-rank-decrease
+          unsat
+          denied-rank-neutral
+          unsat
+          drained-is-absorbing
+          unsat
+          nonzero-local-rank-has-enabled-settlement
+          unsat
+          rank-bounded-by-three-times-capacity
+          unsat
+          control-publish-retains-reservation
+          sat
+          control-claim-retains-ready
+          sat
+          control-finish-retains-active
+          sat
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
