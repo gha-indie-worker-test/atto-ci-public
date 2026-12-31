@@ -1,0 +1,57 @@
+name: net int division 159eca44
+on:
+  push:
+    branches: ["mirror/net-int-division-159eca44"]
+concurrency:
+  group: mirror/net-int-division-159eca44
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["5d728d5648a73f251772a6df28a5b9b7e3370df2", "159eca445a6786605b780b78a612e50a3d336194"]
+        part: ["managed", "cil", "seq", "match", "guest-result", "task-inline"]
+    env:
+      SIDE: ${{ matrix.side }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: ${{ matrix.side }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: test "$(git rev-parse HEAD)" = "$SIDE"
+      - name: Managed suite
+        if: matrix.part == 'managed'
+        run: |
+          set +e -uo pipefail
+          dotnet run --project verification/Ores.Net.Tests -c Release > /tmp/suite.log 2>&1; rc=$?
+          grep -E 'SUITE_LEDGER|SUITE_FAILED|error ' /tmp/suite.log | sort -u | cut -c1-300; tail -5 /tmp/suite.log | cut -c1-300; echo "SUITE rc=$rc"; exit $rc
+      - name: Direct CIL guests, CoreCLR and NativeAOT
+        if: matrix.part == 'cil'
+        run: |
+          set +e -uo pipefail
+          sudo apt-get install -y -qq clang zlib1g-dev > /dev/null
+          bash scripts/test-cil-guest.sh > /tmp/cil.log 2>&1; rc=$?
+          grep -E '_PASS|FAILED|E_[A-Z_]+:' /tmp/cil.log | cut -c1-200; tail -5 /tmp/cil.log | cut -c1-300; echo "CIL rc=$rc"; exit $rc
+      - name: Other guest scripts
+        if: matrix.part != 'cil' && matrix.part != 'managed'
+        run: |
+          set +e -uo pipefail
+          sudo apt-get install -y -qq clang zlib1g-dev > /dev/null
+          case ${{ matrix.part }} in
+            seq) f=scripts/test-seq-cil-guest.sh;; match) f=scripts/test-match-cil-guest.sh;;
+            guest-result) f="ci/test-guest-result-cil.sh";; task-inline) f="ci/test-task-inline-cil.sh coreclr";;
+          esac
+          bash $f > /tmp/o.log 2>&1; rc=$?
+          grep -E "PASS|FAIL|REJECTED|E_[A-Z_0-9]+:" /tmp/o.log | cut -c1-200 | tail -80; tail -15 /tmp/o.log | cut -c1-300; echo "SCRIPT rc=$rc"; exit $rc
