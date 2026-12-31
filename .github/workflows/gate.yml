@@ -1,0 +1,30 @@
+name: atto-consensus paired test, main against PR 30
+on:
+  push:
+    branches: ['mirror/consensus-paired-*']
+permissions:
+  contents: read
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [main, branch]
+        part: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-cluster/atto-consensus
+          ref: ${{ matrix.side == 'main' && '3d29efaa244e0ee4beeff024bf38ce78174cd669' || 'ea883f8674282fb55c0c9ada3503afbfae36a23d' }}
+          persist-credentials: false
+      - run: cargo test --test paired --no-run
+      - name: Repeat
+        run: |
+          good=0; bad=0
+          end=$((SECONDS + 420))
+          while [ $SECONDS -lt $end ]; do
+            if cargo test --test paired paired_groups > out.txt 2>&1; then good=$((good+1)); else bad=$((bad+1)); grep -A3 panicked out.txt; fi
+          done
+          echo "RESULT ${{ matrix.side }} good=$good bad=$bad"
