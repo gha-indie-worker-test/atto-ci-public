@@ -1,4 +1,4 @@
 # Mirror gate
 
-Runs the pull-request checks of atto-lang/atto-common-source#578 at commit 6d7a19e8be16f0c7a11e3d3ce920324930b3065a.
+Runs the pull-request checks of atto-lang/atto-common-source#578 at commit 380286b9bd1e7491999a7b32f08423a6d7b60718.
 Only the trigger, checkout target and action pins differ from the source workflows.
