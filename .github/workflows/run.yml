@@ -1,0 +1,26 @@
+name: general-actor-migration
+on: push
+permissions: { contents: read }
+env: { LLVM: 471783f69c89b2147dba304141e3c0e4f6e68b19, CRANE: 5d425a1 }
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ['0', '1'], suite: [upgrade, actors] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: '${{ env.LLVM }}', persist-credentials: false, path: llvm }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: feat/general-actor-migration-v1, persist-credentials: false, path: crane }
+      - run: |
+          git -C crane rev-parse HEAD; test "$(git -C llvm rev-parse HEAD)" = $LLVM
+          sudo apt-get update -qq && sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          (cd crane && cargo build --release --locked --bin orescranelift 2>&1 | tail -1)
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          if [ ${{ matrix.suite }} = upgrade ]; then
+            node llvm/tests/general_actor_upgrade_v1.mjs --compiler crane/target/release/orescranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }}
+          else
+            python3 crane/tests/native_nominal_mail_actors.py --compiler $PWD/crane/target/release/orescranelift --native-builder $PWD/llvm/scripts/build-native-source-cli.sh --rounds 2 $([ ${{ matrix.sanitize }} = 1 ] && echo --sanitize)
+          fi
