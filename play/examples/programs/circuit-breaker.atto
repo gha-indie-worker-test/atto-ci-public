@@ -1,0 +1,34 @@
+// Stop calling a failing service after three errors. Probe it once later before closing the circuit.
+// Expect 4. Try replacing `outage = 6` with `outage = 2` to get 2.
+// State machines • circuit breaker
+define enum Circuit as
+  Closed
+  Open
+  HalfOpen
+end
+
+fnc after_failure(Circuit circuit, int failures): Circuit {
+  // A failed probe reopens at once. Otherwise allow three failures.
+  if circuit eq Circuit.HalfOpen || failures >= 3 do return Circuit.Open; fi
+  return Circuit.Closed;
+}
+
+// Simulate one call per tick. The service recovers when tick reaches outage.
+fnc run(Circuit circuit, int tick, int failures, int outage): int {
+  if tick eq 9 do return 0; fi
+  if circuit eq Circuit.Open do
+    stdio.println("skip");
+    return run(Circuit.HalfOpen, tick + 1, failures, outage);
+  fi
+  if tick >= outage do
+    stdio.println("ok");
+    return run(Circuit.Closed, tick + 1, 0, outage);
+  fi
+  stdio.println("fail");
+  return 1 + run(after_failure(circuit, failures + 1), tick + 1, failures + 1, outage);
+}
+
+pub fnc main(): int {
+  val outage = 6;
+  return run(Circuit.Closed, 0, 0, outage);
+}

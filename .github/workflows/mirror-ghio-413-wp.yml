@@ -1,0 +1,29 @@
+name: mirror atto-lang.github.io#413 whitepapers src 27692d34c95e6cae3091401d536073415d795b55
+on:
+  push:
+    branches: ['mirror/ghio-413-*']
+permissions:
+  contents: read
+jobs:
+  validate-publication:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prove exact source tree f8902f18642380d44e6f77108d08a51ea5607013
+        run: |
+          git rm -q --cached .github/workflows/mirror-ghio-413-wp.yml
+          rm .github/workflows/mirror-ghio-413-wp.yml
+          test "$(git write-tree)" = "f8902f18642380d44e6f77108d08a51ea5607013"
+          echo "SOURCE_HEAD=27692d34c95e6cae3091401d536073415d795b55 TREE=f8902f18642380d44e6f77108d08a51ea5607013"
+      - name: Validate white-paper source structure and accessibility metadata
+        run: node scripts/check-whitepapers.mjs
+      - name: Build the actual GitHub Pages Jekyll site
+        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697
+        with:
+          source: ./
+          destination: ./_site
+          verbose: true
+      - name: Verify rendered Jekyll output
+        run: node scripts/check-whitepapers-build.mjs

@@ -1,0 +1,26 @@
+// Check a byte range and two boolean permissions before admitting the transfer.
+// Expect 8. Try replacing `24, 8, 32, true, true` with `24, 8, 32, true, false` to get 0.
+// Std • check a buffer upload
+// Adapted from atto-common-source@4b463d741a47, stdlib/std/compute.atto
+pub fnc compute_buffer_range_fits(int offset, int count, int total): bool {
+  if offset < 0 || count < 0 || total < 0 do return false; fi
+  if offset > total do return false; fi
+  return count <= total - offset;
+}
+
+pub fnc compute_upload_admit(
+  int offset, int length, int buffer_length,
+  bool host_to_device_allowed, bool buffer_is_live
+): bool {
+  if !buffer_is_live do return false; fi
+  if !host_to_device_allowed do return false; fi
+  return compute_buffer_range_fits(offset, length, buffer_length);
+}
+
+pub fnc main(): int {
+  // Policy only. No GPU access or upload occurs.
+  if compute_upload_admit(24, 8, 32, false, true) do return -1; fi
+  if compute_upload_admit(24, 9, 32, true, true) do return -1; fi
+  if compute_upload_admit(24, 8, 32, true, true) do return 8; fi
+  return 0;
+}
