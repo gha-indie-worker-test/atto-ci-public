@@ -1,0 +1,71 @@
+# The checks of atto-lang/atto-spec, run on a pinned commit while that
+# repository's own workflows get no runner.
+name: spec gate
+on:
+  push:
+    branches: [ci/spec-throwable-rulings-20261231]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [conformance, contract-oracle, grammar, naming-lint, resource-accounting, semantic-source-contract, spec-lint, models, formal]
+    name: ${{ matrix.check }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: atto-lang/atto-spec
+          ref: 71a3dfaad7005b7958332b8bb7475fe913b63c72
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Check ${{ matrix.check }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "71a3dfaad7005b7958332b8bb7475fe913b63c72"
+          z() { sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends z3 >/dev/null; }
+          case "${{ matrix.check }}" in
+            conformance)
+              node tools/validate-obligations.mjs
+              node --test tests/obligation-format.test.mjs tests/negative-conformance.test.mjs tests/backend-subsets.test.mjs tests/naming-lint.test.mjs ;;
+            contract-oracle)
+              node --test tests/nested-wrapper-contract.test.mjs
+              node formal/escape-sidecar-trigger-reference-v2.mjs
+              if [ -f conformance/record-capture-delimiter-model.mjs ]; then node conformance/record-capture-delimiter-model.mjs; fi ;;
+            grammar)
+              node tools/check-grammar.mjs
+              node tools/validate-obligations.mjs
+              node tools/generate-grammar-coverage.mjs
+              git diff --exit-code grammar/spec-coverage.json
+              node --test tests/grammar-conformance.test.mjs tests/grammar-spec-coverage.test.mjs tests/grammar-acceptance.test.mjs tests/obligation-format.test.mjs ;;
+            naming-lint)
+              node tools/naming-lint.mjs $(git diff --name-only origin/main...HEAD) ;;
+            resource-accounting)
+              node tests/guarantee-resource-accounting-v1-model.mjs
+              z; z3 -smt2 tests/guarantee-resource-accounting-v1.smt2 > /tmp/actual
+              printf '%s\n' unsat unsat unsat sat unsat unsat | diff -u - /tmp/actual ;;
+            semantic-source-contract)
+              node --check tests/semantic-reconciliation-decisions.test.mjs
+              node --test tests/semantic-reconciliation-decisions.test.mjs ;;
+            spec-lint)
+              python3 tools/spec-lint/verify_raw_checkout.py --self-test
+              python3 tools/spec-lint/verify_raw_checkout.py .
+              cargo test --locked --offline --manifest-path tools/spec-lint/Cargo.toml
+              cargo run --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml -- . ;;
+            models)
+              node --test tests/*.test.mjs ;;
+            formal)
+              node formal/unparenthesized-invocation-terminators-v1.mjs
+              node formal/marker-free-call-evaluation-v1.mjs
+              z; z3 -T:30 formal/marker-free-receiver-resolution-v1.smt2 > /tmp/a
+              printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff -u - /tmp/a
+              z3 -T:30 formal/marker-free-named-binding-order-v1.smt2 > /tmp/b
+              printf '%s\n' unsat unsat unsat unsat sat sat sat | diff -u - /tmp/b ;;
+          esac
