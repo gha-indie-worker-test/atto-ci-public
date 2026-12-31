@@ -1,0 +1,59 @@
+diff --git a/src/main/java/dev/oreslang/runtime/ActorRuntime.java b/src/main/java/dev/oreslang/runtime/ActorRuntime.java
+index 82bfbd07e4..9e5da5655c 100644
+--- a/src/main/java/dev/oreslang/runtime/ActorRuntime.java
++++ b/src/main/java/dev/oreslang/runtime/ActorRuntime.java
+@@ -11334,6 +11334,18 @@ public final class ActorRuntime implements AutoCloseable {
+                     }
+                 }
+             }
++            // TEMP-DIAG
++            for (int pass = 0; pass < 2; pass++) {
++                StringBuilder diag = new StringBuilder("DIAG pass=" + pass + "\n");
++                for (ActorCell<?> cell : snapshot) diag.append("DIAG ").append(cell.diag()).append('\n');
++                if (pass == 0) for (var e : Thread.getAllStackTraces().entrySet()) {
++                    diag.append("DIAG T ").append(e.getKey().getName()).append(' ').append(e.getKey().getState()).append('\n');
++                    int n = 0;
++                    for (var f : e.getValue()) if (n++ < 14) diag.append("DIAG    at ").append(f).append('\n');
++                }
++                System.err.print(diag);
++                try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
++            }
+             throw new IllegalStateException(
+                     "ActorRuntime close did not observe full actor termination/carrier exit: "
+                             + stillRunning.size() + " actor(s) still running, dispatchersTerminated="
+@@ -12684,6 +12696,23 @@ public final class ActorRuntime implements AutoCloseable {
+             if (failure instanceof LinkageError fatal) throw fatal;
+         }
+ 
++        private String diag() {
++            synchronized (lifecycleLock) {
++                return ref.id() + " type=" + codeActorType + " kind=" + kind + " parent=" + (parent == null ? "-" : parent.ref.id().toString())
++                    + " finalized=" + finalized + " stopped=" + stopped.get() + " closing=" + sourceSchedulerClosing
++                    + " closeFinished=" + sourceSchedulerCloseFinished + " closeFail=" + sourceSchedulerCloseFailure
++                    + " cleanupPending=" + sourceStopCleanupPending + " cleanupActive=" + sourceStopCleanupActive
++                    + " aborted=" + sourceStopCleanupAborted + " revPending=" + pendingOperationRevocationPending
++                    + " futNotif=" + pendingStopFutureNotifications + " drainNotif=" + pendingStopDrainNotifications
++                    + " childStops=" + pendingChildStopDispatches + " cleanupFut=" + pendingCleanupFutures
++                    + " turns=" + activeTurns + " scheduled=" + scheduled.get() + " carrier=" + carrierActive
++                    + " owner=" + carrierOwnerThread + " asyncSend=" + activeAsyncSendAdmissions
++                    + " graceful=" + gracefulTeardownPending + " children=" + children.size()
++                    + " sched=" + (sourceScheduler != null) + " quiescent=" + (sourceScheduler == null ? "-" : "" + sourceScheduler.actorStopPhysicallyQuiescent())
++                    + " running=" + continuationLedger.snapshot().running() + " cause=" + ref.terminationCause.get();
++            }
++        }
++
+         private void finalizeStopLocked() {
+             if (finalized
+                     || sourceSchedulerClosing
+diff --git a/src/main/java/dev/oreslang/runtime/OresContext.java b/src/main/java/dev/oreslang/runtime/OresContext.java
+index 5c16d476b7..636e635be7 100644
+--- a/src/main/java/dev/oreslang/runtime/OresContext.java
++++ b/src/main/java/dev/oreslang/runtime/OresContext.java
+@@ -808,6 +808,7 @@ public final class OresContext implements AutoCloseable {
+             // Physical retirement is incomplete: reject new output without
+             // waiting for (or re-entering) the potentially blocked sink.
+             // Quarantine retains the context, native I/O, actors, and worker.
++            incomplete.printStackTrace(); // TEMP-DIAG
+             Throwable finalFailure = incomplete;
+             finalFailure = sealBufferedOutput(finalFailure, asyncStdio, asyncStderr);
+             // A blocked async writer owns PrintWriter's monitor; do not re-enter
