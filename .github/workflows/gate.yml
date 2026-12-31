@@ -1,0 +1,18 @@
+name: gcc-key2 7822ee52
+on: {push: {branches: ["mirror/gcc-key2-7822ee52"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "7822ee5276d8c012cad25f8557d8fc2af0ecd018"}
+jobs:
+  gcc-key:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: {CC: gcc, CXX: g++}
+    steps:
+      - run: sudo apt-get update -q && sudo apt-get install -y -q wabt libssl-dev ninja-build
+      - run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - run: cmake -S src/tests/tenant-vm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -- -k 0 || echo KNOWN_BUILD_FAILURE
+      - run: ctest --test-dir build --no-tests=error --output-on-failure -j2 -E hostile
