@@ -1,0 +1,24 @@
+name: cranelift-state-guards
+on: push
+permissions: { contents: read }
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { part: [profile, rest] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 1c090830f85c7a909e2f79df07e3c3efc91520d5, persist-credentials: false }
+      - run: |
+          test "$(git rev-parse HEAD)" = 1c090830f85c7a909e2f79df07e3c3efc91520d5
+          set +e; bad=0
+          if [ ${{ matrix.part }} = profile ]; then
+            rustfmt --edition 2024 --check tests/actor_scalar_profile_v1.rs || bad=1
+            cargo clippy --locked --lib --test actor_scalar_profile_v1 -- -D warnings > l 2>&1 || { grep -A1 '^error' l | head -20; ! grep -q 'actor_scalar_profile_v1' l || bad=1; }
+            cargo test --locked --test actor_scalar_profile_v1 2>&1 | tail -45; [ ${PIPESTATUS[0]} = 0 ] || bad=1
+          else
+            cargo test --locked --no-fail-fast > t 2>&1; rc=$?; echo "full rc=$rc"; [ $rc = 0 ] || bad=1
+            grep -E '^test result|FAILED|panicked' t | sort | uniq -c | sort -rn | head -40
+            grep -E '^test result' t | awk '{p+=$4; f+=$6} END {print "TOTAL passed="p" failed="f}'
+          fi
+          exit $bad
