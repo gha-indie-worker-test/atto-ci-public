@@ -1,9 +1,9 @@
 name: "cranelift split: full suite, guests, actors"
 on:
   push:
-    branches: ["mirror/cranelift-split-20261231"]
+    branches: ["mirror/cranelift-plain-modules-20261231"]
 concurrency:
-  group: cranelift-split
+  group: cranelift-plain-modules
   cancel-in-progress: true
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["c5b7919fe38c1a0388d6bedf123bb307c751cf40"]
+        side: ["f99409e799ed7187dc5f1fd18ad9ab8d920674cb"]
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -59,11 +59,11 @@ jobs:
         merge: [""]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: c5b7919fe38c1a0388d6bedf123bb307c751cf40, path: cranelift, fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: f99409e799ed7187dc5f1fd18ad9ab8d920674cb, path: cranelift, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.llvm, ref: d59e18ef6a2751339d75704467c596ab7ba06dff, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 562a3c29a9158f15c44ca1623e5805cb43fbf123, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: 9265a526fca7ae26a689907a842f929a0d59747a, path: common, persist-credentials: false }
       - name: Build
         run: |
           set -euo pipefail
@@ -80,8 +80,7 @@ jobs:
       - name: Library guests
         if: always()
         run: |
-          printf 'cranelift\t%s\t{out}\tstdout\n' "$PWD/cranelift/scripts/compile-nominal-aot.sh {compiler} {src} {out}" >> common/contracts/stdlib-guests-v1/backends.tsv
-          (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "$COMPILER" --revision local --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
+          (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "sh $PWD/cranelift/scripts/compile-nominal-aot.sh $COMPILER" --revision local --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
           echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l) pass"
           awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"
           test -s "$RUNNER_TEMP/guests.tsv"
