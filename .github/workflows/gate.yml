@@ -1,56 +1,39 @@
-name: rs overflow gate
+name: llvm uncaught failure runs defers
 on:
   push:
-    branches: [mirror/rs-overflow]
+    branches: ["mirror/llvm-uncaught-defer"]
 permissions:
   contents: read
 jobs:
-  test:
+  suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
-        side: [cand, base]
-        shard: [lib, node, 0, 1, 2, 3, 4]
+        side: ["007e8feaf0bd47d2f70c47bc0839488f3302d47e", "10231db02ed34f96d66e919209cb1b364a7a9550"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: atto-lang/atto-source.rs
-          ref: ${{ matrix.side == 'cand' && 'f297fc855b55140689dd7483516ab592a5385010' || 'e26f488fc2a4f40f731d747f26b2799a6cde15ed' }}
+          repository: atto-lang/atto-source.llvm
+          ref: ${{ matrix.side }}
           persist-credentials: false
-      - run: |
-          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
-          rustup default 1.85.1
-          node --version
-      - name: run
-        env:
-          SHARD: ${{ matrix.shard }}
-          RUST_MIN_STACK: "16777216"
-          CARGO_INCREMENTAL: "0"
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > cfg.log
+          cmake --build build --parallel 4 > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - name: Full ctest
         run: |
           set +e
           mkdir -p out
-          case "$SHARD" in
-            lib) cargo test --locked --no-fail-fast --lib --bins > out/log.txt 2>&1; echo "exit $?" ;;
-            node)
-              cargo build --locked --bin attoc > out/log.txt 2>&1 || { tail -40 out/log.txt; exit 1; }
-              mkdir -p target/release; cp target/debug/attoc target/release/attoc
-              export ATTOC=$PWD/target/debug/attoc
-              ls tests/*.mjs | xargs -P 4 -I{} sh -c 'timeout 180 node --test {} > "out/$(basename {}).log" 2>&1; echo "{} rc=$?"' | sort > out/node.txt
-              cat out/node.txt ;;
-            *)
-              args=$(ls tests/*.rs | awk -v s=$SHARD 'NR%5==s{sub("tests/","");sub("\\.rs$","");printf "--test %s ",$0}')
-              cargo test --locked --no-fail-fast $args > out/log.txt 2>&1; echo "exit $?" ;;
-          esac
-          grep -hE '^test .* \.\.\. (FAILED|ok)|^error' out/log.txt | sort > out/tests.txt
-          grep -E 'FAILED|^error' out/tests.txt
-          wc -l out/tests.txt
-          df -h / | tail -1
+          ctest --test-dir build --timeout 240 --parallel 4 --output-on-failure > out/ct.log 2>&1
+          grep -E 'tests passed|tests failed' out/ct.log
+          grep -oE 'Test +#[0-9]+: .*' out/ct.log | sed -E 's/Test +#[0-9]+: //; s/ +[0-9.]+ sec.*//' | sort > out/tests.txt
+          sed -n '/The following tests FAILED/,$p' out/ct.log | head -60
+          ctest --test-dir build -R native_defer_uncaught_failure --output-on-failure | tail -5
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: out-${{ matrix.side }}-${{ matrix.shard }}
+          name: out-${{ matrix.side }}
           path: out
