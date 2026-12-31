@@ -1,0 +1,24 @@
+name: llvm-migration-blocks
+on: push
+permissions: { contents: read }
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: c0f46e7527744e1ccb5fc03b81caeee071e7efe9, persist-credentials: false }
+      - name: Build and run the gates
+        run: |
+          test "$(git rev-parse HEAD)" = c0f46e7527744e1ccb5fc03b81caeee071e7efe9
+          sudo apt-get update -qq && sudo apt-get install -y clang llvm-dev cmake ninja-build >/dev/null
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc --parallel 4 | tail -2
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang CXX=clang++
+          set +e; bad=0
+          for g in atto-actor-migration-v1 atto-actor-upgrade-check-v1 atto-receive-actormail-v1 atto-deploy-control-v1 atto-actor-hot-deploy-v1; do
+            timeout 1200 scripts/test-$g.sh >"$RUNNER_TEMP/$g" 2>&1; rc=$?; echo "GATE $g rc=$rc"
+            grep -a '^\(O[02] \)\?ATTO_.*\(PASS\|FAIL\)' "$RUNNER_TEMP/$g" | tail -18 | cut -c1-220
+            [ $rc = 0 ] || { bad=1; tail -30 "$RUNNER_TEMP/$g" | cut -c1-300; }
+          done
+          exit $bad
