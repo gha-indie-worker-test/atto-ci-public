@@ -1,0 +1,40 @@
+name: mirror several processes llvm 364004bf deploy bf6f313e papers 8e1a0027
+on: {push: {branches: ['mirror/deploy-fleet-*']}}
+permissions: {contents: read}
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-deploy.rs, ref: bf6f313eaf2c673eec45568671b538a534b2e7ab, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = bf6f313eaf2c673eec45568671b538a534b2e7ab && echo SOURCE_HEAD=bf6f313eaf2c673eec45568671b538a534b2e7ab
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  papers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-lang.github.io, ref: 8e1a0027896c1d9a54c823b5ff41911e3645621e, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = 8e1a0027896c1d9a54c823b5ff41911e3645621e && echo SOURCE_HEAD=8e1a0027896c1d9a54c823b5ff41911e3645621e
+      - run: node scripts/check-whitepapers.mjs
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697
+        with: {source: ./, destination: ./_site}
+      - run: node scripts/check-whitepapers-build.mjs
+  gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: 364004bf5f87fe8f45ef643432e4a570497e97b8, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = 364004bf5f87fe8f45ef643432e4a570497e97b8 && echo SOURCE_HEAD=364004bf5f87fe8f45ef643432e4a570497e97b8
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-deploy.rs, ref: bf6f313eaf2c673eec45568671b538a534b2e7ab, path: _deploy, persist-credentials: false}
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang llvm-dev cmake ninja-build
+          cargo build --locked --manifest-path _deploy/cli/Cargo.toml --target-dir "$RUNNER_TEMP/deploy" & cli=$!
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          wait $cli
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            timeout 300 scripts/test-atto-deploy-control-v1.sh 2>&1 | tee "$RUNNER_TEMP/control.log"
+          grep -q '^ATTO_DEPLOY_CONTROL_V1_GATE_PASS .* cli=executed$' "$RUNNER_TEMP/control.log"
