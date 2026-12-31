@@ -1,0 +1,31 @@
+name: Cranelift logical receive admission (host only)
+on:
+  pull_request:
+    paths:
+      - 'src/receive_admission_v1.rs'
+      - 'src/lib.rs'
+      - '.github/workflows/receive-admission-host-v1.yml'
+permissions:
+  contents: read
+jobs:
+  host-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compile exact byte-identical reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters 'src/receive_admission_v1.rs')" = "$(git rev-parse 'HEAD:src/receive_admission_v1.rs')"
+          test "$(git hash-object --no-filters 'src/receive_admission_v1.rs')" = '59e7360fcc358fb2272f375a7b329d489cf0e290'
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" 'src/receive_admission_v1.rs' -o "$RUNNER_TEMP/admission"
+            timeout 30 "$RUNNER_TEMP/admission" --nocapture
+          done

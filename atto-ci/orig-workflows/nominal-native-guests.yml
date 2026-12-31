@@ -1,0 +1,32 @@
+name: Nominal native guests
+on:
+  pull_request:
+    paths: ['src/**','Cargo.*','tests/native_nominal_identity.py','.github/workflows/nominal-native-guests.yml']
+  push:
+    branches: [main]
+    paths: ['src/**','Cargo.*','tests/native_nominal_identity.py','.github/workflows/nominal-native-guests.yml']
+permissions:
+  contents: read
+jobs:
+  guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run emitted guests against the pinned native record and array runtime
+        env:
+          # A commit of atto-source.llvm#2629. Move this to main once it has merged.
+          RUNTIME_COMMIT: a7c49ca6602071e7004e4708a5546ee370987a4d
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/native"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$RUNTIME_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = "$RUNTIME_COMMIT"
+          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD -- src/main/cpp/oreslang/runtime
+          cargo build --locked --bin orescranelift
+          runtime="$RUNNER_TEMP/native/src/main/cpp/oreslang/runtime"
+          python3 tests/native_nominal_identity.py --compiler target/debug/orescranelift --runtime "$runtime"
+          python3 tests/native_nominal_identity.py --compiler target/debug/orescranelift --runtime "$runtime" --sanitize
