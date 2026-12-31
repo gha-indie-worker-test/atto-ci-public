@@ -1,0 +1,75 @@
+name: "582 Canonical stdlib byte identity (not guest execution)"
+on:
+  push:
+    branches: ["mirror/common-582-guests"]
+permissions:
+  contents: read
+jobs:
+  byte-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 061cbbc8793b51c4c9c702d5bc97617ab96b3d5f
+          persist-credentials: false
+      - name: Verify exact source checkout
+        env:
+          EXPECTED_HEAD: 061cbbc8793b51c4c9c702d5bc97617ab96b3d5f
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Test canonical byte-copy and source ABI contracts (not guest execution)
+        run: node --test tests/canonical-stdlib-bytes.test.mjs tests/byte_buffer_source_contract.test.mjs tests/alloc_core_std_source.test.mjs
+      - name: UTF-8 64-bit arithmetic SMT (NOT Atto guest)
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y z3
+          printf 'unsat\nunsat\nunsat\nsat\nsat\n' > /tmp/atto-utf8.expected
+          z3 -T:60 verification/formal/alloc-utf8-encoding-v1.smt2 | diff -u /tmp/atto-utf8.expected -
+      - name: UTF-8 cursor progress SMT (NOT Atto guest)
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/formal/Utf8CursorProgress.smt2)" = 3940bec6490c0e4b4404e9d9fca3e91b67d5780f
+          printf '%s\n' unsat unsat unsat sat sat > "$RUNNER_TEMP/cursor.expected"
+          z3 -T:60 verification/formal/Utf8CursorProgress.smt2 | diff -u "$RUNNER_TEMP/cursor.expected" -
+      - name: Rust host-only endian/range reference (NOT Atto guest)
+        run: |
+          rustc --version
+          rustc --edition=2021 --test -D warnings tests/byte_buffer_reference.rs -o /tmp/atto-byte-buffer-reference
+          /tmp/atto-byte-buffer-reference
+      - name: Arena alignment arithmetic reference (NOT Atto guest)
+        run: |
+          rustc --edition=2021 --test -D warnings tests/arena_alignment_reference.rs -o "$RUNNER_TEMP/atto-arena-alignment-reference"
+          "$RUNNER_TEMP/atto-arena-alignment-reference"
+      - name: Stdlib backend profiles (Rust, host-only, NOT Atto guest)
+        run: |
+          rustc --edition=2021 --test -D warnings tests/stdlib_profiles.rs -o /tmp/atto-stdlib-profiles
+          /tmp/atto-stdlib-profiles
+      - name: Profile-aware vendoring and immutable source lock regressions
+        run: |
+          set -euo pipefail
+          T=tools/atto-stdlib/Cargo.toml
+          cargo test --locked --manifest-path "$T"
+          cargo clippy --locked --manifest-path "$T" --all-targets -- -D warnings
+          cargo fmt --manifest-path "$T" --check
+          cargo run --locked --manifest-path "$T" -- profile --backend mini --upstream . --revision HEAD > "$RUNNER_TEMP/mini-profile.json"
+          cargo run --locked --manifest-path "$T" -- profile --backend llvm --upstream . --revision HEAD > "$RUNNER_TEMP/llvm-profile.json"
+      - name: Guest runner and guest coverage (host-only, runs no compiler)
+        run: |
+          set -euo pipefail
+          T=tools/atto-guests/Cargo.toml
+          cargo fmt --manifest-path "$T" --check
+          cargo clippy --locked --manifest-path "$T" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$T"
+          # Raise the minimum when guests are added; it must not go down.
+          cargo run --locked --manifest-path "$T" -- coverage --min 24
+      - name: Shared C++20 allocator host test (NOT Atto guest)
+        run: |
+          cmake -S native -B /tmp/atto-common-native -DATTO_COMMON_SANITIZERS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build /tmp/atto-common-native --parallel 2
+          ctest --test-dir /tmp/atto-common-native --output-on-failure

@@ -1,0 +1,23 @@
+name: "582 Shared JVM LLVM guest source identity"
+on:
+  push:
+    branches: ["mirror/common-582-guests"]
+permissions:
+  contents: read
+jobs:
+  fixture-identity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 061cbbc8793b51c4c9c702d5bc97617ab96b3d5f
+          persist-credentials: false
+      - name: Format and lint Rust guest fixture identity gate
+        run: |
+          cargo fmt --manifest-path tools/http-fixture-identity/Cargo.toml -- --check
+          cargo clippy --manifest-path tools/http-fixture-identity/Cargo.toml --all-targets -- -D warnings
+      - name: Test Rust guest fixture identity gate
+        run: cargo test --manifest-path tools/http-fixture-identity/Cargo.toml
+      - name: Verify canonical guest source blob
+        run: cargo run --manifest-path tools/http-fixture-identity/Cargo.toml -- --root .

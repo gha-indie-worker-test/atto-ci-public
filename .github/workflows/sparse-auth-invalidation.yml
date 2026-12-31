@@ -1,0 +1,35 @@
+name: "582 Sparse authorization invalidation reference"
+on:
+  push:
+    branches: ["mirror/common-582-guests"]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 061cbbc8793b51c4c9c702d5bc97617ab96b3d5f
+          persist-credentials: false
+      - name: Verify exact source
+        env:
+          EXPECTED: 061cbbc8793b51c4c9c702d5bc97617ab96b3d5f
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute reference model and negative tests
+        run: node --test tests/sparse-auth-invalidation-v1.test.mjs
+      - name: Execute SQLite transactional reclamation fixture
+        run: node --test tests/sparse-auth-reclamation-sqlite-v1.test.mjs
+      - name: Execute unsigned storage and process-kill recovery tests
+        run: node --test tests/sparse-auth-u64-crash-v1.test.mjs
+      - name: Execute strong-mode transactional authorization fence
+        run: node --test tests/sparse-auth-commit-fence-v1.test.mjs
+      - name: Execute authenticated effect receipt fixture
+        run: node --test tests/auth-receipt-v1.test.mjs
+      - name: Execute signing key rotation and nonce isolation fixture
+        run: node --test tests/auth-key-rotation-v1.test.mjs

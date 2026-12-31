@@ -1,0 +1,29 @@
+name: "582 Random range finite reference (HOST_ONLY)"
+on:
+  push:
+    branches: ["mirror/common-582-guests"]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 061cbbc8793b51c4c9c702d5bc97617ab96b3d5f
+          persist-credentials: false
+      - name: Exact head reference tests
+        env:
+          EXPECTED_HEAD: 061cbbc8793b51c4c9c702d5bc97617ab96b3d5f
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          git rev-parse 'HEAD^{tree}'
+          rustc --version
+          rustc --edition=2021 -D warnings --test contracts/v1/random_range_v1.rs -o "$RUNNER_TEMP/random-range-test"
+          "$RUNNER_TEMP/random-range-test" --nocapture
+          echo EVIDENCE_SCOPE=HOST_ONLY
+          echo GUEST_CONFORMANCE=NOT_EXECUTED
