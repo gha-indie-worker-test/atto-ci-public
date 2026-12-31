@@ -1,0 +1,15 @@
+name: mirror atab-conformance 8c02f717
+on: {push: {branches: ["mirror/atab-conformance-8c02f717"]}}
+permissions: {contents: read}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: echo SOURCE_SHA=8c02f717da5ada722265b5f0bcf82707ce9fc6e2
+      - run: |
+          git init -q runtime && cd runtime && git remote add origin https://github.com/atto-lang/atto-source.llvm
+          git sparse-checkout set src/main/cpp/oreslang/runtime
+          git fetch -q --depth 1 --filter=blob:none origin b5f7adb2d2e394cc9761e62b113a2b99ae875f63 && git checkout -q FETCH_HEAD
+      - run: ATTO_LLVM_SOURCE=$PWD/runtime cargo test --test tenant_vm -- --ignored --nocapture
