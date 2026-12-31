@@ -1,0 +1,35 @@
+name: "cranelift generics library guests"
+on:
+  push:
+    branches: ["mirror/cranelift-generics-library-20261231"]
+concurrency:
+  group: cranelift-generics-library
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: c619702b8c94fcbc3f1bbbbc345a3944105dcc1e, path: cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: d59e18ef6a2751339d75704467c596ab7ba06dff, path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: 81f98065748a330ceee82d3aa358f241e2dc7e1b, path: common, persist-credentials: false }
+      - name: Identity script and library guests
+        run: |
+          set -uo pipefail
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          export ATTO_NATIVE_RUNTIME="$PWD/llvm/src/main/cpp/oreslang/runtime"
+          (cd cranelift && cargo build --locked --release) || exit 1
+          (cd common && cargo build --release --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests") || exit 1
+          compiler="$PWD/cranelift/target/release/orescranelift"
+          rc=0
+          PYTHONDONTWRITEBYTECODE=1 python3 cranelift/tests/native_nominal_identity.py --compiler "$compiler" --runtime "$ATTO_NATIVE_RUNTIME" --sanitize || rc=1
+          printf 'cranelift\t%s\t{out}\tstdout\n' "$PWD/cranelift/scripts/compile-nominal-aot.sh {compiler} {src} {out}" >> common/contracts/stdlib-guests-v1/backends.tsv
+          (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "$compiler" --revision c619702b8c94fcbc3f1bbbbc345a3944105dcc1e --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || true
+          echo "GUESTS $(grep -c '	pass	' "$RUNNER_TEMP/guests.tsv") pass of $(grep -vc '^#\|^unit' "$RUNNER_TEMP/guests.tsv")"
+          grep -v '^#\|	pass	' "$RUNNER_TEMP/guests.tsv" | sed 's/^/GUEST /'
+          exit $rc
