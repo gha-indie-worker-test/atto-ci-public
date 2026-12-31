@@ -1,0 +1,46 @@
+name: llvm ctest, stack vs main
+on:
+  push:
+    branches: ["mirror/llvm-stack-r2"]
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [main, loops, general]
+        shard: [1, 2, 3]
+        include:
+          - { side: main, ref: 26b841f3f92dea2be5197691bc8628f33fceb77d }
+          - { side: loops, ref: 3813bec48c1fc051e310778d3cac0f8a2ca69326 }
+          - { side: general, ref: db03f50b4d77f02e8f1dfb204f59bdd23a50e883 }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3
+      - name: Build and run this shard
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
+          mkdir -p out
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > out/configure.log 2>&1 || { tail -40 out/configure.log; exit 1; }
+          cmake --build build --parallel 4 > out/build.log 2>&1 || { grep -E "error|Error" out/build.log | head -40; exit 1; }
+          ctest --test-dir build -I ${{ matrix.shard }},,3 --timeout 240 --parallel 4 --output-on-failure --output-junit "$PWD/out/junit.xml" > out/ctest.log 2>&1
+          echo "ctest=$?" | tee out/rc
+          grep -E "tests passed|tests failed" out/ctest.log
+          perl -0ne 'while(/<testcase name="([^"]*)"[^>]*status="([^"]*)"/g){print "$1\t$2\n"}' out/junit.xml | LC_ALL=C sort > out/tests.tsv
+          cut -f2 out/tests.tsv | sort | uniq -c
+          exit "$(sed s/ctest=// out/rc)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ matrix.side }}-${{ matrix.shard }}
+          path: out/
+          retention-days: 3
