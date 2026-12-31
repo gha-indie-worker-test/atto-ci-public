@@ -1,0 +1,71 @@
+name: native-guards 3fe072a0
+on: {push: {branches: ["mirror/native-guards-3fe072a0"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "3fe072a0428780455fa271b11c7f5bb3660b5c51"}
+jobs:
+  tenant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: gcc, cc: gcc, cxx: g++, opt: ""}
+          - {name: clang, cc: clang, cxx: clang++, opt: ""}
+          - {name: asan-ubsan, cc: clang, cxx: clang++, opt: "-DTENANT_VM_SANITIZE=ON"}
+          - {name: tsan, cc: clang, cxx: clang++, opt: "-DTENANT_VM_TSAN=ON"}
+    steps:
+      - run: sudo apt-get update -q && sudo apt-get install -y -q wabt libssl-dev ninja-build && sudo sysctl -w vm.mmap_rnd_bits=28
+      - &src
+        run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - env: {CC: "${{ matrix.cc }}", CXX: "${{ matrix.cxx }}"}
+        run: cmake -S src/tests/tenant-vm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ matrix.opt }} && cmake --build build
+      - run: ctest --test-dir build --no-tests=error --output-on-failure -j2
+  scheduler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: gcc, cc: gcc, cxx: g++, f: "-O2"}
+          - {name: clang, cc: clang, cxx: clang++, f: "-O2"}
+          - {name: asan-ubsan, cc: clang, cxx: clang++, f: "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"}
+          - {name: tsan, cc: clang, cxx: clang++, f: "-O1 -g -fsanitize=thread"}
+    steps:
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - *src
+      - name: Build and run the scheduler and upgrade gate tests
+        working-directory: src
+        env: {CC: "${{ matrix.cc }}", CXX: "${{ matrix.cxx }}", F: "${{ matrix.f }}"}
+        run: |
+          set -euo pipefail
+          W="-Wall -Wextra -Wpedantic -Werror -UNDEBUG -pthread -Isrc/main/cpp"
+          R=src/main/cpp/oreslang/runtime; rc=0
+          for t in native_actor_scheduler_io_test native_actor_panic_admission_test; do $CC -std=c11 $F $W tests/$t.c $R/NativeActorScheduler.c -o /tmp/$t; done
+          for t in native_actor_hot_upgrade_gate_test native_actor_code_execution_test native_actor_hot_upgrade_reentrancy_test native_actor_hot_upgrade_multi_lease_test; do $CXX -std=c++20 $F $W tests/$t.cpp -o /tmp/$t; done
+          for i in 1 2 3 4 5; do for t in /tmp/native_actor_*_test; do timeout 120 $t >/tmp/log 2>&1 && echo "PASS $i $(basename $t)" || { rc=1; echo "FAIL $i $(basename $t)"; tail -40 /tmp/log; }; done; done; exit $rc
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang-19 libclang-rt-19-dev llvm-19-dev llvm-19-tools cmake ninja-build build-essential libssl-dev libffi-dev zlib1g-dev python3
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+      - *src
+      - run: |
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config-19 --cmakedir)" -DORE_CLANG=/usr/lib/llvm-19/bin/clang -DORE_CLANGXX=/usr/lib/llvm-19/bin/clang++
+          cmake --build build --target oreslang-llvmc oreslang-source-continuation-aot-test-build -j4
+      - run: ctest --test-dir build --no-tests=error --output-on-failure -R '^native_source_continuation_aot$' --repeat until-fail:5
+      - name: Rust source actor driver, unit tests and compiled guests
+        if: always()
+        working-directory: src
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 --test -D warnings tests/source_actor_e2e.rs -o /tmp/unit && /tmp/unit
+          rustc --edition=2021 -O -D warnings tests/source_actor_e2e.rs -o /tmp/e2e
+          /tmp/e2e --compiler ../build/oreslang-llvmc --clang /usr/lib/llvm-19/bin/clang --root "$PWD"
+          git diff --exit-code HEAD --
