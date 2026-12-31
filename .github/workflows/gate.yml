@@ -1,0 +1,40 @@
+name: mirror atto-source.llvm deploy control src 1b8dece4a9ff5c681964abfe8d11d87e93a43baf
+on:
+  push:
+    branches: ['mirror/llvm-deploy-control-*']
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Prove the source tree matches 1b8dece4a9ff5c681964abfe8d11d87e93a43baf
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm.git 1b8dece4a9ff5c681964abfe8d11d87e93a43baf
+          git diff --exit-code --stat 1b8dece4a9ff5c681964abfe8d11d87e93a43baf HEAD -- . ':(exclude).github/workflows'
+          echo "SOURCE_HEAD=1b8dece4a9ff5c681964abfe8d11d87e93a43baf matches"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-deploy.rs, ref: ee025d0b01e01ca32c98ebf08e5847a94c9f94a0, path: _deploy, persist-credentials: false}
+      - name: CLI tests
+        run: |
+          set -euo pipefail
+          cd _deploy && test "$(git rev-parse HEAD)" = ee025d0b01e01ca32c98ebf08e5847a94c9f94a0
+          cargo test --locked --workspace --target-dir "$RUNNER_TEMP/deploy"
+          cargo build --locked --manifest-path cli/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+      - name: Build the compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev cmake ninja-build >/dev/null
+          for cc in gcc clang; do for t in '' -DATTO_DEPLOY_CONTROL_TESTING; do
+            $cc -std=c11 -Wall -Wextra -Werror -pedantic $t -Isrc/main/cpp -c src/main/cpp/oreslang/runtime/AttoDeployControlV1.c -o /dev/null; done; done
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc --parallel 4 | tail -3
+      - name: Deploy to a running process with the CLI
+        run: |
+          set -euo pipefail
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/debug/atto-deploy" timeout 300 scripts/test-atto-deploy-control-v1.sh | tee control.log
+          grep -q '^ATTO_DEPLOY_CONTROL_V1_GATE_PASS .* cli=executed$' control.log
