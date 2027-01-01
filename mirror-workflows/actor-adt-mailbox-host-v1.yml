@@ -1,0 +1,33 @@
+name: NET typed ADT host mailbox
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorAdtMailboxV1.cs'
+      - 'runtime/Ores.Net.Runtime/ActorAdtScopedReplayMailboxV1.cs'
+      - 'runtime/Ores.Net.Runtime/ActorMailbox.cs'
+      - 'runtime/Ores.Net.Runtime/ActorAdtDataWireV1.cs'
+      - 'verification/ActorAdtMailboxV1Smoke/**'
+      - '.github/workflows/actor-adt-mailbox-host-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-adt-mailbox-host-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  managed:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: '10.0.x'
+      - run: |
+          set -euo pipefail
+          git rev-parse HEAD HEAD^{tree}
+          dotnet run --project verification/ActorAdtMailboxV1Smoke/ActorAdtMailboxV1Smoke.csproj -c Release

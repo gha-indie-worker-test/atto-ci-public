@@ -1,0 +1,26 @@
+; One-step inductive invariant for abstract child-count scope.
+; No claim about child identity, scheduler or machine integer overflow.
+(set-logic QF_LIA)
+(declare-const live Int)
+(declare-const closing Bool)
+(declare-const disposed Bool)
+; action: 0 spawn, 1 finish, 2 cancel, 3 dispose, 4 rejected/noop
+(declare-const action Int)
+(define-fun inv ((n Int) (c Bool) (d Bool)) Bool (and (>= n 0) (=> d (and c (= n 0)))))
+(define-fun live2 () Int (ite (and (= action 0) (not closing)) (+ live 1) (ite (and (= action 1) (> live 0)) (- live 1) live)))
+(define-fun closing2 () Bool (or closing (= action 2)))
+(define-fun disposed2 () Bool (or disposed (and (= action 3) closing (= live 0))))
+(assert (inv live closing disposed))
+(assert (and (>= action 0) (<= action 4)))
+(push)
+(assert (not (inv live2 closing2 disposed2)))
+(check-sat)
+(pop)
+(push)
+; Mutation: dispose when closing, without joining.
+(assert (= action 3))
+(assert closing)
+(assert (> live 0))
+(assert (not (inv live2 closing2 (or disposed (and (= action 3) closing)))))
+(check-sat)
+(pop)

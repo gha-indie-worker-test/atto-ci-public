@@ -1,0 +1,92 @@
+define class Box as
+  pub let int n;
+  constructor(int n) { self.n = n; }
+end
+
+// Plain functions can start a task. The caller gets it.
+fnc later(int ms, int value): Future<int> { return task { await sleep(ms); return value; }; }
+fnc quiet(Channel<int> out, int value): Future<void> { return task { writech out, value; }; }
+fnc failing(): Future<int> { return task { throw! new Error("no luck"); }; }
+fnc never(): Future<int> {
+  val Channel<int> ch = Channel.new<int>(1);
+  return task { return readch ch; };
+}
+
+// The box moves into the task.
+fnc grow(rebind mut Box box, int by): Future<int> {
+  return task { set box.n = box.n + by; return box.n; };
+}
+
+susp fnc nested(): int {
+  val box = new Box(5);
+  val Future<int> outer = task {
+    val Future<int> inner = task { return box.n + 1; };
+    return (await inner) * 10;
+  };
+  return await outer;
+}
+
+susp fnc tries(): int {
+  try { val int v = await failing(); return v; }
+  catch (Error e) { stdio.println(e.message); }
+  val Future<int> waiting = never();
+  waiting.cancel();
+  val t = task { return 3; };
+  val Future<int> ready = t.get_ready();
+  return await ready;
+}
+
+// Two readers wait on a channel without a buffer, and are served in order.
+susp fnc pairs(): int {
+  val ch = Channel<int>.bounded(0);
+  val Future<int> first = nb readch ch;
+  val Future<int> second = nb readch ch;
+  writech ch, 7;
+  val Future<void> written = nb writech ch, 2;
+  val int a = await first;
+  val int b = await second;
+  await written;
+  val Future<void> blocked = nb writech ch, 9;
+  val int c = readch ch;
+  await blocked;
+  ch.close();
+  if !ch.is_closed(); do return -1; fi
+  return a * 100 + b * 10 + c;
+}
+
+// Many tasks read one channel.
+susp fnc fan(): int {
+  val work = Channel<int>.bounded(2);
+  val done = Channel<int>.bounded(0);
+  do task { let int i = 1; while (i <= 40) do writech work, i; set i <- i + 1; done work.close(); }
+  let int lanes = 0;
+  while (lanes < 4) do
+    do task {
+      let int sum = 0;
+      try { while (true) do val int n = readch work; set sum <- sum + n; done }
+      catch (Error e) { writech done, sum; }
+    }
+    set lanes <- lanes + 1;
+  done
+  let int total = 0;
+  let int got = 0;
+  while (got < 4) do val int part = readch done; set total <- total + part; set got <- got + 1; done
+  return total;
+}
+
+pub susp fnc main(): int {
+  stdio.println("later " + to_string(await later(2, 41)));
+  val out = Channel<int>.bounded(1);
+  val Future<void> sent = quiet(out, 8);
+  await sent;
+  val int eight = readch out;
+  stdio.println("quiet " + to_string(eight));
+  val box = new Box(1);
+  stdio.println("grow " + to_string(await grow(take! box, 4)));
+  stdio.println("nested " + to_string(await nested()));
+  stdio.println("tries " + to_string(await tries()));
+  stdio.println("pairs " + to_string(await pairs()));
+  stdio.println("fan " + to_string(await fan()));
+  val Future<int> spare = task { return readch out; };
+  return 0;
+}

@@ -1,0 +1,48 @@
+name: Ready policy .NET combination host and NativeAOT
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/SelectableI64Channel.cs'
+      - 'runtime/Ores.Net.Runtime/ReadyPolicyStateV1.cs'
+      - 'tests/Atto.PolicyCombination.Host/**'
+      - '.github/workflows/policy-combination-host-v1.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: policy-combination-host-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  managed:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project tests/Atto.PolicyCombination.Host/Atto.PolicyCombination.Host.csproj -c Release
+  nativeaot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: >
+          dotnet publish tests/Atto.PolicyCombination.Host/Atto.PolicyCombination.Host.csproj
+          -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true
+          -o "${{ runner.temp }}/policy-combination-native"
+      - run: '"${{ runner.temp }}/policy-combination-native/Atto.PolicyCombination.Host"'
