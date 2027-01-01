@@ -1,38 +1,160 @@
-name: java set values 6a4a1bcb
+name: set a <- b in programs
 on:
   push:
-    branches: ['mirror/java-set-values']
-permissions:
-  contents: read
+    branches: ['mirror/set-programs']
+concurrency: {group: set-programs, cancel-in-progress: true}
+permissions: {contents: read}
 jobs:
-  suite:
+  cargo:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {side: head, ref: 6a4a1bcb7dbc95b15e6c8e4e0cd1fe64a257375a}
+          - {repo: atto-source.cranelift, head: 0fbdd5f3ee731ef723cbcc10b69d37d31b0b76b5, base: eff1c4a69a52a5f234ab6c860fb4a93bd8f5bfb8, rust: 1.99.1, dir: ., shard: 0, of: 3}
+          - {repo: atto-source.cranelift, head: 0fbdd5f3ee731ef723cbcc10b69d37d31b0b76b5, base: eff1c4a69a52a5f234ab6c860fb4a93bd8f5bfb8, rust: 1.99.1, dir: ., shard: 1, of: 3}
+          - {repo: atto-source.cranelift, head: 0fbdd5f3ee731ef723cbcc10b69d37d31b0b76b5, base: eff1c4a69a52a5f234ab6c860fb4a93bd8f5bfb8, rust: 1.99.1, dir: ., shard: 2, of: 3}
+          - {repo: atto-source.rs, head: a25354b52edfbe392a0b37cbfcb60148d4a5c2c7, base: 3b7d62f537a81a926ca615d351ca7d847541d67e, rust: 1.85.1, dir: ., shard: 0, of: 3}
+          - {repo: atto-source.rs, head: a25354b52edfbe392a0b37cbfcb60148d4a5c2c7, base: 3b7d62f537a81a926ca615d351ca7d847541d67e, rust: 1.85.1, dir: ., shard: 1, of: 3}
+          - {repo: atto-source.rs, head: a25354b52edfbe392a0b37cbfcb60148d4a5c2c7, base: 3b7d62f537a81a926ca615d351ca7d847541d67e, rust: 1.85.1, dir: ., shard: 2, of: 3}
+          - {repo: atto-source.llvm, head: 03cef0e9f8008591592826ec56dd17c9578d4591, base: 014560d5531dc168dd8a0b28ee6e2ad1b7b2e532, rust: 1.97.0, dir: nominal-compiler, shard: 0, of: 1}
+          - {repo: atto-source.llvm, head: 03cef0e9f8008591592826ec56dd17c9578d4591, base: 014560d5531dc168dd8a0b28ee6e2ad1b7b2e532, rust: 1.97.0, dir: frontend, shard: 0, of: 1}
+          - {repo: atto-source.llvm, head: 03cef0e9f8008591592826ec56dd17c9578d4591, base: 014560d5531dc168dd8a0b28ee6e2ad1b7b2e532, rust: 1.97.0, dir: ., shard: 0, of: 1}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.java
-          ref: ${{ matrix.ref }}
-          persist-credentials: false
-      - name: Install GraalVM CE 25.3.4.1
+        with: {repository: 'atto-lang/${{ matrix.repo }}', ref: '${{ matrix.head }}', fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '24'}
+      - name: Test, and repeat on the parent commit if something fails
+        env: {RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0}
+        run: |
+          set +e
+          rustup toolchain install ${{ matrix.rust }} --profile minimal --target wasm32-unknown-unknown && rustup default ${{ matrix.rust }}
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev libsqlite3-dev zlib1g-dev z3 >/dev/null
+          cd ${{ matrix.dir }}; args=""; i=0
+          for f in $(ls tests/*.rs | sort); do if [ $((i % ${{ matrix.of }})) = ${{ matrix.shard }} ]; then args="$args --test $(basename $f .rs)"; fi; i=$((i+1)); done
+          [ ${{ matrix.shard }} = 0 ] && args="$args --lib --bins"
+          t() {
+            cargo test --no-fail-fast $args > $1 2>&1; echo "cargo rc=$?"
+            grep -E '^error' $1 | head -20
+            echo "TOTAL $1 $(grep -E '^test result' $1 | awk '{p+=$4; f+=$6} END {print p+0 " passed " f+0 " failed"}')"
+            grep -E '^test .* FAILED$' $1 | sort -u > $1.f
+          }
+          t /tmp/head
+          if ! grep -q '^test result' /tmp/head; then tail -40 /tmp/head; exit 1; fi
+          if [ -s /tmp/head.f ]; then
+            git checkout -qf ${{ matrix.base }}; t /tmp/base
+            comm -23 /tmp/head.f /tmp/base.f > /tmp/only
+            sed 's/^/ONLY HERE /' /tmp/only; echo "ALSO ON MAIN $(comm -12 /tmp/head.f /tmp/base.f | wc -l)"
+            sed 's/^test //; s/ \.\.\. FAILED//' /tmp/only | while read n; do echo "DETAIL $n"; grep -A12 -F -e "---- $n stdout" /tmp/head | cut -c1-500; done
+            test ! -s /tmp/only
+          fi
+  rest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: {part: [guests, net, llvm-ctest, common]}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-common-source, ref: 27fa3db3d7012bfebb888b32d50f8c712a55ee91, path: common, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: 03cef0e9f8008591592826ec56dd17c9578d4591, path: llvm, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.cranelift, ref: 0fbdd5f3ee731ef723cbcc10b69d37d31b0b76b5, path: cranelift, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.rs, ref: a25354b52edfbe392a0b37cbfcb60148d4a5c2c7, path: rs, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.net, ref: 31dfccfee19774d46a8ec8c0c5b81ef32febc653, path: net, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '24'}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.part == 'net'
+        with: {dotnet-version: '10.0.x'}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev libsqlite3-dev zlib1g-dev z3 >/dev/null
+      - name: Library guests, staged library from this change
+        if: matrix.part == 'guests'
+        run: |
+          set +e; export PYTHONDONTWRITEBYTECODE=1 ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime
+          rustup toolchain install 1.99.1 --profile minimal; rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.99.1 build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir /tmp/g 2>&1 | tail -2
+          (cd cranelift && cargo +1.99.1 build --locked --release 2>&1 | tail -2); (cd rs && cargo +1.85.1 build --locked --release --bin attoc 2>&1 | tail -2)
+          C=$PWD/cranelift; Q=$PWD/rs; cd common; bad=0
+          r() { /tmp/g/release/atto-guests run --library staged "$@" > /tmp/o 2>&1; rc=$?; [ $rc = 0 ] || bad=1; echo "GUESTS $2 rc=$rc $(tail -1 /tmp/o)"; grep -iE 'fail|refus|wrong|error' /tmp/o | cut -c1-300 | head -40; }
+          r --backend cranelift --compiler "sh $C/scripts/compile-nominal-aot.sh $C/target/release/orescranelift" --revision local --timeout 120 --out /tmp/a.tsv
+          r --backend rs --compiler "$Q/target/release/attoc" --runner "node tools/atto-guests/wasm-main.mjs" --revision local --jobs 4 --timeout 60 --out /tmp/b.tsv
+          head -3 /tmp/a.tsv /tmp/b.tsv; exit $bad
+      - name: .NET suite
+        if: matrix.part == 'net'
+        working-directory: net
+        run: |
+          set +e; dotnet run --project verification/Ores.Net.Tests -c Release > suite.log 2>&1; rc=$?
+          grep -a SUITE_LEDGER suite.log; grep -aiE 'fail|unhandled|exception' suite.log | head -40 | cut -c1-500; tail -15 suite.log | cut -c1-600; exit $rc
+      - name: LLVM C++ tests
+        if: matrix.part == 'llvm-ctest'
+        working-directory: llvm
+        run: |
+          set +e
+          t() {
+            cmake -S . -B $1 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null
+            cmake --build $1 --parallel 4 > $1/b.log 2>&1 || grep -A5 'error:' $1/b.log | head -40
+            ctest --test-dir $1 -j4 --timeout 300 > $1/t.log 2>&1; grep 'tests passed' $1/t.log
+            sed -n '/The following tests FAILED/,$p' $1/t.log | awk '{print $3}' | sort -u > /tmp/$1.f
+          }
+          t build-head; grep -q 'tests passed' build-head/t.log || { tail -30 build-head/t.log; exit 1; }
+          if [ -s /tmp/build-head.f ]; then
+            cp -r build-head/t.log /tmp/t.log; git checkout -qf HEAD~1; t build-base
+            comm -23 /tmp/build-head.f /tmp/build-base.f > /tmp/only; sed 's/^/ONLY HERE /' /tmp/only
+            git checkout -qf -; head -12 /tmp/only | while read n; do ctest --test-dir build-head -R "^$n\$" --output-on-failure 2>&1 | tail -25 | cut -c1-400; done
+            test ! -s /tmp/only
+          fi
+      - name: Shared library checks
+        if: matrix.part == 'common'
+        working-directory: common
+        run: |
+          set +eo pipefail; bad=0
+          node --test tests/*.test.mjs > /tmp/n 2>&1 || bad=1; grep -E '^(#|ℹ) (pass|fail) ' /tmp/n; grep -E '^(✖|not ok)' /tmp/n | sort -u | head -40
+          for f in stdlib_profiles stdlib_ownership_spelling virtual_members; do rustc --edition=2021 --test -D warnings tests/$f.rs -o /tmp/$f && /tmp/$f > /tmp/r 2>&1 || { bad=1; tail -20 /tmp/r; }; grep 'test result' /tmp/r; done
+          for T in tools/atto-stdlib tools/atto-guests; do cargo test --locked --manifest-path $T/Cargo.toml > /tmp/r 2>&1 || { bad=1; tail -30 /tmp/r; }; grep 'test result' /tmp/r; done
+          node scripts/atto-scalar-v1/verify.mjs > /tmp/r 2>&1 || bad=1; tail -3 /tmp/r; exit $bad
+  graal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy: {fail-fast: false, matrix: {shard: [0, 1, 2]}}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {path: tool, persist-credentials: false}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {java-version: '25', distribution: graalvm}
+      - run: |
+          set -euo pipefail
+          for p in "mine 02523c82b948391954371a104e74f48f22673319" "main 35807bea12440e55a0f9c4b05e12b3f84ab5e358"; do set -- $p
+            git clone -q --no-tags --depth 1 https://github.com/atto-lang/atto-source.graal.git "$HOME/$1"
+            git -C "$HOME/$1" fetch -q --depth 1 origin $2; git -C "$HOME/$1" checkout -qf $2
+          done
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends z3
+      - name: Build both
         run: |
           set -euo pipefail
-          f=graalvm-community-jdk-25i3-25.0.4.1_linux-x64_bin.tar.gz
-          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/$f"
-          echo "b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7  $RUNNER_TEMP/$f" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/graalvm"
-          tar xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/graalvm" --strip-components=1
-          echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
-      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
-      - name: Full test suite
+          for t in mine main; do cd "$HOME/$t"; mvn -B -ntp -q test-compile dependency:build-classpath -Dmdep.outputFile="$HOME/$t.cp"; mkdir -p target; node contracts/queue-delivery-v1/materialize-boundaries.mjs target/queue-lease-portable; done
+          mvn -B -ntp -q dependency:get -Dartifact=org.junit.platform:junit-platform-launcher:1.11.4
+          mvn -B -ntp -q dependency:get -Dartifact=org.junit.platform:junit-platform-engine:1.11.4
+          find ~/.m2 -name 'junit-platform-*-1.11.4.jar' | tr '\n' ':' > "$HOME/junit.cp"
+          mkdir -p "$HOME/probe"; javac -d "$HOME/probe" -cp "$(cat $HOME/junit.cp):$(cat $HOME/mine.cp)" "$GITHUB_WORKSPACE/tool/RunTests.java"
+      - name: Test
         run: |
-          code=0
-          mvn -B -ntp -Dores.runtime.carriers=native verify > "$RUNNER_TEMP/mvn.log" 2>&1 || code=$?
-          grep -E "Tests run:.*Fail|^\[ERROR\]|BUILD" "$RUNNER_TEMP/mvn.log" | grep -vE "Failures: 0, Errors: 0.*in " | tail -150 || true
-          exit $code
+          set -euo pipefail
+          T="$GITHUB_WORKSPACE/tool/jsuite.mjs"
+          SHARD=${{ matrix.shard }}/3 node "$T" mine "$HOME/out/mine" 3
+          cut -c1-400 "$HOME/out/mine/all.txt" | grep -E '^(FAIL|DIED)' || true
+          B=$(grep -E '^(FAIL|DIED) ' "$HOME/out/mine/all.txt" | cut -d' ' -f2 | cut -d/ -f1 | sort -u || true)
+          if [ -n "$B" ]; then
+            node "$T" mine "$HOME/out/mine2" 1 $B; node "$T" main "$HOME/out/main" 1 $B
+            f() { grep -E '^(FAIL|DIED) ' "$1" | cut -d' ' -f1,2 | sort -u || true; }
+            f "$HOME/out/mine2/all.txt" > a; f "$HOME/out/main/all.txt" > b
+            echo "ALSO ON MAIN $(comm -12 a b | wc -l)"; comm -12 a b | sed 's/^/  both /'
+            echo "ONLY HERE $(comm -23 a b | wc -l)"; comm -23 a b | sed 's/^/  ONLY /'
+            comm -23 a b | cut -d' ' -f2- | while read n; do grep -F " $n" "$HOME/out/mine2/all.txt" | cut -c1-900; done
+            test -z "$(comm -23 a b)"
+          fi
