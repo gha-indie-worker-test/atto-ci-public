@@ -1,5 +1,5 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: java and graal structs 6451dbec 82f83e2c
+name: graal structs 5ff46c5c with z3
 on: push
 permissions:
   contents: read
@@ -12,15 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         repo:
-          - {name: java, repository: atto-lang/atto-source.java, ref: 6451dbec0214d189cf160ac3aa727859779cc2ec}
-          - {name: graal, repository: atto-lang/atto-source.graal, ref: 82f83e2cf3e2c0507f5071d98c9d4453a663d069}
+          - {name: graal, repository: atto-lang/atto-source.graal, ref: 5ff46c5c7e46c0be25a1ebf362a90ec170c438c3}
         part: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: "${{ matrix.repo.repository }}", ref: "${{ matrix.repo.ref }}", path: src, persist-credentials: false}
       - name: Test part ${{ matrix.part }} of 6
         run: |
-          set -euo pipefail; cd src
+          set -euo pipefail; sudo apt-get install -y -q z3 > /dev/null; z3 --version; cd src
           test "$(git rev-parse HEAD)" = "${{ matrix.repo.ref }}"
           export JAVA_HOME="$JAVA_HOME_25_X64"; export PATH="$JAVA_HOME/bin:$PATH"; java -version
           git grep -l '@Test\|@ParameterizedTest\|@TestFactory\|@RepeatedTest' -- 'src/test/java/*.java' | sed 's|.*/||; s|\.java$||' | grep 'Test$\|Tests$' | sort -u | awk 'NR%6==${{ matrix.part }}' > part; wc -l part
