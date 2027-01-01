@@ -1,0 +1,68 @@
+name: actor heap stress 364ff81e
+on: push
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        backend: [llvm, cranelift]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-platform-conformance, ref: 364ff81e787610d5e5aaec1283da53b549b6344c, path: conf, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: e833d421f13c41ca9764ed80b5cf2ad0b3738264, path: llvm, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.backend == 'cranelift'
+        with: {repository: atto-lang/atto-source.cranelift, ref: a8dd8f4ca34e4bb384ae2307e4bba6639bd11408, path: cranelift, persist-credentials: false}
+      - name: compiler
+        run: |
+          set -euo pipefail
+          if [ ${{ matrix.backend }} = llvm ]; then cargo build --locked --release --manifest-path llvm/nominal-compiler/Cargo.toml 2>&1 | tail -2; cp llvm/nominal-compiler/target/release/atto-llvm compiler
+          else (cd cranelift && cargo build --locked --release --bin attoc-cranelift 2>&1 | tail -2); cp cranelift/target/release/attoc-cranelift compiler; fi
+      - name: runs
+        run: |
+          set -uo pipefail
+          nproc; clang --version | head -1; bad=0
+          go() { echo "## rounds $1 carriers $2 sanitize $3"; node conf/fixtures/actor-heap-v1/run.mjs --jobs 2 --rounds $1 native.mjs ${{ matrix.backend }} ./compiler ./llvm $2 $3 | sed 's#/tmp/[^ ]*/##'; r=${PIPESTATUS[0]}; [ $r = 0 ] || [ $r = 2 ] || bad=1; }
+          sed -i 's#resolve(adapterPath)#new URL(adapterPath, import.meta.url).pathname#' conf/fixtures/actor-heap-v1/run.mjs
+          go 30 4 0; go 30 16 0; go 30 1 0; go 5 4 1; go 5 4 thread
+          exit $bad
+  dotnet:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: host, rounds: 20}
+          - {os: ubuntu-24.04-arm, arch: host, rounds: 20}
+          - {os: ubuntu-24.04-arm, arch: arm32, rounds: 5}
+          - {os: ubuntu-24.04, arch: arm32-qemu, rounds: 1}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-platform-conformance, ref: 364ff81e787610d5e5aaec1283da53b549b6344c, path: conf, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.net, ref: 26ec1409b6b0df3b07d37f715a77e662d7f75b48, path: net, persist-credentials: false}
+      - name: build
+        run: |
+          set -euo pipefail
+          dotnet --version || true; cat net/global.json
+          dotnet build net/compiler/Ores.Net.Compiler -c Release -o $PWD/compiler -v q 2>&1 | tail -3
+          dotnet build net/runtime/Ores.Net.Runtime.Http -c Release -o $PWD/runtime -v q 2>&1 | tail -3
+      - name: runs
+        run: |
+          set -uo pipefail
+          launcher=""
+          if [ ${{ matrix.arch }} != host ]; then
+            [ ${{ matrix.arch }} = arm32 ] || docker run --privileged --rm tonistiigi/binfmt --install arm
+            docker pull -q --platform linux/arm/v7 mcr.microsoft.com/dotnet/runtime:10.0
+            printf '#!/bin/sh\nexec docker run --rm --platform linux/arm/v7 -v /tmp:/tmp mcr.microsoft.com/dotnet/runtime:10.0 dotnet "$@"\n' > run32; chmod +x run32; launcher=./run32
+            docker run --rm --platform linux/arm/v7 mcr.microsoft.com/dotnet/runtime:10.0 sh -c 'uname -m; getconf LONG_BIT; dotnet --list-runtimes'
+          fi
+          sed -i 's#resolve(adapterPath)#new URL(adapterPath, import.meta.url).pathname#' conf/fixtures/actor-heap-v1/run.mjs
+          node conf/fixtures/actor-heap-v1/run.mjs --jobs 2 --rounds ${{ matrix.rounds }} dotnet.mjs ./net ./compiler ./runtime $launcher
