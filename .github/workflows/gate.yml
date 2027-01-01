@@ -1,0 +1,35 @@
+name: remf d42e5f48
+on: {push: {branches: ["mirror/remf-d42e5f48"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.cranelift", SHA: "d42e5f485b8718bba05d70cf2c5578050ebeb596"}
+jobs:
+  base:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], backend: [cranelift]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: {BACKEND: "${{ matrix.backend }}"}
+    steps:
+      - run: |
+          set -euo pipefail
+          get() { git init -q "$1"; git -C "$1" fetch -q --depth 1 "https://github.com/atto-lang/$2.git" "$3"; git -C "$1" checkout -q "$3"; test "$(git -C "$1" rev-parse HEAD)" = "$3"; }
+          get cranelift atto-source.cranelift d42e5f485b8718bba05d70cf2c5578050ebeb596
+          get llvm atto-source.llvm 9f8623d976a0fbbee4b8ffe8ef0b19bd9ce68372
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld libsqlite3-dev
+          export CC=clang CXX=clang++ CLANG=clang JOBS=4
+          if [ "$BACKEND" = cranelift ]; then
+            (cd cranelift && cargo build --locked --bin orescranelift); compiler=$PWD/cranelift/target/debug/orescranelift
+          else
+            (cd llvm/nominal-compiler && cargo build --locked); compiler=$(find "$PWD/llvm" -path '*/debug/atto-llvm' -type f | head -1)
+          fi
+          bash cranelift/tests/native_exception_control.sh "$BACKEND" "$compiler" "$PWD/llvm/scripts/build-native-source-cli.sh" "$PWD/work"
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q . && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.cranelift.git d42e5f485b8718bba05d70cf2c5578050ebeb596 && git checkout -q d42e5f485b8718bba05d70cf2c5578050ebeb596
+          git init -q ../llvm && git -C ../llvm fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm.git 9f8623d976a0fbbee4b8ffe8ef0b19bd9ce68372 && git -C ../llvm checkout -q 9f8623d976a0fbbee4b8ffe8ef0b19bd9ce68372
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld libsqlite3-dev
+          export CC=clang
+          cargo test --locked --no-fail-fast $(ls tests | sed -n 's/^\(nominal_.*\)\.rs$/--test \1/p')
