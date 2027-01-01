@@ -1,0 +1,18 @@
+name: v6-cl d11d0735
+on: {push: {branches: ["mirror/v6-cl-d11d0735"]}}
+permissions: {contents: read}
+env: {REPO: "atto-assembly-aot.cranelift", SHA: "d11d07358fcf182df099b4cb76c873c77d1664cb"}
+jobs:
+  backend:
+    strategy:
+      fail-fast: false
+      matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && clang --version
+      - working-directory: src
+        run: cargo test -- --include-ignored
