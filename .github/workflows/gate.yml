@@ -1,0 +1,19 @@
+name: jgc 5d78fa6b
+on: {push: {branches: ["mirror/jgc-5d78fa6b"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.java", SHA: "5d78fa6bf0c94e49e057e9cdad38645dde90c40e"}
+jobs:
+  one:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "$SHA" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {distribution: temurin, java-version: '25'}
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends z3 > /dev/null
+          for i in 1 2 3; do mvn -B -ntp test -Dores.runtime.carriers=native -Dtest=ActorGroupManagedWorkersReconciliationTest > log 2>&1 || { tail -60 log; exit 1; }; grep -a "Tests run" log | tail -1; done
