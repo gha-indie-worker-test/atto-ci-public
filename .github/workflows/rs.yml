@@ -1,4 +1,4 @@
-name: rs value arms 06bfc8d15
+name: rs value arms 748f40309
 on: push
 permissions: { contents: read }
 jobs:
@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix: { ref: [06bfc8d15d7d372a92a217f3049349c44e6657d2, 98e00e6c36a24fcb48b358a82d2f6923fabf75e4] }
+      matrix: { ref: [748f40309cb6150fe2a9ed5a4f9f6b2de92f420c, 74f1869b091e339b8d50e15a6578b5e47fe2f7a9] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.ref }}", persist-credentials: false }
@@ -18,5 +18,8 @@ jobs:
           cargo build --bin attoc 2>&1 | tail -1 || exit 1
           cargo test --no-fail-fast > "$RUNNER_TEMP/log" 2>&1 || true
           echo "tests passed: $(grep -cE '^test .* ok$' "$RUNNER_TEMP/log")"
-          echo "== failed"; grep -E '^test .* FAILED|^error' "$RUNNER_TEMP/log" | sort | uniq
-          for t in pure-conditionals conditional-return-browser ifnot_unless_browser_compiler; do ATTOC=$PWD/target/debug/attoc node --test tests/$t.mjs > "$RUNNER_TEMP/n" 2>&1 && echo "node ok $t" || { echo "node FAIL $t"; tail -5 "$RUNNER_TEMP/n"; }; done
+          echo "== failed"; grep -E '^test .* FAILED|^error' "$RUNNER_TEMP/log" | sort | uniq || true
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.85.1 rustc --locked --release --lib --target wasm32-unknown-unknown -- -C link-arg=--max-memory=67108864 2>&1 | tail -1
+          rc=0; node tests/pure-conditionals.mjs target/debug/attoc || { echo "node FAIL pure-conditionals"; rc=1; }
+          for t in conditional-return-browser ifnot_unless_browser_compiler; do node --test tests/$t.mjs > "$RUNNER_TEMP/n" 2>&1 && echo "node ok $t" || { echo "node FAIL $t"; tail -15 "$RUNNER_TEMP/n"; rc=1; }; done; exit $rc
