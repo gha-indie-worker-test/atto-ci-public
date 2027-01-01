@@ -1,0 +1,21 @@
+name: "LLVM canary for general actors, own compiler"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "ff669ab19a410f44ae0c9335548949ad355549f7", persist-credentials: false }
+      - name: Upgrade live actors
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ff669ab19a410f44ae0c9335548949ad355549f7"
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
