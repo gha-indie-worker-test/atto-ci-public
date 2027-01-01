@@ -1,0 +1,48 @@
+name: strict division programs 0cb6e2bd
+on:
+  push:
+    branches: ["mirror/conf-div-strict-0cb6e2bd"]
+permissions:
+  contents: read
+env:
+  NEW: 0cb6e2bd33d7e44f58d8f5f77e268e8ff11f931a
+jobs:
+  strict:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: rs, repo: atto-source.rs, ref: 4fc28aa1099ed50abb968af2c0b3e5e90091f9ed }
+          - { target: cranelift, repo: atto-source.cranelift, ref: c0e2ad9649093d51755e94bff2b80d32eb0cdb9c }
+          - { target: llvm, repo: atto-source.llvm, ref: db0c12cedf5b9e54ed8108d762da7c99bbe2f638 }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: "atto-lang/${{ matrix.repo }}", ref: "${{ matrix.ref }}", path: compiler, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-platform-conformance, ref: "${{ env.NEW }}", path: conf, fetch-depth: 2, persist-credentials: false }
+      - name: Build the compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd compiler
+          case "${{ matrix.target }}" in
+            rs) cargo build --bin attoc 2>&1 | tail -3; cp target/debug/attoc ../cc-bin ;;
+            cranelift) cargo build --bin attoc-cranelift 2>&1 | tail -3; cp target/debug/attoc-cranelift ../cc-bin ;;
+            llvm) sudo apt-get update -qq; sudo apt-get install -y -qq build-essential cmake clang llvm-dev >/dev/null; cmake -S . -B build -DCMAKE_BUILD_TYPE=Release >/dev/null; cmake --build build --parallel 4 --target oreslang-llvmc 2>&1 | tail -2; cp build/oreslang-llvmc ../cc-bin ;;
+          esac
+      - name: Old and new programs
+        shell: bash
+        run: |
+          set -uo pipefail
+          t=${{ matrix.target }}; rc=0
+          git -C conf worktree add -q ../conf-old HEAD^
+          for d in conf-old conf; do
+            (cd $d; node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin all > ../$d-strict.log 2>&1; echo "$d strict rc=$?"; grep -E 'FAIL|passed|PARITY|TOTAL' ../$d-strict.log | cut -c1-220 | tail -40
+             node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin guarded-contracts > ../$d-guarded.log 2>&1; echo "$d guarded rc=$?"; tail -4 ../$d-guarded.log | cut -c1-220
+             if [ $t = rs ]; then node bin/verify-contract-body-delimiters-rust.mjs ../cc-bin > ../$d-del.log 2>&1; echo "$d delimiters rc=$?"; grep -E -A3 'FAIL|CONTRACT_PARITY' ../$d-del.log | cut -c1-220; fi)
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: "strict-${{ matrix.target }}", path: "*.log", retention-days: 3 }
