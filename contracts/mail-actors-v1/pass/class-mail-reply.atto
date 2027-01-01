@@ -1,0 +1,30 @@
+// A class message carries the actor that wants the answer. Both must still
+// reach it after waiting, and one that has ended reports so.
+define class Answer as
+  pub val int value;
+end
+define actor Asker as
+  receive(ActorMail<Answer> mail): void { stdio.println("answer " + to_string(mail.value.value)); }
+end
+define class Question as
+  pub val int n;
+  pub val ActorRef<Asker> reply_to;
+end
+define serial actor Squares as
+  susp receive(ActorMail<Question> mail): void {
+    await process.sleep_async(20);
+    val sent = mail.value.reply_to.send(new Answer(mail.value.n * mail.value.n));
+    if sent.is_err() do stdio.println("asker has ended"); fi
+  }
+end
+pub susp fnc main(): int {
+  val squares = spawn Squares();
+  val asker = await spawn Asker();
+  val gone = await spawn Asker();
+  squares.send(new Question(7, asker));
+  squares.send(new Question(8, gone));
+  squares.send(new Question(9, asker));
+  stop! gone;
+  await gone.get_done();
+  return 0;
+}

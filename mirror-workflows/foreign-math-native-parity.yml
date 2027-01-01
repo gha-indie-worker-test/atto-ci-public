@@ -1,0 +1,55 @@
+name: Foreign Math NativeAOT parity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/foreign-math-native-parity.yml'
+      - 'compiler/**'
+      - 'host/**'
+      - 'scripts/publish-linux.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: foreign-math-native-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Execute exact-source native guests without fallback
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          expressions=('Math.Max(Math.Abs(-42), 10)' 'Math.Max(Math.Abs(-7), 19)' 'Math.Max(Math.Abs(0), -1)')
+          expected=(42 19 0)
+          for i in 0 1 2; do
+            printf 'import dotnet "System.Math" as Math;\npub fnc main() -> int { return %s; }\n' "${expressions[$i]}" > "$work/case.atto"
+            out="artifacts/foreign-math-case-$i"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$work/case.atto" "$out" --dotnet-math
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            printf '%s\n' "${expected[$i]}" > "$work/expected"
+            "$app" > "$work/actual" 2> "$work/stderr"
+            cmp "$work/expected" "$work/actual"
+            test ! -s "$work/stderr"
+            sha256sum "$work/case.atto" "$app"
+          done
+          echo 'FOREIGN_MATH_NATIVE_PARITY_PASS positive=3'

@@ -1,0 +1,57 @@
+name: Canonical Philox .NET NativeAOT guest
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'host/**'
+      - 'scripts/publish-linux.sh'
+      - 'tests/fixtures/philox-word-at-v1.atto'
+      - '.github/workflows/philox-scalar-guest.yml'
+  push:
+    branches: [test/philox-scalar-guest-v1]
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: philox-scalar-guest-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Compile and execute actual NativeAOT guest
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          test "$(git hash-object tests/fixtures/philox-word-at-v1.atto)" = 500cbc027458e0b548e4b2118e6050b7ba016f54
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          for mode in production structured; do
+            out="artifacts/philox-guest-$mode"
+            test ! -e "$out"
+            args=()
+            if [ "$mode" = structured ]; then args+=(--structured); fi
+            bash scripts/publish-linux.sh tests/fixtures/philox-word-at-v1.atto "$out" "${args[@]}"
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            printf '42\n' > "$work/expected"
+            timeout 30s "$app" > "$work/actual" 2> "$work/stderr"
+            cmp "$work/expected" "$work/actual"
+            test ! -s "$work/stderr"
+            sha256sum "$app"
+            echo "PHILOX_WORD_AT_GUEST_PASS cases=26 route=$mode"
+          done
+          git diff --exit-code HEAD --

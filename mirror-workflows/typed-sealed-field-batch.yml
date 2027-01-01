@@ -1,0 +1,38 @@
+name: Typed .NET sealed field batch
+on:
+  pull_request:
+    paths:
+      - 'formal/SealedFieldBatch/**'
+      - '.github/workflows/typed-sealed-field-batch.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: typed-sealed-field-batch-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify native typed metadata reference
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test -z "$(git status --porcelain)"
+          dotnet --version
+          out="$(mktemp -d)"
+          trap 'rm -rf "$out"' EXIT
+          printf '%s\n' 'SEALED_FIELD_NET_BATCH cases=159993 accepted=202 rejected=159791' > "$out/expected"
+          for cfg in Debug Release; do
+            dotnet build formal/SealedFieldBatch/SealedFieldBatch.csproj -c "$cfg" --artifacts-path "$out/artifacts" --nologo
+            dotnet "$out/artifacts/bin/SealedFieldBatch/${cfg,,}/SealedFieldBatch.dll" | tee "$out/actual"
+            diff -u "$out/expected" "$out/actual"
+          done
+          test -z "$(git status --porcelain)"

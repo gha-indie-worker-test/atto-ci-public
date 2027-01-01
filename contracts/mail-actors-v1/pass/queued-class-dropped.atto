@@ -1,0 +1,27 @@
+// Class mail that is never handled: the actor fails too often while messages wait,
+// and a failed turn takes back what it sent. The verifier checks that no
+// native memory is left.
+define class Note as
+  pub val String text;
+end
+define actor Sink receives Note as
+  receive(ActorMail<Note> mail): void { stdio.println("got " + mail.value.text); return; }
+end
+define serial actor Worker receives Note as
+  val ActorRef<Sink> sink;
+  init(ActorRef<Sink> sink): void using state.write {
+    self.handle_state(critical-write |s| -> { set s.sink <- sink; });
+  }
+  receive(ActorMail<Note> mail): void using state.read {
+    val out = self.handle_state(critical-read |s| -> s.sink);
+    out.send(new Note("never " + mail.value.text));
+    throw! new Error("refused");
+  }
+end
+pub fnc main(): int {
+  val sink = spawn Sink();
+  val worker = spawn Worker(sink);
+  for (let i = 0; i < 20; i++) { worker.send(new Note("message " + to_string(i))); }
+  sink.send(new Note("this"));
+  return 0;
+}

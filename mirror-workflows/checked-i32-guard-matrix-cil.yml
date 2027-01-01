@@ -1,0 +1,50 @@
+name: Shared checked i32 guard matrix CIL
+on:
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'verification/GuardedI32Cil/**'
+      - '.github/workflows/checked-i32-guard-matrix-cil.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: checked-i32-guard-matrix-cil-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Execute exact emitted CIL matrix
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/GuardedI32Cil/checked-i32-guard-boundary-matrix-v1.json)" = 55976da3e81412321747a07e8318585d3fa3c340
+          dotnet build compiler/Atto.Cil.Compiler/Atto.Cil.Compiler.csproj -c Release -o "$RUNNER_TEMP/compiler"
+          dotnet build verification/GuardedI32Cil/Host/Host.csproj -c Release -o "$RUNNER_TEMP/host"
+          node verification/GuardedI32Cil/guard-boundary-matrix.mjs "$RUNNER_TEMP/compiler/Atto.Cil.Compiler.dll" "$RUNNER_TEMP/host/Host.dll" | tee "$RUNNER_TEMP/matrix.log"
+          grep -Fx 'NET_I32_GUARD_MATRIX_PASS values=327 traps=3 static_denials=2' "$RUNNER_TEMP/matrix.log"
+          test "$(git hash-object compiler/Atto.Cil.Compiler/CheckedI32Compiler.cs)" = 9c623d9a9f9d2fce9974271198a5c2a7d89ea8cd
+          test "$(git hash-object compiler/Atto.Cil.Compiler/Program.cs)" = f1bc50cfdfa4c0ba0447c4fcfaa493de5a66cbfa
+          test "$(git hash-object verification/GuardedI32Cil/scale-matrix.mjs)" = 6eb70f1472d4129c0c02ce0574e66e6ab959e858
+          test "$(git hash-object verification/GuardedI32Cil/ScaleHost/Program.cs)" = 6e39272d954a2b0aa4741edefe84dd2b5cda2c44
+          test "$(git hash-object verification/GuardedI32Cil/ScaleHost/ScaleHost.csproj)" = 6fc10bc9e8125f7d430711114571ac924adb2592
+          dotnet build verification/GuardedI32Cil/ScaleHost/ScaleHost.csproj -c Release -o "$RUNNER_TEMP/scale-host"
+          node verification/GuardedI32Cil/scale-matrix.mjs "$RUNNER_TEMP/compiler/Atto.Cil.Compiler.dll" "$RUNNER_TEMP/scale-host/ScaleHost.dll" | tee "$RUNNER_TEMP/scale-matrix.log"
+          grep -Fx 'NET_SCALE_CIL_PASS builds=134 values=779 static_denials=122' "$RUNNER_TEMP/scale-matrix.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

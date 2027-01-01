@@ -1,0 +1,46 @@
+name: .NET native actor images
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler.Core/ActorGenerationSourceEmitter.cs'
+      - 'runtime/Ores.Net.Runtime/Deploy/**'
+      - 'runtime/Ores.Net.Runtime/OresVmHost.ActorState*.cs'
+      - 'native/actor-image/**'
+      - 'scripts/build-actor-image.sh'
+      - 'ci/test-actor-image.sh'
+      - 'verification/ActorGeneration*'
+      - 'verification/Ores.Net.ActorImageProbe/**'
+      - 'verification/fixtures/actor-upgrade-v1/**'
+      - 'compiler/Ores.Net.Compiler.Core/OwnedNominal*Actor*.cs'
+      - 'runtime/Ores.Net.Runtime.Http/Source*Actor*.cs'
+      - 'runtime/Ores.Net.Runtime.Http/SourceQueuedMessage.cs'
+      - 'ci/test-general-actor-upgrade.sh'
+      - 'verification/Ores.Net.ActorUpgradeProbe/**'
+      - 'verification/fixtures/general-actor-upgrade-v1/**'
+      - '.github/workflows/actor-image.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-image-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  actor-image:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - run: bash ci/test-actor-image.sh
+      - run: bash ci/test-general-actor-upgrade.sh

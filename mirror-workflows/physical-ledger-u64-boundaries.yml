@@ -1,0 +1,55 @@
+name: Physical ledger full-width boundary and receipt oracle
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/PhysicalReservationLedgerV1.cs'
+      - 'verification/PhysicalLedgerU64BoundariesV1/**'
+      - '.github/workflows/physical-ledger-u64-boundaries.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/Ores.Net.Runtime/PhysicalReservationLedgerV1.cs'
+      - 'verification/PhysicalLedgerU64BoundariesV1/**'
+      - '.github/workflows/physical-ledger-u64-boundaries.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: physical-ledger-u64-boundaries-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Managed and standalone native host accounting oracle
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          project=verification/PhysicalLedgerU64BoundariesV1/PhysicalLedgerU64BoundariesV1.csproj
+          check() {
+            grep -Fx 'LEDGER_U64_PASS cases=784 admits=622 denies=946' "$RUNNER_TEMP/u64.log"
+            grep -Fx 'LEDGER_RECEIPT_IDENTITY_PASS caps=7' "$RUNNER_TEMP/u64.log"
+            grep -Fx 'LEDGER_FINAL_GENERATION_PASS sibling_rounds=128 duplicate_rounds=128' "$RUNNER_TEMP/u64.log"
+          }
+          for config in Debug Release; do
+            dotnet run --project "$project" -c "$config" | tee "$RUNNER_TEMP/u64.log"
+            check
+          done
+          dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/u64-native"
+          mkdir "$RUNNER_TEMP/u64-isolated"
+          cp "$RUNNER_TEMP/u64-native/PhysicalLedgerU64BoundariesV1" "$RUNNER_TEMP/u64-isolated/"
+          env -i PATH=/usr/bin:/bin "$RUNNER_TEMP/u64-isolated/PhysicalLedgerU64BoundariesV1" | tee "$RUNNER_TEMP/u64.log"
+          check
+          git diff --exit-code HEAD --

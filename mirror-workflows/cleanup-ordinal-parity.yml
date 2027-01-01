@@ -1,0 +1,42 @@
+name: Cleanup capture ordinal parity
+on:
+  pull_request:
+    paths: ['verification/Ores.Net.CleanupCaptureMapProbe/**','.github/workflows/cleanup-ordinal-parity.yml']
+  push:
+    branches: [main]
+    paths: ['verification/Ores.Net.CleanupCaptureMapProbe/**','.github/workflows/cleanup-ordinal-parity.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: cleanup-ordinal-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: windows-2025
+            rid: win-x64
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          project=verification/Ores.Net.CleanupCaptureMapProbe/Ores.Net.CleanupCaptureMapProbe.csproj
+          dotnet run -c Release --project "$project" -p:PublishAot=false
+          dotnet publish "$project" -c Release -r ${{ matrix.rid }} -o "$RUNNER_TEMP/cleanup-map"
+          exe="$RUNNER_TEMP/cleanup-map/Ores.Net.CleanupCaptureMapProbe"
+          if [[ "${{ matrix.rid }}" == win-x64 ]]; then exe="$exe.exe"; fi
+          "$exe"

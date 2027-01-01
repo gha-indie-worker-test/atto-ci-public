@@ -1,0 +1,34 @@
+name: CBC tree accounting host reference (.NET)
+on:
+  pull_request:
+    paths: ['verification/cbc-tree-parity/**', '.github/workflows/cbc-tree-parity-v1.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: cbc-tree-parity-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run exact-head checked host reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          mkdir -p "$RUNNER_TEMP/cbc"
+          cp verification/cbc-tree-parity/{Program.cs,Reference.csproj} "$RUNNER_TEMP/cbc/"
+          cd "$RUNNER_TEMP/cbc"
+          printf '%s\n' '<configuration><packageSources><clear /></packageSources></configuration>' > NuGet.Config
+          dotnet restore --configfile NuGet.Config
+          for config in Debug Release; do
+            dotnet run --no-restore -c "$config"
+          done

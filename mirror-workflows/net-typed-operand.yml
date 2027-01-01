@@ -1,0 +1,70 @@
+name: Native .NET typed operand composition
+on:
+  pull_request:
+    paths: ['compiler/Ores.Net.Compiler.Core/TypedOresIr.cs', 'compiler/Ores.Net.Compiler.Core/CfgCilEmitter.cs', '.github/workflows/net-typed-operand.yml']
+  push:
+    branches: [main]
+    paths: ['compiler/Ores.Net.Compiler.Core/TypedOresIr.cs', 'compiler/Ores.Net.Compiler.Core/CfgCilEmitter.cs', '.github/workflows/net-typed-operand.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: net-typed-operand-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  typed-operand:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: source
+      - name: Exact source and native compiler
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          cd source
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse HEAD^{tree}
+          test -z "$(git status --porcelain)"
+          dotnet publish compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/native-compiler" -warnaserror
+          bash verification/assert-linux-native-release.sh "$RUNNER_TEMP/native-compiler/oresnet"
+      - name: Test typed scalar and projection composition
+        run: |
+          set -euo pipefail
+          cd source
+          d="$(mktemp -d)"
+          c="$RUNNER_TEMP/native-compiler/oresnet"
+          prefix='define dimension Length; define unit m: Length; define unit cm: Length = m / 100;'
+          printf '%s\n' "$prefix pub fnc main(): int { return (84<m>,2<m>) |> |(a,b)| -> a/b; }" > "$d/pattern.atto"
+          printf '%s\n' "$prefix pub fnc main(): int { return Entry.of(84<m>,2<m>).key / 2<m>; }" > "$d/entry.atto"
+          printf '%s\n' "$prefix pub fnc main(): int { return (42<m>,0) |> |(a,b)| -> a; }" > "$d/pattern-erasure.atto"
+          printf '%s\n' "$prefix pub fnc main(): int { return Entry.of(42<m>,0).key; }" > "$d/entry-erasure.atto"
+          printf '%s\n' "$prefix pub fnc main(): int { return (42<m>,1<cm>) |> |(a,b)| -> a+b; }" > "$d/pattern-scale.atto"
+          for case in pattern entry; do
+            mkdir "$d/$case"
+            "$c" compile --language-version=2 "$d/$case.atto" --out "$d/$case/OresGenerated.dll"
+            test -s "$d/$case/OresGenerated.dll"
+            host=host/Ores.Net.NativeHost/Ores.Net.NativeHost.csproj
+            dotnet restore "$host" -r linux-x64 "-p:GeneratedAssembly=$d/$case/OresGenerated.dll"
+            dotnet clean "$host" -c Release -r linux-x64 "-p:GeneratedAssembly=$d/$case/OresGenerated.dll"
+            dotnet publish "$host" -c Release -r linux-x64 -o "$d/$case-native" "-p:GeneratedAssembly=$d/$case/OresGenerated.dll" -warnaserror
+            bash verification/assert-linux-native-release.sh "$d/$case-native/oreslang-app"
+            timeout 15s "$d/$case-native/oreslang-app" > "$d/$case.out" 2> "$d/$case.err"
+            printf '42\n' | diff -u - "$d/$case.out"
+            test ! -s "$d/$case.err"
+          done
+          for case in pattern-erasure entry-erasure pattern-scale; do
+            mkdir "$d/$case"
+            status=0; "$c" compile --language-version=2 "$d/$case.atto" --out "$d/$case/OresGenerated.dll" > "$d/$case.out" 2> "$d/$case.err" || status=$?
+            test "$status" = 1
+            cat "$d/$case.err"
+            if [ "$case" = pattern-scale ]; then grep -F E_UNIT_SCALE "$d/$case.err"; else grep -F E_UNIT_ERASURE "$d/$case.err"; fi
+            test ! -e "$d/$case/OresGenerated.dll"
+          done
+          echo NET_TYPED_OPERAND_NATIVE_PASS

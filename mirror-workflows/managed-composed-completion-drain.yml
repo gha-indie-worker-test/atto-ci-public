@@ -1,0 +1,39 @@
+name: Managed composed completion drain (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['experiments/OwnerCompletionPumpReference/**', '.github/workflows/managed-composed-completion-drain.yml']
+  push:
+    branches: [main]
+    paths: ['experiments/OwnerCompletionPumpReference/**', '.github/workflows/managed-composed-completion-drain.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: managed-composed-completion-drain-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Managed and NativeAOT host reference
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          p=experiments/OwnerCompletionPumpReference/OwnerCompletionPumpReference.csproj
+          dotnet run --project "$p" -c Release | tee "$RUNNER_TEMP/managed.log"
+          dotnet publish "$p" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/OwnerCompletionPumpReference" | grep ELF
+          "$RUNNER_TEMP/native/OwnerCompletionPumpReference" | tee "$RUNNER_TEMP/native.log"
+          for log in managed native; do
+            grep -Fx 'DOTNET_COMPOSED_DRAIN_PASS histories=2240 steps=17920 claims=4480 guest=no' "$RUNNER_TEMP/$log.log"
+            grep -F DOTNET_OWNER_PUMP_PASS "$RUNNER_TEMP/$log.log"
+          done
+          git diff --exit-code HEAD --
