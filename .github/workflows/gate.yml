@@ -1,0 +1,47 @@
+name: "LLVM nominal front end refresh"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix: { part: [tests, upgrade, library] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "970e699c1876c21422cf71f016d1c0b82c4429d1", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "c99acb90f28f1f34bd735586dd78eff44a90fcf0", path: client, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$(git -C llvm rev-parse HEAD)" = "970e699c1876c21422cf71f016d1c0b82c4429d1"
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          clang --version | head -1
+          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+      - name: Front end and compiler tests
+        if: matrix.part == 'tests'
+        run: |
+          set -euo pipefail
+          cargo test --locked --no-fail-fast --manifest-path llvm/frontend/nominal_shared/Cargo.toml
+          cargo test --locked --no-fail-fast --manifest-path llvm/nominal-compiler/Cargo.toml
+      - name: Upgrade and deploy
+        if: matrix.part == 'upgrade'
+        run: |
+          set -euo pipefail
+          (cd client && cargo build --release --locked --workspace)
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          node llvm/tests/general_actor_upgrade_v1.mjs --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize 1
+          node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize 1
+      - name: Shared library programs
+        if: matrix.part == 'library'
+        run: |
+          set -euo pipefail
+          # The commit of atto-common-source whose programs are run.
+          git clone -q https://github.com/atto-lang/atto-common-source common && git -C common checkout -q 152ac6dc88b1b5a26cf4526947c6574a54eaba57
+          mkdir "$RUNNER_TEMP/rt"; cd common
+          cargo run --release --manifest-path tools/atto-guests/Cargo.toml -- run --backend llvm-nominal --compiler "env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt sh $GITHUB_WORKSPACE/llvm/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/llvm/nominal-compiler/target/release/atto-llvm" --revision 970e699c1876c21422cf71f016d1c0b82c4429d1 --out out.tsv || true
+          cargo run --release --manifest-path tools/atto-guests/Cargo.toml -- gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results out.tsv
+          test "$(grep -c $'\tpass' out.tsv)" -ge 138
