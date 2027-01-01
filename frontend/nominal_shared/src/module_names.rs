@@ -1,0 +1,248 @@
+//! Dotted module names (atto-spec import-selectors-v1, sections 2 and 4).
+//!
+//! `define module foo.bar.baz as ... end` declares one flat logical name. It
+//! is not nested in `foo.bar`, and no prefix has to exist. The parsers see each
+//! such name as one identifier token, and a `{ ... }` module body as the
+//! equivalent `as ... end` body.
+
+use std::collections::HashSet;
+
+/// Same limit as every other qualified name in the compiler.
+pub(crate) const MAX_COMPONENTS: usize = 8;
+
+fn identifier(token: &str) -> bool {
+    let bytes = token.as_bytes();
+    bytes
+        .first()
+        .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+        && bytes
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+}
+
+/// A module name in source text: one to eight identifiers joined by dots.
+#[allow(dead_code)] // used by the CLI, not the library build
+pub(crate) fn valid(name: &str) -> bool {
+    name.split('.').count() <= MAX_COMPONENTS && name.split('.').all(identifier)
+}
+
+fn components(tokens: &[String], at: usize) -> usize {
+    if !tokens.get(at).is_some_and(|t| identifier(t)) {
+        return 0;
+    }
+    let mut count = 1;
+    while tokens.get(at + 2 * count - 1).is_some_and(|t| t == ".")
+        && tokens.get(at + 2 * count).is_some_and(|t| identifier(t))
+    {
+        count += 1;
+    }
+    count
+}
+
+fn path(tokens: &[String], at: usize, count: usize) -> String {
+    let parts: Vec<&str> = (0..count).map(|i| tokens[at + 2 * i].as_str()).collect();
+    parts.join(".")
+}
+
+/// Index of a module's name when `at` is the `module` word of a declaration.
+fn declared_name(tokens: &[String], at: usize) -> Option<usize> {
+    let before = at.checked_sub(1).map(|i| tokens[i].as_str());
+    let declares = match before {
+        Some("define") => true,
+        Some("pub") => at >= 2 && tokens[at - 2] == "define",
+        _ => false,
+    };
+    (tokens[at] == "module" && declares).then_some(at + 1)
+}
+
+/// Rewrites one file's tokens. `imported` holds the module names its import
+/// lines bind; those lines are gone from the token list. A file without a
+/// dotted name or a braced module keeps its exact tokens.
+pub(crate) fn normalize<'a>(
+    mut tokens: Vec<String>,
+    imported: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<String>, String> {
+    let mut dotted = HashSet::new();
+    let mut single = HashSet::new();
+    for name in imported {
+        let names = if name.contains('.') {
+            &mut dotted
+        } else {
+            &mut single
+        };
+        names.insert(name.to_owned());
+    }
+    let mut heads = HashSet::new();
+    let mut braces = Vec::new();
+    for at in 0..tokens.len() {
+        let Some(name) = declared_name(&tokens, at) else {
+            continue;
+        };
+        let count = components(&tokens, name);
+        if count == 0 {
+            continue;
+        }
+        if count > MAX_COMPONENTS {
+            return Err("E_MODULE_NAME_LIMIT: a module name has at most 8 components".into());
+        }
+        let names = if count > 1 { &mut dotted } else { &mut single };
+        names.insert(path(&tokens, name, count));
+        heads.insert(name);
+        braces.push(name + 2 * count - 1);
+    }
+    // Only a matched pair becomes `as ... end`; the parser reports the rest.
+    for open in braces {
+        if tokens.get(open).is_some_and(|t| t == "{")
+            && let Some(close) = closing_brace(&tokens, open)
+        {
+            tokens[open] = "as".into();
+            tokens[close] = "end".into();
+        }
+    }
+    if dotted.is_empty() {
+        return Ok(tokens);
+    }
+    join(tokens, &dotted, &single, &heads)
+}
+
+fn closing_brace(tokens: &[String], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, token) in tokens.iter().enumerate().skip(open) {
+        match token.as_str() {
+            "{" => depth += 1,
+            "}" => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn join(
+    tokens: Vec<String>,
+    dotted: &HashSet<String>,
+    single: &HashSet<String>,
+    heads: &HashSet<usize>,
+) -> Result<Vec<String>, String> {
+    let mut joined = Vec::with_capacity(tokens.len());
+    let mut used: HashSet<&str> = HashSet::new();
+    let mut names: HashSet<&str> = HashSet::new();
+    let mut at = 0;
+    while at < tokens.len() {
+        let token = tokens[at].as_str();
+        let callable = matches!(token, "fnc" | "routine" | "mtd");
+        if matches!(token, "define" | "class")
+            || callable && tokens.get(at + 1).is_some_and(|t| identifier(t))
+        {
+            reject_ambiguous(&used, &names)?;
+            used.clear();
+            names.clear();
+        }
+        let mut count = 1;
+        if heads.contains(&at) {
+            count = components(&tokens, at);
+        } else if identifier(token) && (at == 0 || tokens[at - 1] != ".") {
+            // The longest known path that qualifies a member.
+            count = (2..=components(&tokens, at).min(MAX_COMPONENTS))
+                .rev()
+                .find(|count| {
+                    tokens.get(at + 2 * count - 1).is_some_and(|t| t == ".")
+                        && dotted.contains(&path(&tokens, at, *count))
+                })
+                .unwrap_or(1);
+            if count > 1 {
+                used.insert(token);
+            } else if !single.contains(token) {
+                names.insert(token);
+            }
+        }
+        joined.push(path(&tokens, at, count));
+        at += 2 * count - 1;
+    }
+    reject_ambiguous(&used, &names)?;
+    Ok(joined)
+}
+
+/// A local, parameter or field named like the first component of a used path
+/// could also own the path. Neither reading may win silently.
+fn reject_ambiguous(used: &HashSet<&str>, names: &HashSet<&str>) -> Result<(), String> {
+    match used.iter().filter(|root| names.contains(*root)).min() {
+        Some(root) => Err(format!(
+            "E_MODULE_PATH_AMBIGUOUS: '{root}' starts a dotted module name and is also a name in this scope; rename it or import the module with 'as'"
+        )),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(source: &str) -> Vec<String> {
+        source.split_whitespace().map(str::to_owned).collect()
+    }
+    fn run(source: &str, imported: &[&str]) -> Result<String, String> {
+        normalize(words(source), imported.iter().copied()).map(|tokens| tokens.join(" "))
+    }
+
+    #[test]
+    fn both_body_forms_read_the_same() {
+        let expected = "define pub module a.b.c as fnc f ( ) { g { } } end <eof>";
+        for source in [
+            "define pub module a . b . c as fnc f ( ) { g { } } end <eof>",
+            "define pub module a . b . c { fnc f ( ) { g { } } } <eof>",
+        ] {
+            assert_eq!(run(source, &[]).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn the_longest_bound_path_owns_the_member() {
+        assert_eq!(
+            run(
+                "a . b . c . f ( a . b . g , a . h , x . a . b . f )",
+                &["a.b", "a.b.c", "a"]
+            )
+            .unwrap(),
+            "a.b.c . f ( a.b . g , a . h , x . a . b . f )"
+        );
+    }
+
+    #[test]
+    fn files_without_dotted_modules_keep_their_tokens() {
+        let source = "define module a as fnc f ( ) { return a . b . c ; } end";
+        assert_eq!(run(source, &["b"]).unwrap(), source);
+    }
+
+    #[test]
+    fn a_shadowed_first_component_is_rejected_per_function() {
+        let shared = "fnc f ( int a ) { return a ; }";
+        assert!(
+            run(
+                &format!("{shared} fnc g ( ) {{ return a . b . h ( ) ; }}"),
+                &["a.b"]
+            )
+            .is_ok()
+        );
+        let error = run("fnc f ( int a ) { return a . b . h ( a ) ; }", &["a.b"]).unwrap_err();
+        assert!(error.starts_with("E_MODULE_PATH_AMBIGUOUS"));
+    }
+
+    #[test]
+    fn names_have_at_most_eight_components() {
+        assert!(run("define module a . b . c . d . e . f . g . h as end", &[]).is_ok());
+        assert!(
+            run(
+                "define module a . b . c . d . e . f . g . h . i as end",
+                &[]
+            )
+            .is_err()
+        );
+        assert!(valid("a.b.c.d.e.f.g.h") && !valid("a.b.c.d.e.f.g.h.i"));
+        assert!(!valid("a..b") && !valid(".a") && !valid("a.") && !valid("a.1"));
+    }
+}

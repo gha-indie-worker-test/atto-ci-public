@@ -1,0 +1,639 @@
+//! Ownership observation of the bounded synchronous/hosted nominal profile.
+//!
+//! These typed events are recorded by the real source checker, before
+//! publication. A rejected function can contribute its checked counterexample
+//! prefix, but unsupported operations must produce an unavailable report.
+use super::{Access, Binding, BorrowReport, Scope, Ty};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
+
+#[derive(Clone)]
+enum Op {
+    Init(u32),
+    Read(u32),
+    Borrow(u32, u32, bool),
+    ReadThrough(u32, u32),
+    EndBorrow(u32),
+    Move(u32, u32),
+    Drop(u32),
+    Park(Vec<u32>, bool),
+    Suspend,
+    Return,
+}
+#[derive(Clone)]
+struct Node {
+    source: u64,
+    op: Op,
+}
+#[derive(Default)]
+struct Block {
+    nodes: Vec<Node>,
+    successors: Vec<usize>,
+    visited: bool,
+}
+struct LoopEdge {
+    header: usize,
+    exit: usize,
+    entry: Scope,
+}
+struct Handler {
+    block: usize,
+    entry: Scope,
+}
+pub(super) struct Audit {
+    blocks: Vec<Block>,
+    current: Option<usize>,
+    node: u64,
+    next_owner: u32,
+    next_loan: u32,
+    aliases: HashMap<usize, (u32, u32)>,
+    task_results: HashMap<usize, u32>,
+    pending_moves: Vec<(usize, u32)>,
+    call_loans: Vec<(u32, u32, bool)>,
+    pub(super) next_bind_from: Option<usize>,
+    loops: Vec<LoopEdge>,
+    handlers: Vec<Handler>,
+    unavailable: Option<String>,
+}
+impl Audit {
+    pub(super) fn new() -> Self {
+        Self {
+            blocks: vec![Block {
+                visited: true,
+                ..Block::default()
+            }],
+            current: Some(0),
+            node: 1,
+            next_owner: 1024,
+            next_loan: 1,
+            aliases: HashMap::new(),
+            task_results: HashMap::new(),
+            pending_moves: Vec::new(),
+            call_loans: Vec::new(),
+            next_bind_from: None,
+            loops: Vec::new(),
+            handlers: Vec::new(),
+            unavailable: None,
+        }
+    }
+    pub(super) fn unsupported(&mut self, reason: &str) {
+        if self.unavailable.is_none() {
+            self.unavailable = Some(reason.to_owned());
+        }
+    }
+    pub(super) fn source_node(&mut self) {
+        self.node += 1;
+    }
+    fn push(&mut self, op: Op) {
+        if let Some(block) = self.current {
+            self.blocks[block].nodes.push(Node {
+                source: self.node,
+                op,
+            });
+        }
+    }
+    fn owner(index: usize) -> u32 {
+        index as u32 + 1
+    }
+    fn fresh_owner(&mut self) -> u32 {
+        let id = self.next_owner;
+        self.next_owner += 1;
+        id
+    }
+    fn borrow(&mut self, owner: u32, mutable: bool) -> u32 {
+        let id = self.next_loan;
+        self.next_loan += 1;
+        self.push(Op::Borrow(owner, id, mutable));
+        id
+    }
+    pub(super) fn bind(&mut self, index: usize, ty: Ty, access: Access, root: Option<usize>) {
+        let source = self.next_bind_from.take();
+        if !ty.owner() {
+            return;
+        }
+        self.source_node();
+        if !matches!(ty, Ty::Class(_) | Ty::TaskFuture(_) | Ty::Error) {
+            self.unsupported("owner type outside nominal borrow observation profile");
+        }
+        let owner = Self::owner(index);
+        if access == Access::Own {
+            if let Some(from) = source.and_then(|source| {
+                self.pending_moves
+                    .iter()
+                    .position(|(index, _)| *index == source)
+            }) {
+                let (_, incoming) = self.pending_moves.remove(from);
+                self.push(Op::Move(incoming, owner));
+            } else {
+                self.push(Op::Init(owner));
+            }
+            if matches!(ty, Ty::TaskFuture(_)) {
+                let result = self.fresh_owner();
+                self.push(Op::Init(result));
+                self.task_results.insert(index, result);
+            }
+        } else if matches!(access, Access::Read | Access::Write) {
+            let owner = if let Some(root) = root {
+                self.aliases
+                    .get(&root)
+                    .map_or(Self::owner(root), |alias| alias.0)
+            } else {
+                // Formal's logical external owner is separate from its loan.
+                self.push(Op::Init(owner));
+                owner
+            };
+            let loan = self.borrow(owner, access == Access::Write);
+            self.aliases.insert(index, (owner, loan));
+        }
+    }
+    pub(super) fn read(&mut self, binding: &Binding) {
+        if !binding.ty.owner() {
+            return;
+        }
+        if let Some(&(owner, loan)) = self.aliases.get(&binding.index) {
+            self.push(Op::ReadThrough(owner, loan));
+        } else {
+            self.push(Op::Read(Self::owner(binding.index)));
+        }
+    }
+    pub(super) fn take(&mut self, binding: &Binding) {
+        let owner = self
+            .aliases
+            .get(&binding.index)
+            .map_or(Self::owner(binding.index), |alias| alias.0);
+        let into = self.fresh_owner();
+        self.push(Op::Move(owner, into));
+        self.pending_moves.push((binding.index, into));
+    }
+    pub(super) fn take_task_result(&mut self, binding: &Binding) {
+        if let Some(&result) = self.task_results.get(&binding.index) {
+            let into = self.fresh_owner();
+            self.push(Op::Move(result, into));
+            self.pending_moves.push((usize::MAX, into));
+        } else {
+            self.unsupported("missing task result right");
+        }
+    }
+    pub(super) fn call_begin(&self) -> usize {
+        self.call_loans.len()
+    }
+    pub(super) fn call_borrow(&mut self, root: usize, mutable: bool) {
+        let owner = self
+            .aliases
+            .get(&root)
+            .map_or(Self::owner(root), |alias| alias.0);
+        let loan = self.borrow(owner, mutable);
+        self.call_loans.push((owner, loan, false));
+    }
+    pub(super) fn call_temporary_borrow(&mut self, mutable: bool) {
+        // The source checker has proved a fresh owned nominal temporary
+        // with storage in the current region. Its call-local logical
+        // owner is distinct from any caller binding.
+        let owner = self.fresh_owner();
+        self.push(Op::Init(owner));
+        let loan = self.borrow(owner, mutable);
+        self.call_loans.push((owner, loan, true));
+    }
+    pub(super) fn call_end(&mut self, mark: usize, projection: Option<&[bool]>, synchronous: bool) {
+        let loans = self.call_loans.split_off(mark);
+        if !synchronous && !loans.is_empty() {
+            // The callee keeps these loans while it is suspended. Ending them
+            // here would hide a live loan from the independent verifier.
+            self.unsupported(
+                "loan retained by a suspending callee outside ownership graph profile",
+            );
+        }
+        if let Some(projected) = projection {
+            if projected.len() != loans.len() {
+                self.unsupported("named result loan inventory does not match typed input origins");
+            } else {
+                for (&(owner, loan, _), &possible_origin) in loans.iter().zip(projected) {
+                    if possible_origin {
+                        self.push(Op::ReadThrough(owner, loan));
+                    }
+                }
+            }
+        }
+        for (owner, loan, temporary) in loans.into_iter().rev() {
+            self.push(Op::EndBorrow(loan));
+            if temporary {
+                self.push(Op::Drop(owner));
+            }
+        }
+    }
+    pub(super) fn statement_end(&mut self) {
+        // Each remaining take-result has been consumed by a checked call or
+        // join. It is no longer a live caller-owned temporary.
+        for (_, owner) in std::mem::take(&mut self.pending_moves) {
+            self.push(Op::Drop(owner));
+        }
+    }
+    pub(super) fn park(&mut self, scope: &Scope, forced: bool) {
+        let active = scope
+            .values()
+            .filter_map(|binding| {
+                if binding.loan_expired {
+                    return None;
+                }
+                self.aliases.get(&binding.index).map(|alias| alias.1)
+            })
+            .collect::<Vec<_>>();
+        self.push(Op::Park(active, forced));
+    }
+    fn cleanup(&mut self, scope: &Scope, retained: &Scope, drop: bool) {
+        let mut locals = scope
+            .values()
+            .filter(|binding| {
+                !retained
+                    .values()
+                    .any(|earlier| earlier.index == binding.index)
+            })
+            .collect::<Vec<_>>();
+        locals.sort_by_key(|binding| std::cmp::Reverse(binding.index));
+        for binding in locals {
+            if let Some(&(_, loan)) = self.aliases.get(&binding.index) {
+                if !binding.loan_expired {
+                    self.push(Op::EndBorrow(loan));
+                }
+            } else if drop && binding.ty.owner() && binding.access == Access::Own {
+                if let Some(&result) = self.task_results.get(&binding.index) {
+                    self.push(Op::Drop(result));
+                }
+                self.push(Op::Drop(Self::owner(binding.index)));
+            }
+        }
+    }
+    pub(super) fn return_scope(&mut self, scope: &Scope) {
+        self.statement_end();
+        self.cleanup(scope, &Scope::new(), false);
+        self.push(Op::Return);
+        self.current = None;
+    }
+    fn block(&mut self) -> usize {
+        let id = self.blocks.len();
+        self.blocks.push(Block::default());
+        id
+    }
+    pub(super) fn enter(&mut self, block: usize) {
+        self.blocks[block].visited = true;
+        self.current = Some(block);
+    }
+    fn connect(&mut self, from: usize, to: usize) {
+        if !self.blocks[from].successors.contains(&to) {
+            self.blocks[from].successors.push(to);
+        }
+    }
+    fn jump(&mut self, to: usize) {
+        if let Some(from) = self.current.take() {
+            self.connect(from, to);
+        }
+    }
+    pub(super) fn split(&mut self) -> (usize, usize) {
+        let (yes, no) = (self.block(), self.block());
+        if let Some(from) = self.current.take() {
+            self.connect(from, yes);
+            self.connect(from, no);
+        }
+        (yes, no)
+    }
+    pub(super) fn leave_branch(&mut self, scope: &Scope, before: &Scope) -> Option<usize> {
+        if self.current.is_some() {
+            self.cleanup(scope, before, true);
+        }
+        self.current.take()
+    }
+    pub(super) fn join(&mut self, left: Option<usize>, right: Option<usize>) {
+        if left.is_none() && right.is_none() {
+            self.current = None;
+            return;
+        }
+        let join = self.block();
+        for from in [left, right].into_iter().flatten() {
+            self.connect(from, join);
+        }
+        self.enter(join);
+    }
+    pub(super) fn loop_enter(&mut self, scope: &Scope) {
+        let (header, exit) = (self.block(), self.block());
+        self.jump(header);
+        self.enter(header);
+        self.loops.push(LoopEdge {
+            header,
+            exit,
+            entry: scope.clone(),
+        });
+    }
+    pub(super) fn loop_edge(&mut self, scope: &Scope, continuing: bool) {
+        let Some(edge) = self.loops.last() else {
+            self.unsupported("loop edge outside audited loop");
+            return;
+        };
+        let target = if continuing { edge.header } else { edge.exit };
+        let entry = edge.entry.clone();
+        self.statement_end();
+        self.cleanup(scope, &entry, true);
+        self.jump(target);
+    }
+    pub(super) fn loop_exit(&mut self, scope: &Scope) {
+        if self.current.is_some() {
+            self.loop_edge(scope, true);
+        }
+        let edge = self.loops.pop().expect("audited loop");
+        if self
+            .blocks
+            .iter()
+            .any(|block| block.successors.contains(&edge.exit))
+        {
+            self.enter(edge.exit);
+        } else {
+            self.current = None;
+        }
+    }
+    pub(super) fn try_enter(&mut self, scope: &Scope) {
+        let block = self.block();
+        self.handlers.push(Handler {
+            block,
+            entry: scope.clone(),
+        });
+    }
+    /// Record that the operation just observed may throw. A checked call or
+    /// await inside `try` can enter the handler without an explicit `throw!`,
+    /// so its ownership effects must reach the handler on their own edge. An
+    /// escaping failure outside `try` ends the frame and has no later use.
+    pub(super) fn may_throw(&mut self, scope: &Scope) {
+        if self.current.is_none() {
+            return;
+        }
+        let Some(handler) = self.handlers.last() else {
+            return;
+        };
+        let (block, entry) = (handler.block, handler.entry.clone());
+        let (raised, resumed) = self.split();
+        self.enter(raised);
+        // These temporaries stay pending on the normal path. Unwinding ends
+        // enclosing call loans and drops them on this edge only.
+        for (owner, loan, temporary) in self.call_loans.clone().into_iter().rev() {
+            self.push(Op::EndBorrow(loan));
+            if temporary {
+                self.push(Op::Drop(owner));
+            }
+        }
+        for (_, owner) in self.pending_moves.clone() {
+            self.push(Op::Drop(owner));
+        }
+        self.cleanup(scope, &entry, true);
+        self.jump(block);
+        self.enter(resumed);
+    }
+    pub(super) fn throw_edge(&mut self, scope: &Scope) {
+        if let Some(handler) = self.handlers.last() {
+            let block = handler.block;
+            let entry = handler.entry.clone();
+            self.statement_end();
+            self.cleanup(scope, &entry, true);
+            self.jump(block);
+        } else {
+            self.return_scope(scope);
+        }
+    }
+    pub(super) fn catch_enter(&mut self, scope: &Scope) -> Option<usize> {
+        let handler = self.handlers.pop().expect("audited try");
+        let normal = self.leave_branch(scope, &handler.entry);
+        if !self
+            .blocks
+            .iter()
+            .any(|block| block.successors.contains(&handler.block))
+        {
+            self.unsupported("handler has no observed exceptional edge");
+        }
+        self.enter(handler.block);
+        normal
+    }
+    fn live_after(&self, block: usize, at: usize, loan: u32) -> bool {
+        let mut stack = vec![(block, at)];
+        let mut seen = HashSet::new();
+        while let Some((id, start)) = stack.pop() {
+            if !seen.insert((id, start)) || !self.blocks[id].visited {
+                continue;
+            }
+            let mut killed = false;
+            for node in self.blocks[id].nodes.iter().skip(start) {
+                match node.op {
+                    Op::ReadThrough(_, other) if other == loan => return true,
+                    Op::EndBorrow(other) | Op::Borrow(_, other, _) if other == loan => {
+                        killed = true;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if !killed {
+                stack.extend(
+                    self.blocks[id]
+                        .successors
+                        .iter()
+                        .map(|successor| (*successor, 0)),
+                );
+            }
+        }
+        false
+    }
+    fn lower(&self) -> Vec<(usize, Vec<Node>, Vec<usize>)> {
+        let mut reachable = HashSet::new();
+        let mut stack = vec![0usize];
+        while let Some(id) = stack.pop() {
+            if self.blocks[id].visited && reachable.insert(id) {
+                stack.extend(self.blocks[id].successors.iter().copied());
+            }
+        }
+        let mut result = Vec::new();
+        for (id, block) in self.blocks.iter().enumerate() {
+            if !reachable.contains(&id) {
+                continue;
+            }
+            let mut nodes = Vec::new();
+            for (at, node) in block.nodes.iter().enumerate() {
+                match &node.op {
+                    Op::Park(loans, forced) => {
+                        let mut loans = loans.clone();
+                        loans.sort_unstable();
+                        for loan in loans {
+                            if !forced && !self.live_after(id, at + 1, loan) {
+                                nodes.push(Node {
+                                    source: node.source,
+                                    op: Op::EndBorrow(loan),
+                                });
+                            }
+                        }
+                        nodes.push(Node {
+                            source: node.source,
+                            op: Op::Suspend,
+                        });
+                    }
+                    _ => nodes.push(node.clone()),
+                }
+            }
+            let successors: Vec<_> = block
+                .successors
+                .iter()
+                .copied()
+                .filter(|id| reachable.contains(id))
+                .collect();
+            // Complete the known rejected execution prefix, not an invented
+            // source path. The failing typed operation precedes this marker.
+            if successors.is_empty()
+                && !nodes
+                    .last()
+                    .is_some_and(|node| matches!(node.op, Op::Return))
+            {
+                nodes.push(Node {
+                    source: self.node,
+                    op: Op::Return,
+                });
+            }
+            result.push((id, nodes, successors));
+        }
+        result
+    }
+    pub(super) fn report(
+        self,
+        name: &str,
+        function_id: usize,
+        identity: &BorrowReport<'_>,
+        result: &Result<(), String>,
+    ) -> String {
+        let (backend, commit, source, digest) = (
+            identity.backend,
+            identity.compiler_git_sha,
+            identity.source_path,
+            identity.source_sha256,
+        );
+        let message = result.as_ref().err().map(String::as_str).unwrap_or("");
+        let code = if message.contains("E_BORROW_ACROSS_SUSPENSION") {
+            "E_LOAN_SUSPEND"
+        } else if message.contains("use after move") || message.contains("loop-carried owner move")
+        {
+            "E_MOVED"
+        } else if message.contains("take requires an owner")
+            || message.contains("conflicting")
+            || message.contains("E_BORROW_SUSP_CALL_REQUIRES_IMMEDIATE_AWAIT")
+        {
+            "E_BORROW"
+        } else if message.contains("E_LIFETIME") {
+            "E_LIFETIME"
+        } else {
+            "E_SYNTAX"
+        };
+        let local = if result.is_ok() {
+            "{\"verdict\":\"accept\"}".to_owned()
+        } else {
+            format!(
+                "{{\"verdict\":\"reject\",\"code\":{},\"message\":{}}}",
+                quoted(code),
+                quoted(message)
+            )
+        };
+        let mut output = format!(
+            "{{\"schema\":\"atto-borrow-backend-report-v1\",\"backend\":{},\"compilerGitSha\":{},\"sourcePath\":{},\"function\":{},\"local\":{}",
+            quoted(backend),
+            quoted(commit),
+            quoted(source),
+            quoted(name),
+            local
+        );
+        if let Some(reason) = self.unavailable.as_deref().or_else(|| {
+            (result.is_err() && matches!(code, "E_SYNTAX" | "E_LIFETIME"))
+                .then_some("local admission stopped outside ownership graph profile")
+        }) {
+            write!(output, ",\"mirUnavailable\":{}}}", quoted(reason)).unwrap();
+            return output;
+        }
+        let blocks = self.lower();
+        // Census the typed ownership IR before rendering its wire instructions.
+        let count: usize = blocks.iter().map(|(_, nodes, _)| nodes.len()).sum();
+        write!(output, ",\"mir\":{{\"version\":\"atto-borrow-mir-v1\",\"producer\":{{\"compilerGitSha\":{},\"sourceSha256\":{},\"sourceUnitId\":1,\"functionId\":{}}},\"entry\":0,\"expectedInstructionIds\":{:?},\"blocks\":[",
+            quoted(commit), quoted(digest), function_id, (1..=count).collect::<Vec<_>>()).unwrap();
+        let mut instruction = 0;
+        for (position, (id, nodes, successors)) in blocks.iter().enumerate() {
+            if position > 0 {
+                output.push(',');
+            }
+            write!(output, "{{\"id\":{id},\"instructions\":[").unwrap();
+            for (position, node) in nodes.iter().enumerate() {
+                if position > 0 {
+                    output.push(',');
+                }
+                instruction += 1;
+                let (effect, op) = node.op.wire();
+                write!(output, "{{\"instructionId\":{instruction},\"sourceNodeId\":{},\"effect\":{},\"op\":{op}}}",
+                    node.source, quoted(effect)).unwrap();
+            }
+            write!(output, "],\"successors\":{successors:?}}}").unwrap();
+        }
+        output.push_str("]}");
+        if result.is_err() {
+            output.push_str(",\"note\":\"observed typed rejection prefix; local admission stops at the first error\"");
+        }
+        output.push('}');
+        output
+    }
+}
+impl Op {
+    fn wire(&self) -> (&'static str, String) {
+        let (effect, op) = match self {
+            Self::Init(owner) => (
+                "Ownership",
+                format!("{{\"op\":\"Init\",\"owner\":{owner},\"copy\":false,\"send\":false}}"),
+            ),
+            Self::Read(owner) => (
+                "Ownership",
+                format!("{{\"op\":\"Read\",\"owner\":{owner}}}"),
+            ),
+            Self::Borrow(owner, loan, mutable) => (
+                "Ownership",
+                format!(
+                    "{{\"op\":\"Borrow\",\"owner\":{owner},\"loan\":{loan},\"kind\":\"{}\"}}",
+                    if *mutable { "Mutable" } else { "Shared" }
+                ),
+            ),
+            Self::ReadThrough(owner, loan) => (
+                "Ownership",
+                format!("{{\"op\":\"ReadThrough\",\"owner\":{owner},\"loan\":{loan}}}"),
+            ),
+            Self::EndBorrow(loan) => (
+                "Ownership",
+                format!("{{\"op\":\"EndBorrow\",\"loan\":{loan}}}"),
+            ),
+            Self::Move(from, into) => (
+                "Ownership",
+                format!("{{\"op\":\"Move\",\"from\":{from},\"into\":{into}}}"),
+            ),
+            Self::Drop(owner) => (
+                "Ownership",
+                format!("{{\"op\":\"DropIfOwned\",\"owner\":{owner}}}"),
+            ),
+            Self::Suspend => ("Suspension", "{\"op\":\"Suspend\"}".to_owned()),
+            Self::Return => ("Control", "{\"op\":\"Return\"}".to_owned()),
+            Self::Park(..) => unreachable!("lowered park"),
+        };
+        (effect, op)
+    }
+}
+fn quoted(value: &str) -> String {
+    let mut result = String::from("\"");
+    for ch in value.chars() {
+        match ch {
+            '"' => result.push_str("\\\""),
+            '\\' => result.push_str("\\\\"),
+            '\n' => result.push_str("\\n"),
+            '\r' => result.push_str("\\r"),
+            '\t' => result.push_str("\\t"),
+            c if (c as u32) < 32 => {
+                write!(result, "\\u{:04x}", c as u32).unwrap();
+            }
+            c => result.push(c),
+        }
+    }
+    result.push('"');
+    result
+}
