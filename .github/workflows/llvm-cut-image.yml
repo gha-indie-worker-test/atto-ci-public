@@ -19,7 +19,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SHA"
           R=src/main/cpp; L=$R/oreslang/runtime/TenantVmGuestLoader.cpp; W="-Wall -Wextra -Wpedantic -Werror -I$R"
           for cc in gcc clang; do x=${cc/gcc/g++}; x=${x/clang/clang++}
-            $cc -std=c11 $W -shared -fPIC tests/tenant-vm/artifact_key_guest.c -o $RUNNER_TEMP/g.so
+            $cc -std=gnu11 $W -shared -fPIC tests/tenant-vm/artifact_key_guest.c -o $RUNNER_TEMP/g.so
             $x -std=c++17 $W -fsanitize=address,undefined tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/san && $RUNNER_TEMP/san $RUNNER_TEMP/g.so
             $x -std=c++17 $W tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/k && $RUNNER_TEMP/k $RUNNER_TEMP/g.so
           done
@@ -56,9 +56,9 @@ jobs:
         run: |
           set -euo pipefail
           export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/_common"
-          for f in receive on_message; do for o in 0 2; do ( ATTO_GATE_FORM=$f ATTO_GATE_OPTS=$o scripts/test-atto-actor-hot-deploy-v1.sh > g-$f-$o.log 2>&1; echo $? > g-$f-$o.rc ) & done; done
+          for f in receive on_message; do for o in 0 2; do ( ATTO_GATE_FORM=$f ATTO_GATE_OPTS=$o scripts/test-atto-actor-hot-deploy-v1.sh > g-$f-$o.log 2>&1 && echo 0 > g-$f-$o.rc || echo 1 > g-$f-$o.rc ) & done; done
           scripts/test-atto-actor-migration-v1.sh > g-mig.log 2>&1 && echo 0 > g-mig.rc || echo 1 > g-mig.rc
-          wait; for r in g-*.rc; do echo "$r $(cat $r)"; tail -2 ${r%.rc}.log; done; grep -h ATTO_IMAGE_DIGEST g-*.log
+          wait; for r in g-*.rc; do echo "$r $(cat $r)"; tail -12 ${r%.rc}.log; done; grep -h ATTO_IMAGE_DIGEST g-*.log || true
           test "$(cat g-*.rc | sort -u)" = 0
       - name: The same test without the check
         run: |
