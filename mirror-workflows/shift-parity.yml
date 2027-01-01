@@ -1,0 +1,46 @@
+name: Canonical signed shift corpus and formal decomposition
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'verification/ShiftParity/**'
+      - 'verification/formal/shift-decomposition-v1.smt2'
+      - 'scripts/test-shift-parity.sh'
+      - '.github/workflows/shift-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: shift-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  shift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev binutils file z3
+      - name: Execute canonical shift corpus and abstract proof
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          z3 -smt2 verification/formal/shift-decomposition-v1.smt2 > "$RUNNER_TEMP/shift-proof"
+          python3 -c 'import sys; assert open(sys.argv[1]).read().splitlines()==["unsat"]*192+["sat"]*2' "$RUNNER_TEMP/shift-proof"
+          echo 'SHIFT_ABSTRACT_PASS unsat=192 sat=2'
+          bash scripts/test-shift-parity.sh
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

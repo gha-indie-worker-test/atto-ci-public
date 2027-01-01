@@ -1,0 +1,66 @@
+// Front passes each note on to Back as a class value with an enum inside. The
+// test upgrades one of them at a time, so each reads values that the other
+// version made. In version 2 every VERSION is another word.
+define enum Color { Red, Green }
+define enum Note { Show { text: String }, Count, Fail }
+define pub class Job as
+  pub let String text = "";
+  pub let int number = 0;
+  pub let Color color = Color.Red;
+end
+define actor Log as
+  receive(ActorMail<String> mail): void { stdio.println(mail.value); }
+end
+define actor Back as
+  let int jobs = 0;
+  receive(ActorMail<Job> mail): void using state.read, state.write {
+    self.handle_state(critical-write |s| -> { set s.jobs <- s.jobs + 1; });
+    val jobs = self.handle_state(critical-read |s| -> s.jobs);
+    val color = match mail.value.color over on Color.Red -> "red", on Color.Green -> "green" end;
+    stdio.println("back VERSION " + to_string(jobs) + " " + mail.value.text + " " + to_string(mail.value.number) + " " + color);
+  }
+end
+define actor Front as
+  val ActorRef<Back> back;
+  val ActorRef<Log> log;
+  let int notes = 0;
+  let Color color = Color.Red;
+  init(ActorRef<Back> back, ActorRef<Log> log): void using state.write {
+    self.handle_state(critical-write |s| -> { set s.back <- back; set s.log <- log; });
+  }
+  receive(ActorMail<Note> mail): void using state.read, state.write {
+    do match mail.value over
+      on Show { text } -> {
+        self.handle_state(critical-write |s| -> { set s.notes <- s.notes + 1; set s.color <- Color.Green; });
+        val back = self.handle_state(critical-read |s| -> s.back);
+        val job = new Job();
+        job.text = text;
+        job.number = self.handle_state(critical-read |s| -> s.notes);
+        job.color = self.handle_state(critical-read |s| -> s.color);
+        back.send(take! job);
+        val log = self.handle_state(critical-read |s| -> s.log);
+        log.send("front VERSION " + text);
+      }
+      on Count -> { self.handle_state(critical-write |s| -> { set s.notes <- s.notes + 100; }); }
+      on Fail -> { panic! new Error("asked to fail"); }
+    end
+  }
+end
+pub susp fnc main(): int {
+  val log = await spawn Log();
+  val back = await spawn Back();
+  val front = await spawn Front(back, log);
+  stdio.println("ready");
+  loop {
+    val next = readch stdio.in;
+    if next.is_err() do return 3; fi
+    val line = next.unwrap();
+    if line.is_none() do return 4; fi
+    val text = line.unwrap();
+    if text eq "end" do break; fi
+    if text eq "count" do front.send(Note.Count);
+    elif text eq "fail" do front.send(Note.Fail);
+    else front.send(Note.Show { text: text }); fi
+  }
+  return 0;
+}

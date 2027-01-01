@@ -1,0 +1,48 @@
+// Generic classes and functions, function values and lambdas, run with class values. Answers 42.
+define class Chunk as pub val int size; pub constructor(int n) { self.size = n; } end
+define interface Sized<T> as first(): Option<T>; count(): int; end
+define class Row<T> implements Sized<T> as
+  let mut Array<T> items = new Array<T>();
+  pub add(take! T item): void { self.items.add(take! item); }
+  pub count(): int { return self.items.size; }
+  pub first(): Option<T> { return self.items.get_copy(0); }
+  pub drain(mut self)(): Array<T> { let Array<T> old = take! self.items; self.items = new Array<T>(); return old; }
+end
+define class Bag<T> as
+  let mut Array<T> items = new Array<T>();
+  let mut Option<T> last = None;
+  pub add(take! T item): void { self.items.add(take! item); }
+  pub count(): int { return self.items.size; }
+  pub drain(mut self)(): Array<T> { let Array<T> old = take! self.items; self.items = new Array<T>(); return old; }
+  pub swap(mut self)(take! T next): Option<T> { let Option<T> old = take! self.last; self.last = Some(take! next); return old; }
+end
+fnc compose<A, B, C>((fnc(B) => C) outer, (fnc(A) => B) inner): (fnc(A) => C) { return |A value| -> outer(inner(value)); }
+fnc fold<T, R>(Array<T> from, R start, (fnc(R, T) => R) step): R { let R sum = start; for (let int i = 0; i < from.size; set i <- i + 1) { set sum <- step(sum, from.get(i)); } return sum; }
+fnc measure(Chunk c): int { return c.size; }
+fnc inc(int x): int { return x + 1; }
+fnc first_of(Sized<int> s): int { return s.first().unwrap_or(-1); }
+pub fnc main(): int {
+  let mut Bag<Chunk> owned = new Bag<Chunk>();
+  owned.add(new Chunk(5)); owned.add(new Chunk(6));
+  val Array<Chunk> taken = owned.drain();
+  if owned.count() != 0 || taken.size != 2 || taken.get(1).size != 6 do return 2; fi
+  val none = owned.swap(new Chunk(8));
+  if none.is_some() do return 3; fi
+  match owned.swap(new Chunk(9)) over on Some(c) -> { if c.size != 8 do return 4; fi } on None -> { return 5; } end
+  let mut Row<int> ints = new Row<int>();
+  if first_of(ints) != -1 do return 6; fi
+  ints.add(7); ints.add(20);
+  if first_of(ints) != 7 do return 7; fi
+  val Array<int> numbers = ints.drain();
+  val int by = 2;
+  if fold<int, int>(numbers, 1, |sum, n| -> sum + n * by) != 55 do return 8; fi
+  val f = compose<int, int, bool>(|int x| -> x > 10, compose<int, int, int>(inc, inc));
+  if !f(9) || f(8) do return 9; fi
+  val (fnc(Chunk) => int) size_of = measure;
+  if size_of(taken.get(0)) + size_of(new Chunk(1)) != 6 do return 10; fi
+  val Array<(fnc(int) => int)> steps = [inc, |x| -> x * 10];
+  let int v = 1;
+  for (let int i = 0; i < steps.size; set i <- i + 1) { val step = steps.get(i); set v <- step(v); }
+  if v != 20 do return 11; fi
+  return 42;
+}

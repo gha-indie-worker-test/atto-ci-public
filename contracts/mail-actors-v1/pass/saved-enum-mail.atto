@@ -1,0 +1,35 @@
+// Enum messages with and without fields, alone and in a union, can still be
+// read after a wait. 70 at once is more than an actor starts at a time.
+define enum Zone { Hall, Garage }
+define enum Alarm { Raise { zone: Zone, level: int, note: String }, Clear }
+define actor Watch receives Alarm as
+  susp receive(ActorMail<Alarm> mail): void {
+    val String first = show(mail.value);
+    await process.sleep_async(3);
+    if (first neq show(mail.value)) { stdio.println("changed"); }
+    await process.sleep_async(3);
+    stdio.println(show(mail.value));
+    return;
+  }
+end
+define actor Door receives Zone as
+  susp receive(ActorMail<Zone> mail): void {
+    await process.sleep_async(3);
+    stdio.println(mail.value eq Zone.Garage ? "garage" : "hall");
+    return;
+  }
+end
+fnc show(Alarm alarm): String {
+  return match alarm over
+    on Raise { zone, level, note } -> note + to_string(level) + (zone eq Zone.Hall ? "h" : "g"),
+    on Clear -> "clear",
+  end;
+}
+pub fnc main(): int {
+  val watch = spawn Watch();
+  val door = spawn Door();
+  for (let i = 0; i < 70; i++) { watch.send(Alarm.Raise { zone: Zone.Garage, level: i, note: "é1:2;" }); }
+  watch.send(Alarm.Clear);
+  door.send(Zone.Garage); door.send(Zone.Hall);
+  return 0;
+}

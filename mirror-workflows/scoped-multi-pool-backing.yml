@@ -1,0 +1,62 @@
+name: Scoped native multi-pool backing
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs','runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs','verification/**','formal/ScopedDisposeMonitor.smt2','.github/workflows/scoped-multi-pool-backing.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs','runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs','verification/**','formal/ScopedDisposeMonitor.smt2','.github/workflows/scoped-multi-pool-backing.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: scoped-multi-pool-backing-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  backing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact native backing scope regression
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs')" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs')" = f621f17901f8f2e268ccf3ae7cd8091b8163b656
+          test "$(git hash-object 'verification/ScopedMultiPoolAllocation/Program.cs')" = 7645b3e2726433901e167d804a1a222263ce7f37
+          test "$(git hash-object 'verification/ScopedMultiPoolAllocation/ScopedMultiPoolAllocation.csproj')" = 32349938241d4b44fd68f62db952214b94e717f3
+          test "$(git hash-object verification/ScopedMultiPoolAllocation/DisposeHistory.cs)" = 8ed41af1f7703fa83a092db3058305c0c6c8a691
+          test "$(git hash-object formal/ScopedDisposeMonitor.smt2)" = da9a95922d6d93fa4b9c2f6fc5024b1c73ca01d2
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';import {execFileSync} from 'node:child_process';
+          const s=fs.readFileSync('formal/ScopedDisposeMonitor.smt2','utf8');
+          const solve=x=>execFileSync('z3',['-in'],{input:x,encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+          assert.deepEqual(solve(s),[...Array(10).fill('unsat'),...Array(5).fill('sat')]);
+          for(const [a,b,q] of [['(= op 2) (not access) (not closing)','(= op 2) (not closing)',2],['(= op 0) (not access) (not closing)','(= op 0) (not access)',3],['(not closing) live held','(not closing) held',4],['closing (not live) held ack_ok','closing held ack_ok',6],['closing live free_ok','closing live',7],['held ack_ok','held',8]]){
+            assert.equal(s.split(a).length,2);const r=solve(s.replace(a,b));assert.equal(r.length,15);assert.equal(r[q-1],'sat');console.log('DETECTED',q);
+          }
+          console.log('SCOPED_DISPOSE_MONITOR_PASS unsat=10 sat=5 mutations=6');
+          JS
+          d=verification/ScopedMultiPoolAllocation
+          for mode in Debug Release; do
+            dotnet build "$d/ScopedMultiPoolAllocation.csproj" -c "$mode" --nologo
+            dotnet "$d/bin/$mode/net8.0/ScopedMultiPoolAllocation.dll" | tee "$RUNNER_TEMP/$mode.out"
+            grep -Fx 'NET_SCOPED_ALLOC_PASS cases=756 success=432 rollback=324 dispose_races=64' "$RUNNER_TEMP/$mode.out"
+            grep -Fx 'NET_SCOPED_IMMEDIATE_REUSE_PASS rounds=256' "$RUNNER_TEMP/$mode.out"
+            grep -Fx 'NET_DISPOSE_HISTORY_PASS rounds=128 operations=512 oracle_controls=3' "$RUNNER_TEMP/$mode.out"
+          done
+          dotnet publish "$d/ScopedMultiPoolAllocation.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/ScopedMultiPoolAllocation" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/native/ScopedMultiPoolAllocation" | tee "$RUNNER_TEMP/native.out"
+          grep -Fx 'NET_SCOPED_ALLOC_PASS cases=756 success=432 rollback=324 dispose_races=64' "$RUNNER_TEMP/native.out"
+          grep -Fx 'NET_SCOPED_IMMEDIATE_REUSE_PASS rounds=256' "$RUNNER_TEMP/native.out"
+          grep -Fx 'NET_DISPOSE_HISTORY_PASS rounds=128 operations=512 oracle_controls=3' "$RUNNER_TEMP/native.out"

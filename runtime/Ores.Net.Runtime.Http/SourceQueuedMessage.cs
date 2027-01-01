@@ -1,0 +1,90 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+
+namespace Ores.Net.Runtime.Http;
+
+/// <summary>A message value that can be written as text and read back.</summary>
+public interface ISourceMessageValue
+{
+    internal SourceMessageCodec Codec { get; }
+}
+
+internal abstract class SourceMessageCodec
+{
+    internal abstract string Encode(object value);
+    internal abstract object Decode(string text);
+    internal abstract string Definition { get; }
+}
+
+internal sealed class SourceTextCodec : SourceMessageCodec
+{
+    internal static readonly SourceTextCodec Instance = new();
+    internal override string Encode(object value) => (string)value;
+    internal override object Decode(string text) => text;
+    internal override string Definition => "String";
+}
+
+internal sealed class SourceTagCodec<T> : SourceMessageCodec where T : ISourceFrameTag<T>
+{
+    internal static readonly SourceTagCodec<T> Instance = new();
+    internal override string Encode(object value) => ((T)value).Tag.ToString(CultureInfo.InvariantCulture);
+    internal override object Decode(string text) => T.FromTag(long.Parse(text, CultureInfo.InvariantCulture));
+    internal override string Definition => T.Definition;
+}
+
+internal sealed class SourceCellsCodec<T> : SourceMessageCodec where T : ISourceFrameCells<T>
+{
+    internal static readonly SourceCellsCodec<T> Instance = new();
+    internal override string Encode(object value) => ((T)value).Encode();
+    internal override object Decode(string text) => T.Decode(text);
+    internal override string Definition => T.Definition;
+}
+
+/// <summary>A String, enum or class message that waits for its receiver. It is in
+/// native memory of its own: only the receiver's turns may touch the
+/// receiver's heap. The runtime's native budget is charged for it.</summary>
+internal sealed unsafe class SourceQueuedMessage
+{
+    private readonly SourceMessageCodec _codec;
+    private readonly ActorArenaBudget.Reservation? _charge;
+    private readonly int _length;
+    private void* _text;
+
+    private SourceQueuedMessage(SourceMessageCodec codec, string text, ActorRuntime runtime)
+    {
+        _codec = codec;
+        _length = text.Length;
+        if (_length == 0) return;
+        _charge = runtime.ReserveNative(checked(_length * sizeof(char)));
+        try { _text = NativeMemory.Alloc((nuint)_length, sizeof(char)); }
+        catch { _charge.AcknowledgeReclaim(); throw; }
+        text.CopyTo(new Span<char>(_text, _length));
+    }
+
+    internal static SourceMessageCodec? CodecOf(object message) =>
+        message is string ? SourceTextCodec.Instance : (message as ISourceMessageValue)?.Codec;
+
+    internal static SourceQueuedMessage Store(object message, SourceMessageCodec codec, ActorRuntime runtime) =>
+        new(codec, codec.Encode(message), runtime);
+
+    /// <summary>The value, in memory of the receiver's own and as the type of
+    /// the code it runs now. Ends the wait.</summary>
+    internal object Take(SourceActorVersion? receiver)
+    {
+        try { return (receiver?.CodecFor(_codec) ?? _codec).Decode(_length == 0 ? "" : new string((char*)_text, 0, _length)); }
+        finally { Free(); }
+    }
+
+    /// <summary>Overwrites and frees the memory, once.</summary>
+    internal void Free()
+    {
+        if (_text is null) return;
+        NativeMemory.Clear(_text, (nuint)_length * sizeof(char));
+        NativeMemory.Free(_text);
+        _text = null;
+        _charge!.AcknowledgeReclaim();
+        GC.SuppressFinalize(this);
+    }
+
+    ~SourceQueuedMessage() => Free();
+}

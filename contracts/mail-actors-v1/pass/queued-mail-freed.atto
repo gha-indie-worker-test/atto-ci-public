@@ -1,0 +1,21 @@
+// 300 messages of 2 MB: more than all queued messages may use at once, so this
+// needs the memory of handled messages back.
+define actor Worker receives String as
+  state { let int seen = 0; }
+  receive(ActorMail<String> mail): void using state.write {
+    if (mail.value eq "") { return; }
+    val int n = self.handle_state(critical-write |s| -> { s.seen = s.seen + 1; return s.seen; });
+    if (n eq 300) { stdio.println("seen " + to_string(n)); }
+    return;
+  }
+end
+pub susp fnc main(): int {
+  val worker = spawn Worker();
+  let String text = "0123456789";
+  for (let i = 0; i < 5; i++) { text = text + text + text + text + text + text + text + text + text + text; }
+  for (let i = 0; i < 30; i++) {
+    for (let j = 0; j < 10; j++) { worker.send(text); }
+    await process.sleep_async(20);
+  }
+  return 0;
+}

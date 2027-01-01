@@ -1,0 +1,57 @@
+name: Worker generation safety
+on:
+  pull_request:
+    paths:
+      - 'formal/WorkerCreditGenerationV1.smt2'
+      - 'formal/verify_worker_credit_generation.py'
+      - 'formal/worker-credit-physical-exit-reference.mjs'
+      - '.github/workflows/worker-generation-safety.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/WorkerCreditGenerationV1.smt2'
+      - 'formal/verify_worker_credit_generation.py'
+      - 'formal/worker-credit-physical-exit-reference.mjs'
+      - '.github/workflows/worker-generation-safety.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: worker-generation-safety-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install hash-pinned solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/z3-env"
+          printf '%s\n' 'z3-solver==4.13.3.0 --hash=sha256:794843e4946ade1561e40a75ffc1163b45d36b493fd6cc269ad1d6a65bddb8e5' > "$RUNNER_TEMP/z3-requirements.txt"
+          "$RUNNER_TEMP/z3-env/bin/pip" --isolated install --index-url https://pypi.org/simple --no-deps --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/z3-requirements.txt"
+          echo "$RUNNER_TEMP/z3-env/bin" >> "$GITHUB_PATH"
+      - name: Exact-head generation proof and mutation replay
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/WorkerCreditGenerationV1.smt2)" = 63de45ad179603d151e36b9d7cf05d41fdbef5e8
+          test "$(git hash-object formal/verify_worker_credit_generation.py)" = 538732c4f442fab0b1b65464c2ce8a758f6bb20b
+          test "$(git hash-object formal/worker-credit-physical-exit-reference.mjs)" = 44d52dd387b38538cf1f851b739279a07ae248d4
+          z3 --version | grep -Fx 'Z3 version 4.13.3 - 64 bit'
+          timeout 120s python3 -I formal/verify_worker_credit_generation.py
+          timeout 120s python3 -I -O formal/verify_worker_credit_generation.py
+          timeout 60s node formal/worker-credit-physical-exit-reference.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"

@@ -1,0 +1,59 @@
+name: Actor slab heap focused managed and NativeAOT host tests
+on:
+  push:
+    branches: [feat/actor-slab-heap-net-20261121]
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/**'
+      - 'verification/Ores.Net.ActorSlabHeapProbe/**'
+      - 'verification/Ores.Net.Tests/ActorSlabHeapSelfTest.cs'
+      - 'contracts/actor-slab-heap/**'
+      - '.github/workflows/actor-slab-heap-host.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-slab-heap-host-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  heap:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: macos-15
+            rid: osx-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute exact-head heap tests on CoreCLR and NativeAOT
+        shell: bash
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          project=verification/Ores.Net.ActorSlabHeapProbe/Ores.Net.ActorSlabHeapProbe.csproj
+          dotnet run --project "$project" -c Release
+          out="$PWD/verification/Ores.Net.ActorSlabHeapProbe/artifacts/native"
+          dotnet publish "$project" -c Release -r "$RID" -p:PublishAot=true -o "$out"
+          "$out/Ores.Net.ActorSlabHeapProbe"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'HEAP_HOST_ONLY_PASS; GUEST_CONFORMANCE=NOT_EXECUTED'

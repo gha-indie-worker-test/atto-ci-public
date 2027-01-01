@@ -1,0 +1,49 @@
+name: Return-first begin standalone qualification
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'verification/test-return-first-begin.py'
+      - '.github/workflows/return-first-begin.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: return-first-begin-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev binutils file
+      - name: Actual compiler and standalone guests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet build compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release
+          python3 verification/test-return-first-begin.py compiler/Ores.Net.Compiler/bin/Release/net10.0/linux-x64/oresnet.dll
+          printf '%s\n' 'int <- add(int a, int b)' 'begin' '  return a+b;' 'end;' 'int• main()' 'begin' '  return add(40,2);' 'end.' > "$RUNNER_TEMP/return-first.atto"
+          bash scripts/publish-linux.sh "$RUNNER_TEMP/return-first.atto" artifacts/return-first
+          app=artifacts/return-first/linux-x64/oreslang-app
+          bash verification/assert-linux-native-release.sh "$app"
+          "$app" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+          printf '42\n' > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/out"
+          test ! -s "$RUNNER_TEMP/err"
+          echo 'RETURN_FIRST_BEGIN_NATIVE_PASS result=42'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
