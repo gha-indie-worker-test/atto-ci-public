@@ -1,29 +1,40 @@
-name: java-enum
+name: net-deploy
 on: push
 permissions: { contents: read }
+env: { DOTNET_CLI_TELEMETRY_OPTOUT: 1 }
 jobs:
-  java:
+  suite:
     strategy:
       fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-        side: [head, base]
-        include:
-          - { side: head, sha: 0766293b5f9c5c75a9019bd5a9b54271dd1f5219 }
-          - { side: base, sha: 0aaeec742c7683f57c95c2f4bb445cca8370c31d }
+      matrix: { sha: [8849bfbb14a4ea5b5ecbe1a718a692c00ff042b2, 508b36cef3c48bb4381166887248ebadc9b625b6] }
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.java, ref: '${{ matrix.sha }}', persist-credentials: false }
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with: { distribution: graalvm, java-version: '25' }
-      - name: Test shard
+        with: { repository: atto-lang/atto-source.net, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: |
+          set -o pipefail
+          dotnet run --project verification/Ores.Net.Tests -c Release > suite.log 2>&1; echo "exit=$?"
+          tail -40 suite.log | cut -c1-400
+          grep -a SUITE_LEDGER suite.log
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: '8849bfbb14a4ea5b5ecbe1a718a692c00ff042b2', persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: for i in 1 2 3; do bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/work" || exit 1; done
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 0369d8d1593106959b3b9ebbfeb82511f50cbc97, path: cli, persist-credentials: false }
+      - name: The same with the real atto-deploy
         run: |
-          set -uo pipefail
-          (cd src/test/java && find . -name '*Test.java' | LC_ALL=C sort | sed 's|^\./||' | awk 'NR % 8 == ${{ matrix.shard }}') > "$RUNNER_TEMP/tests.txt"
-          wc -l < "$RUNNER_TEMP/tests.txt"
-          mvn -B -ntp test -Dsurefire.includesFile="$RUNNER_TEMP/tests.txt" -Dmaven.test.failure.ignore=true > "$RUNNER_TEMP/log" 2>&1; echo "mvn=$?"
-          grep -aE 'Tests run:.*(Fail|Err)' "$RUNNER_TEMP/log" | tail -1
-          grep -aE '^\[ERROR\]   |BUILD|crashed' "$RUNNER_TEMP/log" | sort -u | cut -c1-300 | head -150
-          grep -aE 'Tests run:.*(HotUpgradeGuest|StateManifestV1)' "$RUNNER_TEMP/log" || true
+          cargo build --release --manifest-path cli/Cargo.toml 2>&1 | tail -2
+          export ATTO_DEPLOY="$PWD/cli/target/release/atto-deploy"; test -x "$ATTO_DEPLOY"
+          dotnet "$RUNNER_TEMP/work/probe/Ores.Net.ActorUpgradeProbe.dll" "$RUNNER_TEMP/work"
