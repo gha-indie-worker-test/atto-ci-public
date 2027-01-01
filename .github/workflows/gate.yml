@@ -1,0 +1,50 @@
+name: event-sourced-llvm-gate
+on: push
+permissions:
+  contents: read
+jobs:
+  actors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["address,undefined", ""]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Compile and run the actors
+        env:
+          ES_SANITIZE: ${{ matrix.sanitize }}
+        run: |
+          set -euo pipefail
+          cat atto-ci/meta; uname -a; clang --version
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          export ATTO_LLVM="$PWD/nominal-compiler/target/release/atto-llvm"
+          node --test tests/event_sourced_actor_v1.test.mjs tests/event_sourced_actor_v1_syntax.test.mjs
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [frontend, nominal-compiler]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rust tests of ${{ matrix.crate }}
+        run: |
+          set -uo pipefail
+          cat atto-ci/meta
+          sudo apt-get update -qq && sudo apt-get install -y clang libsqlite3-dev
+          cargo test --locked --no-fail-fast --manifest-path ${{ matrix.crate }}/Cargo.toml > out.log 2>&1; code=$?
+          grep -E "^(test result|test .* FAILED|error)" out.log | sort | uniq -c | sort -rn | head -150
+          grep -E "^test .* \.\.\. " out.log | sed 's/ \.\.\. / /' | sort > names; grep -c " ok$" names; grep " FAILED$" names | sha256sum
+          tail -40 out.log; exit $code
