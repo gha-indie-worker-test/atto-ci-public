@@ -1,0 +1,40 @@
+name: NET scalar slot framing (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['tests/host/ScalarSlotReference/**','.github/workflows/scalar-slot-reference.yml']
+  workflow_dispatch:
+permissions: {contents: read}
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: scalar-slot-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Execute managed and NativeAOT references
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/host/ScalarSlotReference/Program.cs)" = 4bede1c26abb7a09fbfe04f438e4a8c1b5272412
+          project=tests/host/ScalarSlotReference/ScalarSlotReference.csproj
+          for config in Debug Release; do
+            dotnet run --project "$project" -c "$config"
+            echo "DOTNET_SLOT_PROFILE_PASS $config"
+          done
+          dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/slot-aot"
+          file "$RUNNER_TEMP/slot-aot/ScalarSlotReference"
+          "$RUNNER_TEMP/slot-aot/ScalarSlotReference"
+          echo 'DOTNET_SLOT_PROFILE_PASS NativeAOT'

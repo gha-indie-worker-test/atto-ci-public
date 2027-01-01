@@ -1,0 +1,29 @@
+name: .NET stdin lease host
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/StdinLeaseHost.cs'
+      - 'verification/StdinLeaseHostProbe/**'
+      - '.github/workflows/stdin-lease-host.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: stdin-lease-host-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact source and .NET host tests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          dotnet run --project verification/StdinLeaseHostProbe/StdinLeaseHostProbe.csproj -c Release

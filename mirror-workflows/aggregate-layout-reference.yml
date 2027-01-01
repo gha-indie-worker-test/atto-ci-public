@@ -1,0 +1,39 @@
+name: verify(net) - logical aggregate stack layout parity
+on:
+  pull_request:
+    paths:
+      - 'verification/AggregateLayoutReference/Program.cs'
+      - 'verification/AggregateLayoutReference/AggregateLayoutReference.csproj'
+      - '.github/workflows/aggregate-layout-reference.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: aggregate-layout-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/AggregateLayoutReference/Program.cs)" = e561232d50df0b7524af2ccfe1df736f58bfb50f
+          test "$(git hash-object verification/AggregateLayoutReference/AggregateLayoutReference.csproj)" = 3e2b3827d84d80ca87c3fcbe6a17a69abd55c66a
+          dotnet --version
+          actual="$(timeout 120s dotnet run --project verification/AggregateLayoutReference/AggregateLayoutReference.csproj -c Release --verbosity quiet | tail -n 1)"
+          printf '%s\n' "$actual"
+          test "$actual" = 'AGGREGATE_STACK_LAYOUT_PASS cases=629856 accepted=340722 rejected=289134 negatives=8'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

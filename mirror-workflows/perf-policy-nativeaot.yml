@@ -1,0 +1,69 @@
+name: Atto profiling policy full Native AOT guests
+on:
+  pull_request:
+    paths:
+      - 'core/perf_policy.atto'
+      - 'tests/perf_policy_nativeaot_generate.mjs'
+      - '.github/workflows/perf-policy-nativeaot.yml'
+      - 'compiler/**'
+      - 'host/**'
+      - 'scripts/publish-linux.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: perf-policy-nativeaot-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [perf_should_sample, perf_valid_probe, perf_duration_ns, perf_can_record, perf_next_dropped]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install native link dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils
+      - name: Generate guest from original Atto policy
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          POLICY: ${{ matrix.policy }}
+        run: |
+          set -euo pipefail
+          node tests/perf_policy_nativeaot_generate.mjs "$POLICY" "$RUNNER_TEMP/policy.atto"
+      - name: Compile through native compiler, CIL and full Native AOT
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/policy.atto"
+          sha256sum "$source" > "$RUNNER_TEMP/policy-source.sha"
+          bash scripts/publish-linux.sh "$source" artifacts/perf-policy
+          sha256sum -c "$RUNNER_TEMP/policy-source.sha"
+          compiler=artifacts/compiler/linux-x64/oresnet
+          cil=artifacts/generated/linux-x64/OresGenerated.dll
+          app=artifacts/perf-policy/linux-x64/oreslang-app
+          test -x "$compiler" && test -s "$cil" && test -x "$app"
+          sha256sum "$compiler" "$cil" "$app" > "$RUNNER_TEMP/policy-artifacts.sha"
+          cat "$RUNNER_TEMP/policy-artifacts.sha"
+      - name: Execute actual Native AOT policy guest
+        env:
+          POLICY: ${{ matrix.policy }}
+        run: |
+          set -euo pipefail
+          observed="$(timeout 15s artifacts/perf-policy/linux-x64/oreslang-app)"
+          test "$observed" = 42 || { echo "Unexpected guest result: $observed"; exit 1; }
+          sha256sum -c "$RUNNER_TEMP/policy-artifacts.sha"
+          sha256sum -c "$RUNNER_TEMP/policy-source.sha"
+          echo "ATTO_NET_NATIVEAOT_POLICY_EXECUTED=$POLICY"
