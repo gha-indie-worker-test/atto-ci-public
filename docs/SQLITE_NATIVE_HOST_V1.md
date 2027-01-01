@@ -1,0 +1,5 @@
+# .NET native SQLite mutation host (candidate)
+
+Standalone opt-in host project, pinned public C provider atto-db #45 72a78b82f57f25788572b9ed740622c277ff281b. No guest lowering, generated IL, scheduler, network or async sync calls. The host uses serialized synchronous calls and a SafeHandle with no transport flight, strict UTF-8 byte bounds, trusted owner/path authorization, and separate gate/store results. Native cleanup failure may leak rather than free live storage. Managed code allocates and uses GC; no zero-GC claim. The hosted workflow requests both .NET 10 managed execution and NativeAOT host publication/execution; report those profiles separately. The 256-trace oracle compares actual native status/version/sequence with an independent model. Existing default compiler project unchanged.
+
+Mutation sensitivity uses four deliberately defective C provider copies (identity, capacity, sequence, conflict version) against the actual compiled managed oracle. Each mutant must compile under strict diagnostics and fail an assertion, never merely fail to build or load. Original provider control must pass. NativeAOT qualification remains separate.

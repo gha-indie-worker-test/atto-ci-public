@@ -1,0 +1,49 @@
+name: Shared scalar call order NET NativeAOT guests
+on:
+  pull_request:
+    paths:
+      - 'fixtures/incremental-scalar-call-order-v1.json'
+      - 'verification/shared-scalar-call-order.sh'
+      - '.github/workflows/shared-scalar-call-order.yml'
+      - 'src/**'
+      - 'compiler/**'
+      - 'host/**'
+      - 'scripts/**'
+      - 'pom.xml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: shared-scalar-call-order-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file jq
+      - name: Exact source and actual compiler guest execution
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = "db5f2bdce2878ea7b1376b62cbb2b6ef930da61b"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          bash verification/shared-scalar-call-order.sh "${{ matrix.shard }}" | tee "$RUNNER_TEMP/call-order.log"
+          if [[ "${{ matrix.shard }}" == 0 ]]; then negative=7; else negative=0; fi
+          grep -Fx "NET_SCALAR_CALL_ORDER_PASS shard=${{ matrix.shard }} executed=6 negative=$negative" "$RUNNER_TEMP/call-order.log"
