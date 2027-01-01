@@ -1,0 +1,176 @@
+using Ores.Net.Compiler;
+
+/// <summary>
+/// Which <c>upgrade from</c> and <c>downgrade to</c> blocks a general actor may have.
+/// The cases are those of the Cranelift compiler (nominal_migration_test.rs).
+/// `ci/test-general-actor-upgrade.sh` runs accepted blocks on live actors.
+/// </summary>
+internal static class GeneralActorMigrationBlockTests
+{
+    private const string State = """let String label = "none"; let int total = 0; let bool open = true;""";
+    private const string Full = "int count, String label, bool open";
+
+    private static string Program(string state, string blocks) => $$"""
+        define enum Mode { Idle, Busy }
+        define enum Shape { Dot, Named { name: String, size: int } }
+        define actor Sink as
+          receive(ActorMail<int> mail): void { return; }
+        end
+        define actor Store as
+          {{state}}
+          {{blocks}}
+          receive(ActorMail<String> mail): void using state.read, state.write { return; }
+        end
+        fnc helper(int value) -> int { return value; }
+        fnc same<T>(T value): T { return value; }
+        pub susp fnc main(): int { return 0; }
+        """;
+
+    private static int accepted, refused;
+
+    private static string Accepted(string state, string blocks)
+    {
+        accepted++;
+        try { return OresStructuredParser.EmitOwnedNominalCSharp(Program(state, blocks)); }
+        catch (FormatException failure) { throw new Exception($"refused: {blocks}: {failure.Message}"); }
+    }
+
+    private static void Refused(string state, string blocks, string expected)
+    {
+        refused++;
+        try { OresStructuredParser.EmitOwnedNominalCSharp(Program(state, blocks)); }
+        catch (FormatException failure)
+        {
+            if (failure.Message.Contains(expected, StringComparison.Ordinal)) return;
+            throw new Exception($"{blocks}: expected {expected}, got {failure.Message}");
+        }
+        throw new Exception("accepted: " + blocks);
+    }
+
+    private static void Writes(string code, params string[] lines)
+    {
+        foreach (string line in lines)
+            if (!code.Contains(line, StringComparison.Ordinal)) throw new Exception($"no '{line}' in the generated block");
+    }
+
+    internal static void Run()
+    {
+        // The header is in the order that the older program stored.
+        Writes(Accepted(State, """
+            upgrade from (int count, String title, bool open) as |old, s| -> {
+              s.label = old.title + "!";
+              s.total = if old.open then Integer.div_trunc(old.count, 2) else -old.count fi;
+            }
+            """), "built[2] = values[2];");
+        Writes(Accepted(State, """
+            downgrade to (bool open, String title) as |cur, s| -> { s.title = cur.label; drop! cur.total; }
+            """), "built[0] = values[2];");
+        Writes(Accepted("""
+            let Mode mode = Mode.Idle; let Shape shape = Shape.Dot; let ActorRef<Sink> sink;
+            init(ActorRef<Sink> to): void using state.write {
+              self.handle_state(critical-write |s| -> { s.sink = to; }); return;
+            }
+            """, """
+            upgrade from (int size, Shape shape, bool busy, ActorRef<Sink> sink) as |old, s| -> {
+              s.mode = if old.busy then Mode.Busy else Mode.Idle fi;
+              drop! old.size;
+            }
+            upgrade from (Mode mode, String name, ActorRef<Sink> sink) as |old, s| -> {
+              s.shape = Shape.Named { name: old.name, size: match old.mode over on Mode.Idle -> 0, on Mode.Busy -> 1 end };
+            }
+            """), "built[1] = values[1];", "built[2] = values[3];", "built[2] = values[2];");
+
+        // A literal counts only while no start hook replaces it.
+        static string Started(string body) => $$"""
+            let int total = 0; let int origin = -7; let bool open = true; let String label = "a";
+            on_start(): void using state.read, state.write { {{body}} return; }
+            private reset(): void using state.write {
+              self.handle_state(critical-write |s| -> { s.origin = 3; }); return;
+            }
+            """;
+        const string WithoutOrigin = "upgrade from (int total, bool open, String label) as |old, s| -> { }";
+        Accepted(Started(""), WithoutOrigin);
+        foreach (string body in new[]
+        {
+            "self.handle_state(critical-write |s| -> { s.origin = 1; });",
+            "self.handle_state(critical-write |s| -> { set s.origin <- 1; });",
+            "self.handle_state(critical-write |s| -> { if s.open do s.origin = 1; fi });",
+            "self.reset();",
+        }) Refused(Started(body), WithoutOrigin, "E_UPGRADE_FIELD_UNSOURCED");
+
+        foreach (var (header, body, expected) in new[]
+        {
+            (Full, "", "E_UPGRADE_FIELD_UNDISPOSED"),
+            (Full, "s.total = 1;", "E_UPGRADE_FIELD_UNDISPOSED"),
+            (Full, "s.total = old.count; s.total = 1;", "E_UPGRADE_STATE_DUPLICATED"),
+            (Full, "drop! old.count; s.total = old.count;", "E_UPGRADE_STATE_DUPLICATED"),
+            (Full, "drop! old.count; drop! old.count;", "dropped twice"),
+            (Full, "s.total = old.missing;", "unknown actor field"),
+            (Full, "s.missing = old.count;", "unknown actor field"),
+            (Full, "s.total = s.total + old.count;", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = helper(old.count);", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = process.unix_ms();", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = old.label.length();", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = self.total;", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = old;", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = old.count |> helper();", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = (helper)(old.count);", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = same<int>(old.count);", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = (|int x| -> x)(old.count);", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "process.stdout.write(\"x\");", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = old.count; return;", "E_UPGRADE_MIGRATE_IMPURE"),
+            (Full, "s.total = old.label; drop! old.count;", "NET_NOMINAL_TYPE"),
+            (Full, "s.total = count;", "NET_NOMINAL_NAME"),
+            ("String total, String label, bool open", "", "E_UPGRADE_FIELD_UNDISPOSED"),
+            ("int count, int count", "", "duplicate field"),
+            ("bool open, int total, String label", "", "own fields"),
+            ("int total, String label, Array<int> open", "", "NET_NOMINAL_STATE"),
+        }) Refused(State, $"upgrade from ({header}) as |old, s| -> {{ {body} }}", expected);
+        // Same name, other type: not carried.
+        Accepted(State, "upgrade from (String total, String label, bool open) as |old, s| -> { drop! old.total; }");
+
+        Refused(State, "downgrade to (String label, int total, bool open, int extra) as |cur, s| -> { }", "E_UPGRADE_FIELD_UNSOURCED");
+        Refused(State, """
+            upgrade from (int a) as |old, s| -> { s.total = old.a; }
+            upgrade from (int a) as |old, s| -> { drop! old.a; }
+            """, "name the same fields");
+        foreach (string binders in new[] { "s, s", "total, s", "a, s", "old, Mode", "self, s", "old, Integer" })
+            Refused(State, $"upgrade from (int a) as |{binders}| -> {{ }}", "need names of their own");
+
+        try
+        {
+            OresStructuredParser.EmitOwnedNominalCSharp("""
+                define actor Echo as
+                  upgrade from (int count) as |old, s| -> { drop! old.count; }
+                  susp receive(ActorMail<String> mail): void {
+                    val request = http.claim(mail.value);
+                    await request.respond(200, "text/plain", "echo");
+                    return;
+                  }
+                end
+                pub susp fnc main(): void { val handler = http.handler("Echo"); return; }
+                """);
+            throw new Exception("accepted a block on an HTTP actor");
+        }
+        catch (FormatException failure) when (failure.Message.Contains("only a general actor", StringComparison.Ordinal)) { }
+
+        // The `if` value that blocks use works in ordinary code too.
+        foreach (var (body, valid) in new[]
+        {
+            ("return if 1 < 2 then 3 else 4 fi;", true),
+            ("val x = ifnot 1 < 2 then 3 elif 2 < 1 then 5 else 4 fi; return x + 1;", true),
+            ("return 1 + unless true then 3 else (if false then 1 else 2 fi) fi;", true),
+            ("return if not (1 < 2) then 3 else 4 fi;", true),
+            ("return if 1 < 2 then 3 fi;", false),
+            ("return if 1 < 2 then 3 else true fi;", false),
+            ("return if 1 then 3 else 4 fi;", false),
+        })
+        {
+            bool compiled = true;
+            try { OresStructuredParser.EmitOwnedNominalCSharp("pub fnc main(): int { " + body + " }"); }
+            catch (FormatException) { compiled = false; }
+            if (compiled != valid) throw new Exception($"{(compiled ? "accepted" : "refused")}: {body}");
+        }
+        Console.WriteLine($"PASS GeneralActorMigrationBlockTests accepted={accepted} refused={refused + 1}");
+    }
+}

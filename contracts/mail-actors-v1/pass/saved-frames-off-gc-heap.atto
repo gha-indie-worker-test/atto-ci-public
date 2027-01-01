@@ -1,0 +1,19 @@
+// 40 suspended receives keep 100,000 characters each. The verifier checks that
+// the .NET heap stays small while they wait.
+define actor Worker receives int as
+  susp receive(ActorMail<int> mail): void {
+    let String text = to_string(mail.value) + "123456789";
+    for (let i = 0; i < 4; i++) { text = text + text + text + text + text + text + text + text + text + text; }
+    await process.sleep_async(1500);
+    if (text eq "") { stdio.println("lost"); }
+    stdio.println(mail.value);
+    return;
+  }
+end
+pub fnc main(): int {
+  for (let w = 0; w < 10; w++) {
+    val worker = spawn Worker();
+    for (let i = 1; i < 5; i++) { worker.send(i); }
+  }
+  return 0;
+}

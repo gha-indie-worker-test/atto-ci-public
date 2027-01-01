@@ -1,0 +1,62 @@
+name: Actual aggregate arena budget oracle
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/ActorArenaBudget.cs','contracts/v1/paired-arena-receipt.smt2','verification/ActorArenaBudgetContentionV1/**','.github/workflows/arena-budget-oracle.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/ActorArenaBudget.cs','contracts/v1/paired-arena-receipt.smt2','verification/ActorArenaBudgetContentionV1/**','.github/workflows/arena-budget-oracle.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: arena-budget-oracle-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: dca7a9424eb684674aa950aff22a9a9ea0818694
+          path: .atto-history-oracle
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(timeout 30 z3 -smt2 contracts/v1/paired-arena-receipt.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat)"
+          echo 'PAIRED_ARENA_SYMBOLIC_MODEL_PASS obligations=5 negative_controls=2'
+          export ATTO_HISTORY_HEAD="$(git rev-parse HEAD)"
+          export ATTO_HISTORY_TREE="$(git rev-parse HEAD^{tree})"
+          export ATTO_HISTORY_ADAPTER="$(sha256sum verification/ActorArenaBudgetContentionV1/ReservationHistory.cs | cut -d' ' -f1)"
+          export ATTO_HISTORY_PATH="$RUNNER_TEMP/arena-history.jsonl"
+          oracle="$GITHUB_WORKSPACE/.atto-history-oracle/formal/actor-loan-ticket-history-receipt.mjs"
+          test "$(git hash-object "$oracle")" = "149cc5d4d2ffb9271cd50dcd2be36641efdd82a3"
+          verify_history() {
+            grep -Fx 'NET_RESERVATION_HISTORY_PASS rounds=64 calls=192' "$RUNNER_TEMP/result"
+            node verification/ActorArenaBudgetContentionV1/check-history.mjs "$oracle" "$ATTO_HISTORY_PATH"
+            rm -- "$ATTO_HISTORY_PATH"
+          }
+          project=verification/ActorArenaBudgetContentionV1/ActorArenaBudgetContentionV1.csproj
+          for config in Debug Release; do
+            timeout 120 dotnet run --project "$project" -c "$config" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'NET_BUDGET_CONTENTION_PASS rounds=64 denied=64 underflow_checks=64' "$RUNNER_TEMP/result"
+            grep -Fx 'NET_BUDGET_ORACLE_PASS histories=32768 comparisons=131072 accepted=60046 denied=71026 invalid_controls=6' "$RUNNER_TEMP/result"
+            grep -Fx 'NET_PAIRED_BUDGET_ORACLE_PASS histories=10000 comparisons=40000 denied=3447 duplicate=232' "$RUNNER_TEMP/result"
+            verify_history
+          done
+          timeout 300 dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/aot"
+          timeout 120 "$RUNNER_TEMP/aot/ActorArenaBudgetContentionV1" | tee "$RUNNER_TEMP/result"
+          grep -Fx 'NET_BUDGET_CONTENTION_PASS rounds=64 denied=64 underflow_checks=64' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_BUDGET_ORACLE_PASS histories=32768 comparisons=131072 accepted=60046 denied=71026 invalid_controls=6' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_PAIRED_BUDGET_ORACLE_PASS histories=10000 comparisons=40000 denied=3447 duplicate=232' "$RUNNER_TEMP/result"
+          verify_history
+          git diff --exit-code HEAD --

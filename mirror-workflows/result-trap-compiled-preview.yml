@@ -1,0 +1,87 @@
+name: Restricted Result Trap compiled guest preview
+on:
+  push:
+    branches:
+      - feat/result-trap-compiled-guest-preview-20261120
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.ResultPreview/**'
+      - 'verification/Atto.ResultPreview.Guest.csproj'
+      - 'fixtures/result_preview/**'
+      - 'scripts/test-result-preview-guest.sh'
+      - '.github/workflows/result-trap-compiled-preview.yml'
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: result-trap-compiled-preview-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compiled-guest-coreclr:
+    name: CoreCLR-only compiled guest and no-artifact rejection
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Verify clean exact head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet HEAD --
+          test -z "$(git ls-files --others --exclude-standard)"
+          for file in \
+            compiler/Atto.Cil.ResultPreview/Program.cs \
+            scripts/test-result-preview-guest.sh \
+            fixtures/result_preview/negative/unsupported_raise.atto \
+            fixtures/result_preview/negative/unsupported_panic.atto \
+            fixtures/result_preview/negative/unsupported_trap_bang.atto; do
+            test "$(git hash-object --no-filters "$file")" = "$(git rev-parse "HEAD:$file")"
+          done
+          echo "PINNED_HEAD=$EXPECTED_HEAD TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Execute strict CLR guest matrix (NativeAOT not claimed)
+        env:
+          ATTO_RESULT_CLR_ONLY: '1'
+        run: bash scripts/test-result-preview-guest.sh
+  compiled-guest:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Exact checked-out head and clean workspace
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet HEAD --
+          test -z "$(git ls-files --others --exclude-standard)"
+          for file in \
+            compiler/Atto.Cil.ResultPreview/Program.cs \
+            scripts/test-result-preview-guest.sh \
+            fixtures/result_preview/negative/unsupported_raise.atto \
+            fixtures/result_preview/negative/unsupported_panic.atto \
+            fixtures/result_preview/negative/unsupported_trap_bang.atto; do
+            test "$(git hash-object --no-filters "$file")" = "$(git rev-parse "HEAD:$file")"
+          done
+          echo "PINNED_HEAD=$EXPECTED_HEAD TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Execute CLR and NativeAOT compiled guest matrix
+        run: bash scripts/test-result-preview-guest.sh

@@ -1,0 +1,79 @@
+name: Replay reference proofs (model only)
+on:
+  pull_request:
+    paths:
+      - 'contracts/replay_stream_v1/Replay*.smt2'
+      - '.github/workflows/replay-reference-proofs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'contracts/replay_stream_v1/Replay*.smt2'
+      - '.github/workflows/replay-reference-proofs.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: replay-reference-proofs-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and model blobs
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object contracts/replay_stream_v1/ReplayAckOrder.smt2)" = 65e65999bb4509a694942c3fa8371f02d0caec2f
+          test "$(git hash-object contracts/replay_stream_v1/ReplayRetentionFloor.smt2)" = 667ad41adc7ca1b3779d34a9508992f449a7d50a
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Check exact proof transcripts and mutation sensitivity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          root = Path('contracts/replay_stream_v1')
+          def solve(model):
+              r = subprocess.run(['z3', '-in', '-smt2'], input=model, text=True,
+                                 capture_output=True, timeout=30, check=True)
+              if r.stderr or any(x not in ('sat', 'unsat') for x in r.stdout.splitlines()):
+                  raise SystemExit('Invalid solver transcript: ' + r.stderr + r.stdout)
+              return r.stdout.splitlines()
+          ack = (root / 'ReplayAckOrder.smt2').read_text()
+          retention = (root / 'ReplayRetentionFloor.smt2').read_text()
+          for name, model, count in [('ack', ack, 5), ('retention', retention, 6)]:
+              got = solve(model)
+              if got != ['unsat'] * count + ['sat'] * 2:
+                  raise SystemExit(name + ': unexpected transcript ' + repr(got))
+              print(name, got)
+          floor = '(ite (and admit (> (- produced1 floor0) cap)) (- produced1 cap) floor0)'
+          mutants = [
+              ('no_ack_cap', '(<= n (- cap (- produced ack)))', 'true', 0),
+              ('no_offset_bound', '(<= n (- 2147483647 produced))', 'true', 0),
+              ('floor_frozen', floor, 'floor0', 1),
+              ('floor_regression', floor, '(ite admit (- floor0 1) floor0)', 3),
+          ]
+          for name, old, new, index in mutants:
+              if old not in retention:
+                  raise SystemExit('Mutation anchor missing: ' + name)
+              changed = retention.replace(old, new, 1)
+              got = solve(changed)
+              if len(got) != 8 or got[index] != 'sat':
+                  raise SystemExit('Mutation survived: ' + name + ' ' + repr(got))
+              print('REPLAY_MUTANT_DETECTED', name, got)
+          print('REPLAY_REFERENCE_PASS obligations=11 controls=4 mutations=4 guest_executed=0')
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"

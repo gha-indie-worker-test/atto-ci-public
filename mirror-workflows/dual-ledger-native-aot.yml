@@ -1,0 +1,47 @@
+name: Dual-budget ledger managed and Native AOT (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/PhysicalReservationLedgerV1.cs','verification/DualPhysicalLedger/**','.github/workflows/dual-ledger-native-aot.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/PhysicalReservationLedgerV1.cs','verification/DualPhysicalLedger/**','.github/workflows/dual-ledger-native-aot.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: dual-ledger-native-aot-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Qualify managed and isolated Native AOT ledger
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          project=verification/DualPhysicalLedger/DualPhysicalLedger.csproj
+          check() {
+            grep -Fx 'NET_DUAL_ISSUED_HISTORY_PASS 65536,327680,122369,41471,39362,124478,50176,21628' "$RUNNER_TEMP/dual.log"
+            grep -Fx 'NET_DUAL_BOUNDARY_PASS cases=1372 contention=128' "$RUNNER_TEMP/dual.log"
+          }
+          for config in Debug Release; do
+            dotnet run --project "$project" -c "$config" | tee "$RUNNER_TEMP/dual.log"
+            check
+          done
+          dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          mkdir "$RUNNER_TEMP/isolated"
+          cp "$RUNNER_TEMP/native/DualPhysicalLedger" "$RUNNER_TEMP/isolated/"
+          file "$RUNNER_TEMP/isolated/DualPhysicalLedger"
+          env -i PATH=/usr/bin:/bin "$RUNNER_TEMP/isolated/DualPhysicalLedger" | tee "$RUNNER_TEMP/dual.log"
+          check
+          git diff --exit-code HEAD --
+          echo NET_DUAL_NATIVE_AOT_PASS

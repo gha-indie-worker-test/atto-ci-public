@@ -1,0 +1,35 @@
+name: CBC .NET owner budget reference
+on:
+  pull_request:
+    paths: ['verification/cbc-owner-budget/**', '.github/workflows/cbc-owner-budget-v1.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: cbc-owner-budget-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and execute checked Debug and Release
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/cbc-owner-budget/Program.cs)" = 775010bc5126dbd7f3ade9962bae8dab71b8447b
+          mkdir -p "$RUNNER_TEMP/cbc-owner"
+          cp verification/cbc-owner-budget/{Program.cs,Reference.csproj} "$RUNNER_TEMP/cbc-owner/"
+          cd "$RUNNER_TEMP/cbc-owner"
+          printf '%s\n' '<configuration><packageSources><clear /></packageSources></configuration>' > NuGet.Config
+          dotnet restore --configfile NuGet.Config
+          for config in Debug Release; do
+            dotnet run --no-restore -c "$config" | grep -Fx 'CBC_OWNER_BUDGET_PASS cases=2663424 accepted=63020 denied=2600404 races=128'
+          done

@@ -1,0 +1,52 @@
+name: Managed native growable Array backing
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/*V1.cs','verification/GrowingArrayBacking/**','.github/workflows/managed-growing-array-backing.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/*V1.cs','verification/GrowingArrayBacking/**','.github/workflows/managed-growing-array-backing.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: managed-growing-array-backing-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  backing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Qualify real native backing and owner boundary
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs')" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs')" = f621f17901f8f2e268ccf3ae7cd8091b8163b656
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/GrowingArrayBackingV1.cs')" = b09dbf2f1dbabc7424fb94edbdc840ae23536ebe
+          test "$(git hash-object 'verification/GrowingArrayBacking/Program.cs')" = b540a75aaf6b55911d17f37ffc4d674485d63765
+          test "$(git hash-object 'verification/GrowingArrayBacking/GrowingArrayBacking.csproj')" = 96043d1f21d2d1295eb7070679e26900a7854235
+          test "$(git hash-object 'verification/GrowingArrayBacking/GrowingArrayGeometry.smt2')" = 1fed202c4b087f526e566c5550ba7e21692c92f2
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          printf 'unsat\nunsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/geometry.expected"
+          z3 -T:60 verification/GrowingArrayBacking/GrowingArrayGeometry.smt2 | diff -u "$RUNNER_TEMP/geometry.expected" -
+          d=verification/GrowingArrayBacking
+          for mode in Debug Release; do
+           dotnet build "$d/GrowingArrayBacking.csproj" -c "$mode" --nologo
+           dotnet "$d/bin/$mode/net8.0/GrowingArrayBacking.dll" | tee "$RUNNER_TEMP/$mode.out"
+           grep -Fx 'MANAGED_ARRAY_BACKING_PASS cases=482 adds=2752 denials=482 foreign=964' "$RUNNER_TEMP/$mode.out"
+           grep -Fx 'MANAGED_ARRAY_FAILURE_PASS faults=482 retries=482 pressure=2' "$RUNNER_TEMP/$mode.out"
+          done
+          dotnet publish "$d/GrowingArrayBacking.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/GrowingArrayBacking" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/native/GrowingArrayBacking" | tee "$RUNNER_TEMP/native.out"
+          grep -Fx 'MANAGED_ARRAY_BACKING_PASS cases=482 adds=2752 denials=482 foreign=964' "$RUNNER_TEMP/native.out"
+          grep -Fx 'MANAGED_ARRAY_FAILURE_PASS faults=482 retries=482 pressure=2' "$RUNNER_TEMP/native.out"

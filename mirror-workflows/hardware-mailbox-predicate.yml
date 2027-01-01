@@ -1,0 +1,36 @@
+name: Hardware mailbox scalar CIL qualification
+on:
+  push:
+    branches: [parity/hardware-mailbox-cil-20261210]
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler.Core/**'
+      - 'verification/Ores.Net.HardwareMailboxProbe/**'
+      - 'tests/fixtures/hardware-mailbox-predicate-v1.json'
+      - '.github/workflows/hardware-mailbox-predicate.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: hardware-mailbox-predicate-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  cil:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute real CIL corpus and existing bitwise probe
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          dotnet --info
+          dotnet run --project verification/Ores.Net.HardwareMailboxProbe/Ores.Net.HardwareMailboxProbe.csproj -c Release
+          dotnet run --project verification/Ores.Net.StructuredBitAndProbe/Ores.Net.StructuredBitAndProbe.csproj -c Release
+          git diff --exit-code HEAD --

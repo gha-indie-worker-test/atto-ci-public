@@ -1,0 +1,60 @@
+name: .NET policy combination wait host and NativeAOT
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/PolicyCombinationWaitV1.cs'
+      - 'runtime/Ores.Net.Runtime/PolicyCombinationTimerQueueV1.cs'
+      - 'runtime/Ores.Net.Runtime/ReadyPolicyStateV1.cs'
+      - 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs'
+      - 'runtime/Ores.Net.Runtime/SelectableI64Channel.cs'
+      - 'tests/Atto.PolicyCombinationWait.Host/**'
+      - '.github/workflows/policy-combination-wait-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/Ores.Net.Runtime/PolicyCombinationWaitV1.cs'
+      - 'runtime/Ores.Net.Runtime/PolicyCombinationTimerQueueV1.cs'
+      - 'runtime/Ores.Net.Runtime/ReadyPolicyStateV1.cs'
+      - 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs'
+      - 'runtime/Ores.Net.Runtime/SelectableI64Channel.cs'
+      - 'tests/Atto.PolicyCombinationWait.Host/**'
+      - '.github/workflows/policy-combination-wait-v1.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: policy-combination-wait-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Managed exact wait and timer qualification
+        run: |
+          set -euo pipefail
+          dotnet run --project tests/Atto.PolicyCombinationWait.Host/Atto.PolicyCombinationWait.Host.csproj -c Release | tee "$RUNNER_TEMP/policy-managed.log"
+          grep -Fx 'NET_COMBINATION_WAIT_PASS traces=65536 transitions=327680' "$RUNNER_TEMP/policy-managed.log"
+          grep -Fx NET_COMBINATION_ADVISORY_READINESS_PASS "$RUNNER_TEMP/policy-managed.log"
+          grep -Fx NET_COMBINATION_SHARED_PHYSICAL_TIMER_PASS "$RUNNER_TEMP/policy-managed.log"
+          grep -E '^NET_STOP_RACE_PASS total=256 committed=[0-9]+ cancelled=[0-9]+$' "$RUNNER_TEMP/policy-managed.log"
+      - run: >
+          dotnet publish tests/Atto.PolicyCombinationWait.Host/Atto.PolicyCombinationWait.Host.csproj
+          -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true
+          -o "${{ runner.temp }}/policy-wait-native"
+      - name: NativeAOT exact wait and timer qualification
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/policy-wait-native/Atto.PolicyCombinationWait.Host" | tee "$RUNNER_TEMP/policy-native.log"
+          grep -Fx 'NET_COMBINATION_WAIT_PASS traces=65536 transitions=327680' "$RUNNER_TEMP/policy-native.log"
+          grep -Fx NET_COMBINATION_ADVISORY_READINESS_PASS "$RUNNER_TEMP/policy-native.log"
+          grep -Fx NET_COMBINATION_SHARED_PHYSICAL_TIMER_PASS "$RUNNER_TEMP/policy-native.log"
+          grep -E '^NET_STOP_RACE_PASS total=256 committed=[0-9]+ cancelled=[0-9]+$' "$RUNNER_TEMP/policy-native.log"
