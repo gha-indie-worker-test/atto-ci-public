@@ -1,0 +1,70 @@
+name: tenant-upgrade-hosts
+on: { push: { branches: ['mirror/tenant-migrate-hosts-1'] } }
+permissions: { contents: read }
+jobs:
+  hosts:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: ab0e067b708c232c4cf31472984ddf4b17d870a8, path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: f22335bdd0f905481ec64e2ab9ec3c635e3beb9c, path: rs, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 34d8af52f1f740f43f7f7d4048e3c16f6253b30b, path: cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: 46352716c8528ad7791c6bd867ae48301e71eb88, path: net, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 8f1967212fb2b924947d8ef74b753566196fe528, path: java, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang wabt cmake python3 libssl-dev
+      - name: Build the core and the guests
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --manifest-path rs/nominal/wasm/Cargo.toml
+          cmake -S llvm/tests/tenant-vm -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_TYPED_COMPILER="$PWD/rs/nominal/wasm/target/release/atto-nominal-wasm" -DTENANT_VM_REQUIRE_TLS=ON
+          cmake --build build -j 4 --target tenantvm tenant_vm_lowered_guests
+      - name: Rust
+        if: always()
+        run: |
+          set -euo pipefail
+          export TENANT_VM_LIB_DIR=$PWD/build/libtenantvm
+          cd cranelift/verification/tenant-vm-hostile-suite
+          for suite in deploy deploy deploy upgrade http files; do cargo run -q --locked --release --bin $suite-suite -- $GITHUB_WORKSPACE/build/lowered; done
+      - name: .NET
+        if: always()
+        run: |
+          set -euo pipefail
+          cd net/verification/Atto.Net.TenantVmHostileSuite
+          for suite in deploy deploy deploy upgrade http files; do dotnet run -c Release -- $suite $GITHUB_WORKSPACE/build/libtenantvm/libtenantvm.so $GITHUB_WORKSPACE/build/lowered; done
+      - name: Java
+        if: always()
+        run: |
+          set -euo pipefail
+          JAVA_HOME=$(printenv JAVA_HOME_25_X64 || printenv JAVA_HOME_25_ARM64 || printenv JAVA_HOME_25_arm64); $JAVA_HOME/bin/java -version
+          cd java/verification/tenant-vm-hostile-suite
+          $JAVA_HOME/bin/javac -d classes ../../src/main/java/dev/atto/tenancy/*.java UpgradeSuite.java HttpSuite.java FilesSuite.java DeploySuite.java
+          for suite in Deploy Deploy Deploy Upgrade Http Files; do $JAVA_HOME/bin/java --enable-native-access=ALL-UNNAMED -cp classes ${suite}Suite $GITHUB_WORKSPACE/build/libtenantvm/libtenantvm.so $GITHUB_WORKSPACE/build/lowered; done
+  atto-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: ab0e067b708c232c4cf31472984ddf4b17d870a8, persist-credentials: false }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 lld-18 llvm-18-dev libzstd-dev wabt cmake python3 file libssl-dev
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang; sudo ln -sf /usr/bin/clang++-18 /usr/local/bin/clang++; sudo ln -sf /usr/bin/wasm-ld-18 /usr/local/bin/wasm-ld
+      - name: Build the compiler
+        run: |
+          cmake -S . -B build/compiler -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build build/compiler --target oreslang-llvmc --parallel 4
+      - name: Run the guests it compiles
+        run: |
+          set -euo pipefail
+          cmake -S tests/tenant-vm -B build/core -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_ATTO_COMPILER=$PWD/build/compiler/oreslang-llvmc
+          cmake --build build/core -j 4 --target tenant_vm_lowered_test
+          build/core/tenant_vm_lowered_test build/core/lowered
