@@ -1,80 +1,122 @@
-name: "net split: suite, windows, guests, node"
+name: "llvm split: ctest, nominal, guests, node"
 on:
   push:
-    branches: ["mirror/net-pin-1"]
+    branches: ["mirror/llvm-dag-1"]
 concurrency:
-  group: net-pin-1
+  group: llvm-dag-1
   cancel-in-progress: true
 permissions:
   contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
 jobs:
-  suite:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        side: ["f3aa778157635a71c831a74d7b130ab6e2d06324"]
+        side: ["302917e581fd1fe6590f4996b0576f5d815a0368"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: "${{ matrix.side }}", persist-credentials: false }
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with: { dotnet-version: '10.0.x' }
-      - run: |
-          sudo apt-get update -q && sudo apt-get install -yq clang zlib1g-dev binutils file >/dev/null
-          set +e
-          dotnet build verification/Ores.Net.Tests -c Release 2>&1 | grep -E ' error |Elapsed' | sort -u | head
-          dotnet run --no-build --project verification/Ores.Net.Tests -c Release > log.txt 2>&1; echo "TOTAL suite rc=$?"
-          echo "TOTAL $(grep -c . log.txt) lines, $(grep -cE '^(PASS|EXECUTED)' log.txt) PASS"; tail -5 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
-          grep -E 'FAILED|FAIL |Unhandled' log.txt | cut -c1-1200 | sed 's/^/FAILURE /' | head -40
-  windows:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: "f3aa778157635a71c831a74d7b130ab6e2d06324", persist-credentials: false }
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with: { dotnet-version: '10.0.x' }
-      - shell: bash
-        run: |
-          set +e
-          dotnet run --project verification/Ores.Net.Tests -c Release -- --interfaces > log.txt 2>&1; echo "TOTAL windows rc=$?"
-          tail -4 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
-  library:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: "f3aa778157635a71c831a74d7b130ab6e2d06324", path: net, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 08944878aae73494c9464f62ad14d3efd80bd914, path: common, persist-credentials: false }
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with: { dotnet-version: '10.0.x' }
+        with: { repository: atto-lang/atto-source.llvm, ref: "${{ matrix.side }}", persist-credentials: false }
       - run: |
           set -euo pipefail
-          dotnet build net/compiler/Ores.Net.Compiler -c Release -o $RUNNER_TEMP/c 2>&1 | tail -3
-          dotnet build net/runtime/Ores.Net.Runtime.Http -c Release -o $RUNNER_TEMP/r 2>&1 | tail -3
-          cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          sudo apt-get update -q && sudo apt-get install -yq build-essential cmake clang llvm-dev python3 libsqlite3-dev zlib1g-dev zstd >/dev/null
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 4
+          tar --zstd -cf build.tar.zst build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: "build-${{ matrix.side }}", path: build.tar.zst, compression-level: 0, retention-days: 1 }
+  ctest:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["302917e581fd1fe6590f4996b0576f5d815a0368"]
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "${{ matrix.side }}", persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: "build-${{ matrix.side }}" }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq build-essential cmake clang llvm-dev python3 libsqlite3-dev zlib1g-dev zstd >/dev/null
+          tar --zstd -xf build.tar.zst && rm build.tar.zst
+          set +e
+          ctest --test-dir build -I ${{ matrix.shard }},,5 --timeout 300 --parallel 3 --output-on-failure > log.txt 2>&1
+          grep -E 'tests passed|tests failed' log.txt | sed 's/^/TOTAL /'
+          sed -n '/The following tests FAILED/,$p' log.txt | grep -E '^[[:space:]]+[0-9]+ - ' | sed 's/^/FAILURE /'
+          grep -q 'tests passed' log.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: "ctest-${{ matrix.side }}-${{ matrix.shard }}", path: log.txt }
+  nominal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["302917e581fd1fe6590f4996b0576f5d815a0368"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "${{ matrix.side }}", persist-credentials: false }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
+          rustup toolchain install 1.97.0 --profile minimal
+          set +e
+          python3 frontend/nominal_shared/tools/check_upstream_delta.py 2>&1 | sed 's/^/TOTAL delta: /'
+          python3 tests/test_nominal_upstream_delta.py 2>&1 | tail -3 | sed 's/^/TOTAL delta test: /'
+          for crate in frontend/nominal_shared nominal-compiler; do
+            cargo +1.97.0 test --locked --no-fail-fast --manifest-path $crate/Cargo.toml > log.txt 2>&1; rc=$?
+            grep -E '^error' log.txt | head
+            echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
+            grep -E '^test .* FAILED$' log.txt | sed 's/^/FAILURE /'
+            sed -n '/^failures:/,/^test result/p' log.txt | cut -c1-400 | head -80
+          done
+          python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm > http.txt 2>&1; echo "TOTAL http faults rc=$?"; tail -3 http.txt
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "302917e581fd1fe6590f4996b0576f5d815a0368", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: 08944878aae73494c9464f62ad14d3efd80bd914, path: common, persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
+          rustup toolchain install 1.97.0 --profile minimal
+          (cd llvm && cargo +1.97.0 build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm)
+          cargo +1.97.0 build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/llvm/scripts/compile-nominal-aot.sh $PWD/llvm/nominal-compiler/target/release/atto-llvm"
           cd common
           for library in staged built-in; do
-            "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend net --compiler "sh $GITHUB_WORKSPACE/net/scripts/compile-shared-program.sh $RUNNER_TEMP/c $RUNNER_TEMP/r" --revision "f3aa778157635a71c831a74d7b130ab6e2d06324" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+            "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "$compiler" --revision "302917e581fd1fe6590f4996b0576f5d815a0368" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
             sed "s/^/GUESTS $library /" guests.log | cut -c1-300
           done
+          test -s "$RUNNER_TEMP/built-in.tsv"
+          cp "$RUNNER_TEMP/"*.tsv ..
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: guests, path: "*.tsv" }
   node:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        side: ["f3aa778157635a71c831a74d7b130ab6e2d06324", "eefd139861330c6b8bf952bed714a8db44514bc2"]
+        side: ["302917e581fd1fe6590f4996b0576f5d815a0368", "9ef8b601487fdebfab0fe334b16414fccfbe408e"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with: { dotnet-version: '10.0.x' }
+        with: { repository: atto-lang/atto-source.llvm, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: '24' }
       - run: |
+          sudo apt-get update -q && sudo apt-get install -yq clang llvm-dev >/dev/null
           set +e
           node --test tests/*.test.mjs > log.txt 2>&1
           grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
