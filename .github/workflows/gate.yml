@@ -1,0 +1,25 @@
+name: "java durable rollout"
+on: push
+permissions:
+  contents: read
+jobs:
+  durable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: kills, args: '-Dtest=AttoDurableKeyedActorsGuestTest -Datto.durable.kills=40'}
+          - {name: others, args: '-Dtest=*Durable*Test,*Persist*Test,AttoKeyedActor*Test,AttoDelegating*Test,*UpgradeTest,*Migration*Test -Dsurefire.failIfNoSpecifiedTests=false'}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: '25'}
+      - env: {ARGS: "${{ matrix.args }}"}
+        run: |
+          cp mirror-workflows/* .github/workflows/
+          set -f; timeout 35m mvn -B -q test $ARGS > t.log 2>&1; rc=$?; set +f
+          grep -a 'ATTO_DURABLE_KILLS' t.log; grep -ah 'Tests run' target/surefire-reports/*.txt; grep -aE '^\[ERROR\]' t.log | cut -c1-300 | head -40
+          exit $rc
