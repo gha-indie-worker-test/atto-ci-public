@@ -1,0 +1,27 @@
+name: Optional parameter contract oracle
+
+on:
+  pull_request:
+    paths:
+      - 'contracts/v1/OPTIONAL_PARAMETERS_V1.md'
+      - 'contracts/v1/optional-parameters-cases.json'
+      - 'contracts/v1/check_optional_parameters.py'
+      - '.github/workflows/optional-parameter-contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: optional-parameter-contract-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate optional parameter binding vectors
+        run: python3 contracts/v1/check_optional_parameters.py
