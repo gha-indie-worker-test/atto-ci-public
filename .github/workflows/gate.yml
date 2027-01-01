@@ -1,0 +1,20 @@
+name: "default service directory"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  default:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "83c226a2ac8f5eac80ed8d0e09fa7f7cc6b94496", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "71b7cdb599799710e3b6668d68961aa69a5f8cd5", path: client, persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          (cd client && cargo test --locked --workspace && cargo build --locked --workspace)
+          mkdir t
+          base64 -d >t/m.c <<< "I2luY2x1ZGUgIm9yZXNsYW5nL3J1bnRpbWUvQXR0b0RlcGxveUNvbnRyb2xWMS5oIgojaW5jbHVkZSA8c2lnbmFsLmg+CiNpbmNsdWRlIDxzdGRpby5oPgpzdGF0aWMgdm9sYXRpbGUgc2lnX2F0b21pY190IHN0b3A7IHN0YXRpYyB2b2lkIGVuZChpbnQgcyl7KHZvaWQpcztzdG9wPTE7fQppbnQgbWFpbih2b2lkKXtBdHRvRGVwbG95Q29udHJvbFYxKmM7aW50IHM9YXR0b19kZXBsb3lfY29udHJvbF9vcGVuX3NlcnZpY2VfdjEoImRlZmF1bHQtY2hlY2siLCZjKTtwcmludGYoIm9wZW4gJWRcbiIscyk7ZmZsdXNoKHN0ZG91dCk7aWYocylyZXR1cm4gMTtzaWduYWwoU0lHVEVSTSxlbmQpO3doaWxlKCFzdG9wKWF0dG9fZGVwbG95X2NvbnRyb2xfcG9sbF92MShjLDUwKTtyZXR1cm4gKGludClhdHRvX2RlcGxveV9jb250cm9sX2Nsb3NlX3YxKGMpO30K"
+          base64 -d >t/run.sh <<< "IyBydW4uc2ggTExWTV9ST09UIENMSUVOVCBDQyBPVVQKc2V0IC1ldTsgcj0iJDEvc3JjL21haW4vY3BwL29yZXNsYW5nL3J1bnRpbWUiOyB4PTsgWyAiJCh1bmFtZSkiID0gRGFyd2luIF0gfHwgeD0iLXJkeW5hbWljIC1sZGwiCiQzIC1zdGQ9YzExIC1PMSAtcHRocmVhZCAtSSAiJDEvc3JjL21haW4vY3BwIiAiJChkaXJuYW1lICIkMCIpL20uYyIgIiRyIi97QXR0b0RlcGxveUNvbnRyb2xWMSxBdHRvRGVwbG95U3RvcmVWMSxBdHRvQWN0b3JEZXBsb3lWMSxBY3Rvck93bmVkSTY0SGVhcCxOYXRpdmVBY3RvclNjaGVkdWxlcixOYXRpdmVPcmVzVk0sTmF0aXZlQWN0b3JGdXR1cmUsU291cmNlQWN0b3JCb290c3RyYXAsTmF0aXZlRXhlY3V0aW9uQ29udGV4dFN0b3JlLE5hdGl2ZUNvbnRpbnVhdGlvblN0b3JlLE5hdGl2ZUF3YWl0VHJhY2VCcmlkZ2UsTmF0aXZlTG9naWNhbFRyYWNlLE5hdGl2ZUFjdG9yTG9naWNhbEZyYW1lc1YxfS5jICR4IC1vICIkNCIKdW5zZXQgQVRUT19ERVBMT1lfRElSOyAiJDQiICYgcD0kITsgZm9yIGkgaW4gJChzZXEgMTAwKTsgZG8gWyAtUyAiL3RtcC9hdHRvLWRlcGxveS0kKGlkIC11KS9kZWZhdWx0LWNoZWNrLyRwLnNvY2siIF0gJiYgYnJlYWs7IHNsZWVwIDAuMTsgZG9uZQoiJDIiIGluc3BlY3QgLS1zZXJ2aWNlIGRlZmF1bHQtY2hlY2sgLS1leHBlY3QgMTsga2lsbCAkcDsgd2FpdCAkcApjb2RlPTA7ICIkMiIgaW5zcGVjdCAtLXNlcnZpY2UgZGVmYXVsdC1jaGVjayB8fCBjb2RlPSQ/OyBbICRjb2RlID0gMiBdCnJtICIvdG1wL2F0dG8tZGVwbG95LSQoaWQgLXUpL2RlZmF1bHQtY2hlY2svLmxvY2siOyBybWRpciAiL3RtcC9hdHRvLWRlcGxveS0kKGlkIC11KS9kZWZhdWx0LWNoZWNrIiAiL3RtcC9hdHRvLWRlcGxveS0kKGlkIC11KSI7IGVjaG8gREVGQVVMVF9ESVJFQ1RPUllfUEFTUwo="
+          bash t/run.sh "$PWD/llvm" "$PWD/client/target/debug/atto-deploy" clang "$PWD/t/m"
