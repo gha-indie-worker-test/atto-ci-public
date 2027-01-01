@@ -1,0 +1,61 @@
+name: "atto deploy with old mail"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"], suite: [deploy] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "1dd58af34c21b909f98bb198330efcfb73015c06", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "3a7f2682c0ae3c221e2cb93f58a4dd4e0eabc8a2", path: client, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$(git -C llvm rev-parse HEAD)" = "1dd58af34c21b909f98bb198330efcfb73015c06"
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+          (cd client && cargo build --release --locked --workspace)
+      - name: Deploy to live actors
+        if: matrix.suite == 'deploy'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Actor events
+        if: matrix.suite == 'events'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/actor_events_v1.mjs --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Upgrade live actors
+        if: matrix.suite == 'upgrade'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/general_actor_upgrade_v1.mjs --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { part: [deploy] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "1dd58af34c21b909f98bb198330efcfb73015c06", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "3a7f2682c0ae3c221e2cb93f58a4dd4e0eabc8a2", path: client, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "90467c68190050d108bd66c7abe634b90fa8f7e4", path: cranelift, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cd cranelift && cargo build --locked --bin attoc-cranelift
+      - name: Deploy to live actors
+        if: matrix.part == 'deploy'
+        run: |
+          (cd client && cargo build --release --locked --workspace)
+          node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy --compiler cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1
+      - name: General actor programs
+        if: matrix.part == 'programs'
+        run: cd cranelift && python3 tests/native_nominal_mail_actors.py --compiler target/debug/attoc-cranelift --native-builder ../llvm/scripts/build-native-source-cli.sh --sanitize
+      - name: Unit tests and lint
+        if: matrix.part == 'tests'
+        run: cd cranelift && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --bin attoc-cranelift
