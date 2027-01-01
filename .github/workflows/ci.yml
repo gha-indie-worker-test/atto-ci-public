@@ -1,0 +1,34 @@
+name: spin native images
+on:
+  push:
+    branches: ["mirror/spin-native-1"]
+permissions:
+  contents: read
+jobs:
+  spin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        spin: [9c649ada3250c1076e53b563d4fde1745c56608c, 733b704560091df288040086a7e29011df41417f]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 88d338e6580797dcde33ae9ad16c584ae4984a1e, path: compiler, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 15dd3bf45cd7e1fedb68890321ea45970b93eef7, path: pr, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-spin, ref: "${{ matrix.spin }}", submodules: recursive, path: spin, persist-credentials: false }
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with: { version: '25.3', java-version: '25', distribution: graalvm }
+      - name: Build
+        working-directory: compiler
+        run: |
+          sed -i "s/9c649ada3250c1076e53b563d4fde1745c56608c/${{ matrix.spin }}/" ../pr/ci/spin_native.py
+          mvn -B -ntp -q clean compile dependency:build-classpath -Dmdep.outputFile=target/spin-classpath.txt
+          mkdir -p target/x && cp ../pr/ci/spin_native.py target/x/ && sed -i 's/parents\[1\]/parents[2]/' target/x/spin_native.py
+          git status --short
+      - name: Suites
+        working-directory: compiler
+        run: |
+          bad=0; for s in server mixed render actors sustained; do python3 -B target/x/spin_native.py ../spin --suite $s > $s.out 2>&1 && echo "SUITE $s PASS" || { echo "SUITE $s FAIL"; tail -25 $s.out; bad=1; }; mv $s.out target/; done; exit $bad
