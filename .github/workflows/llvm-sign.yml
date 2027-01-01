@@ -1,0 +1,41 @@
+name: llvm-signed-images
+on: push
+permissions: { contents: read }
+jobs:
+  deploy:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], part: [control, general, sanitized, tenant] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 19c8ab17e5fd8f8ccf2c55f289715e3198dbb950, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: c526a62418fe5d174b3a883e5290a3d2b9a66f78, path: _deploy, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
+      - run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang llvm-dev cmake ninja-build libsqlite3-dev >/dev/null
+          cargo build --release --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy" 2>&1 | tail -1
+      - if: matrix.part == 'control'
+        run: |
+          set -eo pipefail
+          for cc in gcc clang; do CC=$cc ATTO_COMMON_SOURCE="$PWD/_common" scripts/test-atto-deploy-signature-v1.sh; done
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc --parallel 4 | tail -1
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/release/atto-deploy" ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/release/atto-deploy-crash" scripts/test-atto-deploy-control-v1.sh
+      - if: matrix.part == 'general' || matrix.part == 'sanitized'
+        run: |
+          set -eo pipefail
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -1
+          one=(node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/release/atto-deploy" --compiler nominal-compiler/target/release/atto-llvm)
+          if [ ${{ matrix.part }} = general ]; then "${one[@]}" --carriers 1,4 --rounds 1; else "${one[@]}" --sanitize 1 --carriers 2 --rounds 3 --only signed; "${one[@]}" --sanitize 1 --carriers 4 --rounds 1 --only restart; fi
+      - if: matrix.part == 'tenant'
+        run: |
+          set -eo pipefail
+          cmake -G Ninja -S tests/tenant-vm -B bt -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
+          cmake --build bt --parallel 4 --target tenant_vm_deploy_test | tail -1
+          ctest --test-dir bt -R '^tenant_vm_deploy_test$' --output-on-failure
+          echo "EXECUTED tenant deploy test PASS "
