@@ -1,0 +1,134 @@
+# Durable keyed actors v1
+
+`AttoDurableKeyedActorsV1` runs one actor per key and keeps its state in storage,
+so a key survives the loss of the process that owned it. Use
+`AttoKeyedActorShardsV1` instead when state may be lost with its owner: it is
+faster and moves live actors in memory.
+
+Both are host APIs. Neither is reachable from Atto source, and `define durable
+actor` is not lowered to this table yet.
+
+## What it guarantees
+
+It follows [chapter 22 of the spec](https://github.com/atto-lang/atto-spec/blob/main/spec/22-persistent-actors-and-storage.md):
+each message is one storage transaction.
+
+1. `tell(key, deliveryId, message)` stores the message, then reports `OK`. A
+   repeat with the same ID and contents reports `DUPLICATE` and does not run
+   again. The same ID with other contents is an error.
+2. The key runs one message at a time.
+3. When the message is finished, one transaction marks it consumed and saves the
+   new state and the outputs.
+4. Only then do the outputs go to the sink, and the next message starts.
+
+| Crash | What the next owner does |
+|---|---|
+| Before the transaction | Runs the message again, from the state saved before it |
+| After it, before an output was delivered | Delivers the output; does not run the message again |
+| After delivery, before that was recorded | Delivers the output again, with the same ID |
+
+So state changes apply exactly once, and outputs arrive **at least once**. The
+receiver should drop an output ID it has already seen.
+
+A receive that waits at an `await` is still one transaction, at its end. Its
+outputs are held back until then, so it must not wait for an answer to one of
+them. The proposal for [one transaction per step](https://github.com/atto-lang/atto-spec/blob/main/proposals/durable-actor-step-transactions-v1.md)
+would change that; it is not decided.
+
+## Changing owner
+
+The next owner reads the key from storage. Activating it raises the key's stored
+epoch and reads its state in the same transaction. From then on, the previous
+owner's writes are refused, even if it was only slow and not dead.
+
+- `move` waits for running messages to finish. Messages are still accepted
+  meanwhile, and run on the new owner.
+- `takeOver` does not wait. A message that was running runs again.
+
+Tables in different processes may share a store, and it keeps two of them from
+both writing a key. Nothing here decides which one *should* own a shard.
+
+## When a key stops
+
+If its actor crashes, or storage fails or refuses a write, the key is `STOPPED`,
+with a reason. Accepted messages stay in storage and new ones are still accepted.
+It does not restart on its own: a message that always crashes would run forever,
+and an owner that was replaced would take the key back.
+
+`resume(key, RETRY)` continues from the saved state. `resume(key, DISCARD)` first
+drops the message it stopped on. After a host restarts, call `RETRY` for the keys
+that may have unfinished messages; any other key starts with its next message.
+
+## A new version of the code
+
+State that another version saved is converted by the rules of a
+[hot upgrade](../ACTOR_STATE_MIGRATION_BLOCKS_V1.md). If the new version has an
+`upgrade from` block that names exactly the saved fields, the block does it.
+Otherwise every saved field must still exist with the same type, and every new
+one must have a literal. `on_start` does not run again.
+
+A key is converted when it gets its first message on the new version, and the
+result is saved in that message's transaction. So:
+
+- a crash, or a block that fails, leaves the stored state as it was;
+- keys that got no message are unchanged, and the earlier version can still run
+  them;
+- a key that was not used for several releases needs a block for the version that
+  last saved it, not only for the previous one.
+
+To go back, start the earlier version and pass the later one as `newer`. Keys
+that the later version saved are then read through its `downgrade to` block.
+
+A key whose state cannot be converted stops, with the reason, and its data stays
+as it is. The same happens if its next message, accepted by another version, is
+of a type that this version does not receive. `tell` refuses such a message.
+
+Before deploying, `check` lists every state schema in storage with its number of
+actors, and every type of waiting message, and says which of them the new
+version would stop on. It only reads, so the current version can keep running:
+
+```java
+var check = AttoDurableKeyedActorsV1.check(store, tenant, domain, actorType, newVersion, null);
+if (!check.ok()) throw new IllegalStateException("not deployed: " + check);
+```
+
+To check going back, pass the earlier version and the later one as `newer`. The
+check compares schemas and types, not the values of each actor: a block can
+still fail on some of them.
+
+`PostgresDurableActorStore` refuses to save a converted state and does not support `check`.
+
+## Storage
+
+`SqliteDurableActorStore` keeps everything in one file, in WAL mode with
+`synchronous=FULL`, and `fullfsync` for macOS. A message costs one transaction to
+accept, one to save, and one per output delivered. Writes are not grouped yet.
+
+Payloads are dropped once a message is consumed or an output is acknowledged.
+Their IDs stay, because they are what recognizes a repeat, so the file still
+grows slowly with the number of messages.
+
+`PostgresDurableActorStore` implements the same interface, but this table has not
+been tested with it.
+
+## Limits
+
+- Messages and outputs are `int`, `double`, `bool` or `String`.
+- State is what a hot-upgrade checkpoint supports: `int`, `bool` and `String`
+  fields, whether or not the actor's methods declare `using state.read` or
+  `using state.write`.
+- Output from `on_start` is refused.
+- Mail an actor sends straight to another actor is neither held back nor saved.
+- A key's actor stays in memory once started.
+
+## Evidence
+
+`AttoDurableKeyedActorsGuestTest` runs compiled Atto actors on a real SQLite file:
+restart, order, move, takeover, a replaced owner that commits late, crashes,
+storage failures before and after the commit, a waiting receive, and upgrades and
+downgrades of saved state. One test kills the owning process with SIGKILL at
+random moments, switches between two versions of the code on the way, and checks
+that every accepted message was applied once and in order. Set `-Datto.durable.kills=N` for a
+longer run and `-Datto.durable.seed=N` to repeat its timing choices.
+
+SIGKILL does not show what a power loss would do.
