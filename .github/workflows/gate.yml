@@ -1,0 +1,39 @@
+name: gate
+on: push
+permissions:
+  contents: read
+jobs:
+  part:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lint, durable, lib, nominal-0, nominal-1, actors]
+    env:
+      RUNTIME_COMMIT: a5677b7a673789c0cab16a8a9fc0c14884fa1b98
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - name: Test
+        run: |
+          set -euo pipefail
+          part=${{ matrix.part }}
+          case "$part" in
+            lint) cp -n mirror-workflows/* .github/workflows/; cargo fmt --check; cargo clippy --locked --all-targets -- -D warnings ;;
+            durable) cargo test --locked --test nominal_durable_actors ;;
+            lib) cargo test --locked --no-fail-fast --lib --bins ;;
+            nominal-*)
+              i=0; names=()
+              for f in tests/nominal_*.rs; do
+                if [ $((i++ % 2)) = "${part#*-}" ]; then n=${f#tests/}; names+=(--test "${n%.rs}"); fi
+              done
+              sudo apt-get update -qq; sudo apt-get install -y -qq clang libsqlite3-dev
+              cargo test --locked --no-fail-fast "${names[@]}" ;;
+            actors)
+              git clone -q --filter=blob:none https://github.com/atto-lang/atto-source.llvm.git "$RUNNER_TEMP/native"
+              git -C "$RUNNER_TEMP/native" checkout -q "$RUNTIME_COMMIT"
+              sudo apt-get update -qq; sudo apt-get install -y -qq libsqlite3-dev
+              cargo build --locked --bin attoc-cranelift
+              python3 tests/native_nominal_mail_actors.py --compiler target/debug/attoc-cranelift --native-builder "$RUNNER_TEMP/native/scripts/build-native-source-cli.sh" ;;
+          esac
