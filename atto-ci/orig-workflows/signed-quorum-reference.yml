@@ -1,0 +1,24 @@
+name: Signed quorum reference
+on:
+  pull_request:
+    paths:
+      - 'verification/signed-quorum/**'
+      - '.github/workflows/signed-quorum-reference.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: signed-quorum-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path verification/signed-quorum/Cargo.toml -- --nocapture
+      - run: cargo test --manifest-path verification/signed-quorum/Cargo.toml --release -- --nocapture
