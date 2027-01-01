@@ -7,18 +7,19 @@ permissions:
 jobs:
   store:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "735b7531a45b76843f09509b24f6e838072f0381", persist-credentials: false }
-      - name: Store tests, 200 times
+        with: { repository: atto-lang/atto-source.llvm, ref: "14c66026f7b7618ca8127fad4484c73d23f2e95a", persist-credentials: false }
+      - name: Store tests, 4 x 60 times
         working-directory: nominal-compiler
         run: |
           set -euo pipefail
           rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          test "$(git rev-parse HEAD)" = "735b7531a45b76843f09509b24f6e838072f0381"
+          test "$(git rev-parse HEAD)" = "14c66026f7b7618ca8127fad4484c73d23f2e95a"
           cargo test --locked --no-run --bin atto-llvm 2>&1 | tee build.log | tail -3
           t=$(grep -o 'target/debug/[^)]*' build.log | tail -1)
           "$t" compiler_artifact_store | tail -4
-          bad=0; for i in $(seq 200); do "$t" compiler_artifact_store > one.log 2>&1 || { bad=$((bad+1)); grep panicked -A1 one.log || true; }; done
-          echo "TOTAL 200 rounds $bad failed"; test "$bad" = 0
+          bad=0; for i in $(seq 60); do "$t" compiler_artifact_store > one.log 2>&1 || { bad=$((bad+1)); grep panicked -A1 one.log || true; }; done
+          echo "TOTAL 60 rounds $bad failed"; test "$bad" = 0
