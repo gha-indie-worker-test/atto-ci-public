@@ -1,0 +1,18 @@
+name: v6-llvm 402703a6
+on: {push: {branches: ["mirror/v6-llvm-402703a6"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-assembly-aot.llvm", SHA: "402703a68acfbb911c1abfe7fc428dd361d68ba3"}
+jobs:
+  backend:
+    strategy:
+      fail-fast: false
+      matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && clang --version
+      - working-directory: src
+        run: cargo test -- --include-ignored
