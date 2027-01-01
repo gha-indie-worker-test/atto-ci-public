@@ -1,0 +1,235 @@
+//! Class parameters marked `mut` or `rebind`, after atto-spec
+//! decisions/2026-12-31-ownership-operators-call-site-only.md.
+//!
+//! The marker lets a caller write `take!`. It never turns a loan into
+//! ownership: a parameter that is lent a value holds a loan, and a call that
+//! only lends is rejected when the body keeps the value.
+use super::*;
+
+/// Owner of a loan that lives in the caller. No local has this slot.
+const CALLER_OWNER: u32 = u32::MAX;
+
+/// How a call passes a marked class parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Passing {
+    /// Marked `mut`: a loan is exclusive, and the body may write.
+    pub writes: bool,
+    pub mode: Mode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    /// The body needs the value only during the call.
+    Loan,
+    /// The body keeps the value, so the caller has to write `take!`.
+    Owner,
+    /// The callee can outlive the caller's expression, so it owns the value.
+    SuspendingOwner,
+    /// The body is wrong with a loan and with an owner. Checking it for real
+    /// reports that error, so calls do not add a second one.
+    Broken,
+}
+
+/// Passing of the declared parameters, by function index.
+pub(super) type PassingTable = BTreeMap<u32, Vec<Option<Passing>>>;
+
+/// A body with at least one marked class parameter.
+pub(super) struct MarkedBody<'a> {
+    pub owner: Owner,
+    pub index: u32,
+    /// The generated `new` function of a constructor.
+    pub alias: Option<u32>,
+    pub named: Vec<(&'a str, Type, bool)>,
+    pub markers: Vec<Option<Receives>>,
+    pub suspends: bool,
+    pub ret: Type,
+    pub body: &'a [Stmt],
+    pub label: String,
+    pub pos: Pos,
+}
+
+/// The marker of a parameter whose type can be lent.
+pub(super) fn marker(param: &Param, ty: Type) -> Option<Receives> {
+    param.receives.filter(|_| matches!(ty, Type::Class(_)))
+}
+
+/// Whether `set` may give the name a new value. Reassigning an owned object
+/// would need the old value released first, which this backend cannot do.
+pub(super) fn rebinds(param: &Param, ty: Type) -> bool {
+    param.mutable && marker(param, ty).is_none()
+}
+
+/// Decide for every marked parameter whether its body works with a loan.
+///
+/// All parameters start as loans. One that fails its check becomes an owner
+/// and never changes back, and that can only make other bodies stricter, so
+/// the loop ends after at most one round per parameter.
+pub(super) fn settle(g: &mut Globals, bodies: &[MarkedBody]) {
+    for body in bodies {
+        let passing: Vec<_> = body.markers.iter().map(|m| m.map(|m| Passing {
+            writes: m.writes,
+            mode: if body.suspends { Mode::SuspendingOwner } else { Mode::Loan },
+        })).collect();
+        if let Some(alias) = body.alias { g.receives.insert(alias, passing.clone()); }
+        g.receives.insert(body.index, passing);
+    }
+    g.probing = true;
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for body in bodies {
+            let current = g.receives[&body.index].clone();
+            let mut next = current.clone();
+            for (i, passing) in current.iter().enumerate() {
+                let Some(lent @ Passing { mode: Mode::Loan, .. }) = *passing else { continue };
+                // One loan at a time: another parameter must not decide this one.
+                let mut trial: Vec<_> = current.iter().map(|p| p.map(|p| Passing { mode: Mode::Owner, ..p })).collect();
+                trial[i] = Some(lent);
+                if !passes(g, body, trial.clone()) {
+                    trial[i] = Some(Passing { mode: Mode::Owner, ..lent });
+                    let mode = if passes(g, body, trial) { Mode::Owner } else { Mode::Broken };
+                    next[i] = Some(Passing { mode, ..lent });
+                    changed = true;
+                }
+            }
+            if let Some(alias) = body.alias { g.receives.insert(alias, next.clone()); }
+            g.receives.insert(body.index, next);
+        }
+    }
+    g.probing = false;
+}
+
+fn passes(g: &mut Globals, body: &MarkedBody, trial: Vec<Option<Passing>>) -> bool {
+    let saved = g.receives.insert(body.index, trial);
+    let checked = body_check(g, BodyCheckInput {
+        owner: body.owner, index: body.index, named: &body.named, mail: None, ret: body.ret,
+        body: body.body, label: &body.label, pos: body.pos,
+    }, &mut Vec::new(), &mut Vec::new());
+    if let Some(saved) = saved { g.receives.insert(body.index, saved); }
+    checked.is_ok()
+}
+
+pub(super) fn read_only_param(pos: Pos) -> Diagnostic {
+    Diagnostic::new(pos, "E_IMMUTABLE", "writing through a parameter needs the 'mut' modifier")
+}
+
+impl FnCx<'_> {
+    /// Bind the marked parameters of the body about to be checked.
+    pub(super) fn bind_marked_params(&mut self, index: u32) {
+        let g = self.g;
+        let Some(passing) = g.receives.get(&index) else { return };
+        let receiver = matches!(self.owner, Owner::Class { is_static: false, .. }) as u32;
+        for (i, passing) in passing.iter().enumerate() {
+            let Some(passing) = passing else { continue };
+            if let Some(tr) = self.trace.as_mut() {
+                tr.unavailable("mut/rebind parameters have no canonical loan origin");
+            }
+            let slot = receiver + i as u32;
+            if !passing.writes { self.read_only_params.insert(slot); }
+            if passing.mode == Mode::Loan {
+                self.loans.insert(slot, ScopedLoan { owner: CALLER_OWNER, field: None, mutable: passing.writes });
+                self.borrowed_slots.insert(slot);
+            }
+        }
+    }
+
+    /// Check arguments of the function `index`. Loans last until the last
+    /// argument is evaluated, so `f(a, take! a)` is rejected.
+    pub(super) fn args_of(&mut self, index: u32, receiver: Option<u32>, callee: &str,
+                          args: &[Expr], params: &[Type]) -> R<Vec<TE>> {
+        let g = self.g;
+        let Some(passing) = g.receives.get(&index) else { return self.args(callee, args, params) };
+        if let Some(tr) = self.trace.as_mut() {
+            tr.unavailable("mut/rebind arguments have no canonical loan origin");
+        }
+        let floor = self.call_loans;
+        if let Some(slot) = receiver { self.hold(slot, false); }
+        let mut out = Vec::new();
+        let mut failed = None;
+        for (i, ((arg, want), passing)) in args.iter().zip(params).zip(passing).enumerate() {
+            let checked = match passing {
+                None => self.args(callee, std::slice::from_ref(arg), std::slice::from_ref(want))
+                    .map(|mut one| one.remove(0)),
+                Some(passing) => self.marked_arg(callee, i, arg, *want, *passing),
+            };
+            match checked {
+                Ok(value) => out.push(value),
+                Err(error) => { failed = Some(error); break; }
+            }
+        }
+        while self.call_loans > floor {
+            self.call_loans -= 1;
+            self.loans.remove(&(CALLER_OWNER - 1 - self.call_loans));
+        }
+        failed.map_or(Ok(out), Err)
+    }
+
+    fn hold(&mut self, owner: u32, mutable: bool) {
+        self.loans.insert(CALLER_OWNER - 1 - self.call_loans, ScopedLoan { owner, field: None, mutable });
+        self.call_loans += 1;
+    }
+
+    fn marked_arg(&mut self, callee: &str, i: usize, arg: &Expr, want: Type, passing: Passing) -> R<TE> {
+        let (place, lends, explicit_mut) = match &arg.kind {
+            ExprKind::Ownership(OwnershipOp::Borrow, mutable, inner) => (&**inner, true, *mutable),
+            _ => (arg, false, false),
+        };
+        let gives_owner = matches!(arg.kind, ExprKind::Ownership(OwnershipOp::Take, ..)
+            | ExprKind::Ownership(OwnershipOp::Copy | OwnershipOp::DeepCopy, ..)
+            | ExprKind::New(..) | ExprKind::Call(..) | ExprKind::MethodCall(..));
+        let value = if gives_owner { self.consume_expected(arg, want)? } else { self.value(place)? };
+        if value.ty != want {
+            return Err(type_err(arg.pos, format!("argument {} of '{callee}' has type {} but expected {}",
+                i + 1, self.tn(value.ty), self.tn(want))));
+        }
+        if gives_owner { return Ok(value); }
+        let n = i + 1;
+        let exclusive = passing.writes || explicit_mut;
+        match passing.mode {
+            Mode::Loan if passing.writes && !lends => return Err(Diagnostic::new(arg.pos, "E_BORROW_MUT_REQUIRED",
+                format!("'{callee}' can write through parameter {n}; lend it with borrow!"))),
+            Mode::Loan => {}
+            Mode::Broken => return Ok(value),
+            Mode::Owner => return Err(Diagnostic::new(arg.pos, "E_OWNERSHIP", format!(
+                "parameter {n} of '{callee}' keeps its value, so the call must give it up with take!"))),
+            Mode::SuspendingOwner => return Err(Diagnostic::new(arg.pos, "E_BORROW_ACROSS_SUSPENSION", format!(
+                "'{callee}' can suspend, so parameter {n} must own its value; write take!"))),
+        }
+        // Anything else could hide a second path to a value given up later in
+        // the same call: `f(c ? a : b, take! a)`, `f(a.child, take! a)`.
+        let TExpr::Local(slot) = value.e else {
+            return Err(Diagnostic::new(arg.pos, "E_BORROW",
+                "only a named local or a new value can be lent to a mut or rebind parameter"));
+        };
+        if self.shared_handles.contains(&slot) {
+            return Err(Diagnostic::new(arg.pos, "E_SHARE",
+                "a frozen shared handle cannot be lent to a mut or rebind parameter"));
+        }
+        if self.loans.values().any(|loan| loan.owner == slot && (exclusive || loan.mutable)) {
+            return Err(Diagnostic::new(arg.pos, "E_BORROW", "argument conflicts with an active loan"));
+        }
+        if exclusive {
+            if self.loans.get(&slot).is_some_and(|loan| !loan.mutable) {
+                return Err(Diagnostic::new(arg.pos, "E_BORROW",
+                    "a read-only loan cannot be lent to a parameter that writes"));
+            }
+            let Type::Class(class) = want else { unreachable!("only class parameters are marked") };
+            if self.g.classes[class as usize].name.starts_with("__atto_tuple_private_") {
+                return Err(Diagnostic::new(arg.pos, "E_BORROW", "a tuple cannot be lent for writing"));
+            }
+            if self.read_only_params.contains(&slot) {
+                return Err(read_only_param(arg.pos));
+            }
+            let writable = self.scopes.iter().flatten().any(|local|
+                local.slot == slot && local.permissions.can_write_referent());
+            let receiver = slot == 0 && matches!(self.owner, Owner::Class { is_static: false, .. });
+            if !writable && (receiver || cfg!(feature = "local-owner-permissions")
+                && slot >= self.nparams && !self.borrowed_slots.contains(&slot)) {
+                return Err(Diagnostic::new(arg.pos, "E_IMMUTABLE",
+                    "a mutable class loan requires a writable owner"));
+            }
+        }
+        self.hold(slot, exclusive);
+        Ok(value)
+    }
+}

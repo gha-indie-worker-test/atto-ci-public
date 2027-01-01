@@ -1,0 +1,63 @@
+name: Exact PR Atto virtual-hardware compiled Wasm guests
+on:
+  push:
+    branches:
+      - 'test/virtual-hardware-guest-*'
+  pull_request:
+    paths:
+      - 'tests/virtual_hardware_guest.rs'
+      - 'tests/virtual_hardware_actor_guest.rs'
+      - 'tests/virtual-hardware/**'
+      - '.github/workflows/virtual-hardware-guest.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: virtual-hardware-guest-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  atto-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact local compiler checkout and PR source blob identities
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo "ATTO_COMPILER_HEAD=$(git rev-parse HEAD)"
+          echo "ATTO_COMPILER_TREE=$(git rev-parse HEAD^{tree})"
+          test "$(git hash-object tests/virtual-hardware/nic.atto)" = "703d7a0ebe06901b97b9c5802bd115854b317c21"
+          test "$(git hash-object tests/virtual-hardware/router.atto)" = "8cb7bfb98d99aa199e5625b77da82bc933cf578c"
+          test "$(git hash-object tests/virtual-hardware/switch.atto)" = "4fff3d0beac96ba0057e065930d0686198536bc6"
+          test "$(git hash-object tests/virtual-hardware/modem.atto)" = "57f929c9a6967862bfbfa7fc5134ac83f625062f"
+      - name: Verify exact actor source Git blobs as well
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/virtual-hardware/nic_actor.atto)" = "398b2e204bdf3dedc28ce7a2f7d75ebcd612860e"
+          test "$(git hash-object tests/virtual-hardware/router_actor.atto)" = "149cbdf06d6ca50156f6e80aee028f67d7f09c74"
+          test "$(git hash-object tests/virtual-hardware/switch_actor.atto)" = "8161a5c998b1769426ebaaaad371d5587b6ea7ac"
+          test "$(git hash-object tests/virtual-hardware/modem_actor.atto)" = "3e28ab4217a80cb7626934810ba3d4a3cc5ba1b3"
+      - name: Verify Atto lifecycle runtime source blob
+        run: test "$(git hash-object tests/virtual-hardware/device_runtime.atto)" = "fad916d118eeed5802115f939cc15371643a9fc2"
+      - name: Install pinned compiler toolchain
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup default 1.85.1
+          rustc --version
+          node --version
+      - name: Compile and execute actor-isolated Atto message sequences
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: cargo test --locked --test virtual_hardware_actor_guest -- --nocapture
+      - name: Compile exact Atto virtual device source and execute produced guest Wasm
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: cargo test --locked --test virtual_hardware_guest -- --nocapture
