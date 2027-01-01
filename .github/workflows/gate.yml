@@ -1,0 +1,20 @@
+name: Build the next AttoLang browser compiler on Linux
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q src && cd src
+          git -c credential.helper= fetch -q --depth=1 https://github.com/atto-lang/atto-source.rs.git 7e2700230773467f4b744f7987b59ac4013c6510
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse 'HEAD^{tree}')" = 24c1637b1a9341431db8bb86862cffc8b851e9cf
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo +1.85.1 rustc --locked --offline --release --lib --target wasm32-unknown-unknown -- -C link-arg=--max-memory=67108864
+          wc -c target/wasm32-unknown-unknown/release/atto_compiler.wasm
+          echo "090b71eaa584e0be2df5e5c74ba85654e75c59946c8bef28829e0f7875613655  target/wasm32-unknown-unknown/release/atto_compiler.wasm" | sha256sum -c -
