@@ -1,0 +1,23 @@
+name: Native stdin composition
+on:
+  pull_request:
+    paths: ['tests/native_stdin_composition_test.cpp', 'src/main/cpp/oreslang/runtime/*StdinLease*', 'src/main/cpp/oreslang/runtime/native_stdin*', '.github/workflows/native-stdin-composition.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: native-stdin-composition-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  composition:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ${{ matrix.cxx }} -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -no-pie -Isrc/main/cpp/oreslang/runtime tests/native_stdin_composition_test.cpp -o /tmp/atto-stdin-composition
+          /tmp/atto-stdin-composition
