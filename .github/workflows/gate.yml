@@ -1,0 +1,41 @@
+name: actor-heap-v1 on java bdc72c7c
+on: push
+permissions: {contents: read}
+jobs:
+  heap:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm]
+        mode: [jit, nojit]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.java, ref: "bdc72c7cdc2975213e5924c9f99d8d1ae1ecffdc", persist-credentials: false, path: java}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-platform-conformance, ref: "2e495470e1f8a3a4bd9a6bf3b562b1316f471694", persist-credentials: false, path: conf}
+      - name: GraalVM 25.3.4.1
+        run: |
+          set -euo pipefail
+          arch=x64; want=b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7
+          [ "$(uname -m)" = x86_64 ] || { arch=aarch64; want=7e8a3fbc2e4c28566107039a298cef690d86a37599a8e50536fc5a65b7f1bd56; }
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/g.tgz" "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/graalvm-community-jdk-25i3-25.0.4.1_linux-${arch}_bin.tar.gz"
+          echo "$want  $RUNNER_TEMP/g.tgz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/graal"; tar -xzf "$RUNNER_TEMP/g.tgz" -C "$RUNNER_TEMP/graal" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"; echo "$RUNNER_TEMP/graal/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/graal/bin/java" --version
+      - name: run
+        env: {MODE: "${{ matrix.mode }}"}
+        run: |
+          set -uo pipefail
+          cd "$GITHUB_WORKSPACE/java"
+          mvn -B -ntp -Dmaven.test.skip=true compile dependency:build-classpath -Dmdep.includeScope=runtime -Dmdep.outputFile="$RUNNER_TEMP/cp" > "$RUNNER_TEMP/b.log" 2>&1 || { tail -40 "$RUNNER_TEMP/b.log"; exit 1; }
+          ls target/native; opts=""; [ "$MODE" = jit ] || opts="-Dtruffle.UseFallbackRuntime=true -Dpolyglot.engine.WarnInterpreterOnly=false"
+          cat > "$RUNNER_TEMP/atto-java" <<SH
+          #!/bin/sh
+          exec "$JAVA_HOME/bin/java" $opts -Djava.library.path="$PWD/target/native" --enable-native-access=ALL-UNNAMED -cp "$PWD/target/classes:$(cat "$RUNNER_TEMP/cp")" dev.oreslang.launcher.OresMain "\$@"
+          SH
+          chmod +x "$RUNNER_TEMP/atto-java"; cd "$GITHUB_WORKSPACE/conf"
+          node fixtures/actor-heap-v1/run.mjs --jobs 2 --rounds 10 java.mjs "$RUNNER_TEMP/atto-java" | cut -c1-400; rc=${PIPESTATUS[0]}
+          [ $rc = 0 ] || [ $rc = 2 ]
