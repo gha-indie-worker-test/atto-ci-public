@@ -1,0 +1,47 @@
+cat > .github/workflows/actor-code.yml <<E
+name: actor-code
+on: push
+permissions: { contents: read }
+jobs:
+  unit:
+    strategy: { fail-fast: false, matrix: { part: [llvm, cranelift] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.\${{ matrix.part }}, ref: "\${{ matrix.part == 'llvm' && '$1' || '$2' }}", persist-credentials: false }
+      - run: sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+      - run: |
+          set -o pipefail
+          if [ \${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | head -40; fi
+          cargo test --locked --manifest-path \$m --bin \${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -150
+  deploy:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: \${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: $1, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: $2, persist-credentials: false, path: _crane }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: $3, persist-credentials: false, path: _deploy }
+      - run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          q() { grep -E "^(error|warning)|-->|Finished" -A7 | head -80; }
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "\$RUNNER_TEMP/deploy" 2>&1 | q
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | q
+          cargo build --locked --manifest-path _crane/Cargo.toml --bin attoc-cranelift 2>&1 | q
+      - run: |
+          for f in crew shop; do for c in "nominal-compiler/target/release/atto-llvm --print-actor-code-v1" "_crane/target/debug/attoc-cranelift print-actor-code-v1"; do echo "DIGESTS \$f \$c"; \$c tests/fixtures/general-actor-upgrade-v1/\$f.atto; done; done
+      - run: |
+          one=(node tests/atto_deploy_general_actors_v1.mjs --deploy "\$RUNNER_TEMP/deploy/debug/atto-deploy")
+          llvm=nominal-compiler/target/release/atto-llvm; crane=_crane/target/debug/attoc-cranelift; mode=emit-hosted-nominal-object-v1
+          fail=0
+          "\${one[@]}" --compiler \$llvm --carriers 1 --rounds 1 --only "new source changes" || fail=1
+          "\${one[@]}" --compiler \$crane --emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
+          "\${one[@]}" --compiler \$llvm --image-compiler \$crane --image-emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
+          "\${one[@]}" --compiler \$llvm --carriers 1,4 --rounds 1 || fail=1
+          exit \$fail
+E
