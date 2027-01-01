@@ -1,0 +1,56 @@
+name: NET general actor upgrade
+on: push
+permissions:
+  contents: read
+env:
+  HEAD: 3255e57dd91bd07e3d6180fc6a8f6fa1d8b368d9
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+jobs:
+  managed:
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [3255e57dd91bd07e3d6180fc6a8f6fa1d8b368d9, e9253b8116a47fdb0fb4be2e508aaa94fbfa6d34]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: |
+          set -o pipefail
+          dotnet run --project verification/Ores.Net.Tests -c Release > suite.log 2>&1; echo "exit=$?"
+          tail -40 suite.log | cut -c1-400
+          grep -a 'SUITE_LEDGER\|GeneralActorMigration' suite.log
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: '${{ env.HEAD }}', persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: for i in 1 2 3; do bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/work" || exit 1; done
+      - name: The same program as NativeAOT
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q clang zlib1g-dev
+          w="$RUNNER_TEMP/work"; mkdir aot
+          cat > aot/store.csproj <<'X'
+          <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><PublishAot>true</PublishAot></PropertyGroup>
+          <ItemGroup><ProjectReference Include="../runtime/Ores.Net.Runtime.Http/Ores.Net.Runtime.Http.csproj" /></ItemGroup></Project>
+          X
+          for p in store1 relay2; do
+            cp "$w/$p.net/Program.g.cs" "$w/$p.net/Main.cs" aot/
+            dotnet publish aot/store.csproj -c Release --ucr -o "out/$p" > log 2>&1 || { tail -40 log; exit 1; }
+            grep -a 'warning IL' log | head || true
+          done
+          printf 'abc\nadd\nfail\nshow\nslow\nadd\nend\n' > in1; printf 'a\nb\nfail\ncount\nc\nend\n' > in2
+          "$w/store1" < in1 > jit1; out/store1/store < in1 > aot1; sort jit1 > a; sort aot1 > b; diff a b; cat aot1
+          "$w/relay2" < in2 > jit2; out/relay2/store < in2 > aot2; sort jit2 > a; sort aot2 > b; diff a b; cat aot2
+          echo AOT_MATCHES
