@@ -1,0 +1,40 @@
+// An actor that keeps arrays. Every line but "fail" adds to them and prints them.
+define inverted class Row as
+  pub let int n;
+  pub let bool even;
+  pub constructor(int n, bool even) { self.n = n; self.even = even; }
+end
+define actor Lists as
+  let Array<int> seen = new Array<int>();
+  let InvertedArray<Row> rows = new InvertedArray<Row>();
+  receive(ActorMail<int> mail): void using state.read, state.write {
+    val n = mail.value;
+    self.handle_state(critical-write |s| -> {
+      s.seen.add(s.seen.size + 1);
+      s.rows.push(new Row(s.seen.size * 10, Integer.mod(s.seen.size, 2) == 0));
+      if (s.rows.size > 1) { s.rows[0].n = s.rows[0].n + 1; }
+    });
+    if n eq 0 do panic! new Error("asked to fail"); fi
+    val String text = self.handle_state(critical-read |s| -> {
+      let String all = "one";
+      for (const number of s.seen) { all = all + " " + to_string(number); }
+      for (const row of s.rows) { all = all + (row.even ? " +" : " -") + to_string(row.n); }
+      return all;
+    });
+    stdio.println(text);
+  }
+end
+pub susp fnc main(): int {
+  val lists = await spawn Lists();
+  stdio.println("ready");
+  loop {
+    val next = readch stdio.in;
+    if next.is_err() do return 3; fi
+    val line = next.unwrap();
+    if line.is_none() do return 4; fi
+    val order = line.unwrap();
+    if order eq "end" do break; fi
+    lists.send(order eq "fail" ? 0 : 1);
+  }
+  return 0;
+}

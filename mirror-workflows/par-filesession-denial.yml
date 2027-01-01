@@ -1,0 +1,33 @@
+name: .NET canonical FileSession unsupported-source gate
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler.Core/Syntax.cs'
+      - 'compiler/Ores.Net.Compiler.Core/StructuredSource.cs'
+      - 'verification/Ores.Net.Tests/**'
+      - 'tests/fixtures/actor-protocol-typestate-v1/**'
+      - '.github/workflows/par-filesession-denial.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: par-filesession-denial-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  source-denial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source head
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED" && git log -1 --format='%H %T'
+      - name: Check installed .NET SDK
+        run: dotnet --info
+      - name: Compile and execute parser denial tests (not protocol guest)
+        run: dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --par-filesession-denial

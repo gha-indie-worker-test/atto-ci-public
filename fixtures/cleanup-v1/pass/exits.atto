@@ -1,0 +1,54 @@
+// order: return 1 | 7 | break 2 | continue 1 | continue 0 | loop 1 | threw | inner | outer caught | nested c | nested b | nested a | no exit | snapshot 1 | 9
+// Cleanup runs once on every way out of its block, newest first, and after the
+// value of a `return` is known. It does not see what the block declared later.
+fnc fail(string text): int { throw! new Error(text); }
+fnc returns(): int {
+  defer { stdio.println("return 1"); };
+  return 7;
+}
+fnc loops(): int {
+  let int sum = 0;
+  for (let int i = 2; i >= 0; set i <- i - 1) {
+    defer stdio.println((sum == 0 && i == 2 ? "break " : "continue ") + to_string(i));
+    if i == 2 do break; fi
+  }
+  for (let int i = 1; i >= 0; set i <- i - 1) {
+    defer { stdio.println("continue " + to_string(i)); };
+    if i == 1 do continue; fi
+    set sum <- sum + 1;
+  }
+  return sum;
+}
+fnc throws(): void {
+  try {
+    defer _ -> { stdio.println("inner"); };
+    stdio.println("threw");
+    val n = fail("outer caught");
+  } catch (e) { stdio.println(e.message); }
+}
+fnc nested(): void {
+  defer || -> { stdio.println("nested a"); };
+  if true do
+    defer { stdio.println("nested c"); };
+  fi
+  defer { stdio.println("nested b"); };
+}
+fnc snapshot(): int {
+  let int n = 1;
+  defer (|int was| -> || -> { stdio.println("snapshot " + to_string(was)); })(n);
+  set n <- 9;
+  return n;
+}
+pub susp fnc main(): int {
+  await process.sleep_async(1);
+  val seven = returns();
+  stdio.println(to_string(seven));
+  val sum = loops();
+  stdio.println("loop " + to_string(sum));
+  throws();
+  nested();
+  if sum == 1 do defer { stdio.println("no exit"); }; fi
+  val nine = snapshot();
+  stdio.println(to_string(nine));
+  return 42;
+}

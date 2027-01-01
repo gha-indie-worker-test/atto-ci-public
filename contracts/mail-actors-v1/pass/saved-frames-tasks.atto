@@ -1,0 +1,29 @@
+// A `task` shares the locals of the function that started it. Both sides wait
+// at different times, and both still see every value.
+susp fnc both(int n, String tag): int {
+  val String label = tag + to_string(n);
+  val slow = task<int> {
+    await process.sleep_async(4);
+    if (label neq tag + to_string(n)) { return -1000; }
+    await process.sleep_async(4);
+    return n * 10;
+  };
+  await process.sleep_async(2);
+  val int mine = n + 1;
+  await process.sleep_async(4);
+  val int other = await slow;
+  if (label neq tag + to_string(n)) { return -2000; }
+  return mine + other;
+}
+define actor Worker receives int as
+  susp receive(ActorMail<int> mail): void {
+    val int sum = await both(mail.value, "n");
+    stdio.println(to_string(mail.value) + " " + to_string(sum));
+    return;
+  }
+end
+pub fnc main(): int {
+  val worker = spawn Worker();
+  worker.send(1); worker.send(2); worker.send(3);
+  return 0;
+}
