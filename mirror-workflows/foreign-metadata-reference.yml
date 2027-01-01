@@ -1,0 +1,38 @@
+name: Foreign CLR metadata reference
+on:
+  pull_request:
+    paths:
+      - 'verification/ForeignMetadataReference/**'
+      - '.github/workflows/foreign-metadata-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: foreign-metadata-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build distinct fixture and inspect metadata without loading
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          root=verification/ForeignMetadataReference
+          dotnet build "$root/Fixture/Fixture.csproj" -c Release
+          fixture="$root/Fixture/bin/Release/net10.0/Fixture.dll"
+          pin="$(sha256sum "$fixture" | cut -d' ' -f1)"
+          dotnet run --project "$root/Reader/Reader.csproj" -c Release -- "$fixture" "$pin"

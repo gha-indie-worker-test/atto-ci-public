@@ -1,0 +1,53 @@
+name: .NET shared programs
+on:
+  pull_request:
+    paths: &paths
+      - 'compiler/Ores.Net.Compiler.Core/OwnedNominal*.cs'
+      - 'runtime/Ores.Net.Runtime/Actor*.cs'
+      - 'runtime/Ores.Net.Runtime/HostContinuationScheduler.cs'
+      - 'runtime/Ores.Net.Runtime/SocketReadinessReactor.cs'
+      - 'runtime/Ores.Net.Runtime.Http/Source*.cs'
+      - 'ci/nominal-programs/**'
+      - 'ci/test-nominal-programs.sh'
+      - 'ci/test-shared-programs.sh'
+      - 'scripts/compile-shared-program.sh'
+      - 'fixtures/actor-pools-v1/**'
+      - 'fixtures/actor-tasks-v1/**'
+      - 'fixtures/cleanup-v1/**'
+      - 'fixtures/task-scope-v1/**'
+      - 'fixtures/tasks-v1/**'
+      - 'fixtures/threads-v1/**'
+      - '.github/workflows/shared-programs.yml'
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: shared-programs-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - name: Run programs that the other compilers run too
+        run: |
+          set -euo pipefail
+          dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
+          dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
+          ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" actor-pools-v1 tasks-v1 actor-tasks-v1 task-scope-v1 cleanup-v1 threads-v1
+          ci/test-nominal-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime"

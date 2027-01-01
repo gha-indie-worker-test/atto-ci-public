@@ -1,0 +1,24 @@
+// 400 class messages of 30,000 characters wait while the actor is busy. The
+// verifier checks that the .NET heap stays small. All arrive, in order.
+define class Page as
+  pub val int number;
+  pub val String text;
+end
+define serial actor Worker receives Page as
+  state { let int seen = 0; let int bad = 0; }
+  susp receive(ActorMail<Page> mail): void using state.read, state.write {
+    val int n = self.handle_state(critical-write |s| -> { s.seen = s.seen + 1; return s.seen; });
+    if (n eq 1) { await process.sleep_async(1500); }
+    val int number = mail.value.number;
+    if (number neq n - 1) { stdio.println("out of order"); }
+    if (n eq 400) { stdio.println("seen " + to_string(n)); }
+    return;
+  }
+end
+pub fnc main(): int {
+  val worker = spawn Worker();
+  let String text = "é23";
+  for (let i = 0; i < 4; i++) { text = text + text + text + text + text + text + text + text + text + text; }
+  for (let i = 0; i < 400; i++) { worker.send(new Page(i, text + to_string(i))); }
+  return 0;
+}
