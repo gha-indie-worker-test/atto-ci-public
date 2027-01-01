@@ -1,98 +1,69 @@
-name: "cranelift split: full suite, guests, actors"
+name: "llvm nominal: tests, library, actors, threads"
 on:
   push:
-    branches: ["mirror/cranelift-ns-modules-20261231"]
+    branches: ["mirror/llvm-namespaces-20270101"]
 concurrency:
-  group: cranelift-ns-modules
+  group: llvm-namespaces
   cancel-in-progress: true
 permissions:
   contents: read
+env:
+  HEAD: "a0ad57ecb6cd5c4f86d33f72bcd6c06e62cd013e"
 jobs:
-  suite:
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        side: ["e72e29f2abc2528a929aea394dd492bdc1ad23b8"]
-        shard: [0, 1, 2, 3, 4, 5]
+        part: [compiler, source]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: ${{ matrix.side }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Run shard
-        env:
-          SIDE: ${{ matrix.side }}
-          SHARD: ${{ matrix.shard }}
-          RUST_MIN_STACK: "16777216"
-          CARGO_PROFILE_DEV_DEBUG: 0
-          CARGO_PROFILE_TEST_DEBUG: 0
+        with: { repository: atto-lang/atto-source.llvm, ref: "a0ad57ecb6cd5c4f86d33f72bcd6c06e62cd013e", persist-credentials: false }
+      - name: Tests
         run: |
           set +e -uo pipefail
-          test "$(git rev-parse HEAD)" = "$SIDE"
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          args=""; i=0
-          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
-          if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
-          cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
-          grep -E '^error' log.txt | head -20
-          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6} else odd++} END {print p" passed "f" failed"}') rc=$rc"
-          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
-          grep -q '^test result' log.txt && test "$rc" = 0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: cl-${{ matrix.side }}-${{ matrix.shard }}
-          path: log.txt
+          test "$(git rev-parse HEAD)" = "$HEAD" || exit 1
+          rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+          case ${{ matrix.part }} in compiler) cd nominal-compiler;; source) cd frontend/nominal_shared;; esac
+          CC=clang cargo test --no-fail-fast > $RUNNER_TEMP/log.txt 2>&1; rc=$?
+          grep -E '^error' $RUNNER_TEMP/log.txt | head -20
+          echo "TOTAL $(grep -E '^test result' $RUNNER_TEMP/log.txt | awk '{p+=$4; f+=$6} END {print p" passed "f" failed"}') rc=$rc"
+          grep -E '^test .* FAILED$' $RUNNER_TEMP/log.txt | sed 's/^/FAILURE /'
+          grep -A8 panicked $RUNNER_TEMP/log.txt | head -60
+          grep -q '^test result' $RUNNER_TEMP/log.txt && test "$rc" = 0
   library:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        merge: [""]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: e72e29f2abc2528a929aea394dd492bdc1ad23b8, path: cranelift, fetch-depth: 0, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: efd562aeb2843d3591554ad9515d4a80dda7719a, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: "a0ad57ecb6cd5c4f86d33f72bcd6c06e62cd013e", path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, ref: 3b237f16d97e8b1c50db8bc9112689a3b8f62c6f, path: common, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: fe78fdb750e538624b34cd6cf6248d7e45b32932, path: cranelift, persist-credentials: false }
       - name: Build
         run: |
           set -euo pipefail
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          if [ -n "${{ matrix.merge }}" ]; then
-            git -C cranelift -c user.name=ci -c user.email=ci@example.invalid merge --no-edit "${{ matrix.merge }}"
-          fi
-          (cd cranelift && cargo build --locked --release)
-          cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-          echo "ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime" >> "$GITHUB_ENV"
-          echo "COMPILER=$PWD/cranelift/target/release/orescranelift" >> "$GITHUB_ENV"
-          echo "BUILDER=$(find "$PWD/llvm" -name build-native-source-cli.sh | head -1)" >> "$GITHUB_ENV"
-          echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
+          rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+          cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          echo "COMPILER=$PWD/llvm/nominal-compiler/target/release/atto-llvm" >> "$GITHUB_ENV"
       - name: Library guests
         if: always()
         run: |
-          (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $COMPILER" --revision local --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
-          echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l) pass"
-          awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"
-          test -s "$RUNNER_TEMP/guests.tsv"
-      - name: Identity
-        if: always()
-        run: python3 cranelift/tests/native_nominal_identity.py --compiler "$COMPILER" --runtime "$ATTO_NATIVE_RUNTIME" --sanitize
+          set -euo pipefail
+          cd common
+          g="$RUNNER_TEMP/guests/release/atto-guests"
+          "$g" run --backend cranelift --compiler "env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $GITHUB_WORKSPACE/llvm/scripts/compile-nominal-aot.sh $COMPILER" --revision "$HEAD" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/r.tsv" > /dev/null || true
+          echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/r.tsv" | wc -l) pass"
+          awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/r.tsv"
+          "$g" gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results "$RUNNER_TEMP/r.tsv"
       - name: General actors
         if: always()
-        run: python3 cranelift/tests/native_nominal_mail_actors.py --compiler "$COMPILER" --native-builder "$BUILDER" --sanitize
-      - name: Named arguments
+        run: python3 cranelift/tests/native_nominal_mail_actors.py --backend llvm --cc clang --compiler "$COMPILER" --native-builder llvm/scripts/build-native-source-cli.sh --sanitize
+      - name: Threads
         if: always()
-        run: python3 cranelift/tests/native_nominal_named_arguments.py --backend cranelift --compiler "$COMPILER" --runtime "$ATTO_NATIVE_RUNTIME"
-      - name: Loop scratch
-        if: always()
-        run: python3 cranelift/tests/native_nominal_scoped_loop_scratch.py --backend cranelift --compiler "$COMPILER" --native-builder "$BUILDER"
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq libsqlite3-dev
+          cd llvm && scripts/test-native-threads.sh "$COMPILER" "$RUNNER_TEMP/threads" | grep -v '^ok'
