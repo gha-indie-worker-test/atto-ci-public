@@ -1,26 +1,8 @@
 name: store-crash
 on: push
 permissions: { contents: read }
-env: { DOTNET_CLI_TELEMETRY_OPTOUT: 1, LLVM: 390686dba5b18f719895804fc73790ca0cc689b5, NET: 2a6dffa33aeed33c8bba800f0ee48b8943eb90c2, TOOL: b075d533c783531dc88d8b0f3651a033f947d1b4 }
+env: { DOTNET_CLI_TELEMETRY_OPTOUT: 1, LLVM: 390686dba5b18f719895804fc73790ca0cc689b5, NET: f945410e6f57a0f6e9cb13b37a17ff82ff1c29ce, TOOL: b075d533c783531dc88d8b0f3651a033f947d1b4 }
 jobs:
-  llvm:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: '${{ env.LLVM }}', persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-deploy.rs, ref: '${{ env.TOOL }}', path: _deploy, persist-credentials: false }
-      - run: |
-          set -eo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y clang llvm-dev cmake ninja-build >/dev/null
-          (cd _deploy && cargo test --locked -p atto-deploy-crash 2>&1 | grep 'test result')
-          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy" 2>&1 | tail -1
-          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
-          cmake --build build --target oreslang-llvmc --parallel 4 | tail -1
-          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/debug/atto-deploy" ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash"
-          timeout 900 scripts/test-atto-deploy-control-v1.sh 2>&1 | tail -60 | cut -c1-400
   net:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
     runs-on: ${{ matrix.os }}
