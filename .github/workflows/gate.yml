@@ -1,7 +1,7 @@
-name: atto-spin Java replay a02d245b
+name: atto-spin Java replay c9054ca5
 on:
   push:
-    branches: ['mirror/spin-java-receivers']
+    branches: ['mirror/spin-java-call-site']
 permissions:
   contents: read
 jobs:
@@ -11,12 +11,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [replay, integration]
+        suite: [replay, integration, pooled]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-spin
-          ref: a02d245b24c6160a887421809e7c19dc72208ac4
+          ref: c9054ca5857ddfc350d8aa846f3b3178dcaf1b2d
           submodules: recursive
           persist-credentials: false
       - name: Install GraalVM CE 25.3.4.1
@@ -48,3 +48,12 @@ jobs:
           export ORESLANG_SOURCE_DIR="$RUNNER_TEMP/atto-source.java"
           (cd "$ORESLANG_SOURCE_DIR" && mvn -B -ntp -q -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt && sh scripts/build-native-thread.sh)
           bash scripts/test.sh
+      - name: Run the pooled actors benchmark
+        if: matrix.suite == 'pooled'
+        run: |
+          set -euo pipefail
+          for t in scripts/test-sustained-client.py scripts/test-sustained-matrix.py scripts/test-process-resources.py tests/test-sustained-fixture.py; do python3 -B "$t"; done
+          compiler="$RUNNER_TEMP/atto-source.java"
+          bash scripts/replay-spec-tip-java.sh "$compiler"
+          export SPIN_JAVA_CHECKOUT="$compiler" SPIN_JAVA_SHA="$(git show HEAD:JAVA_SPEC_TIP_REF)"
+          python3 -B scripts/sustained-matrix.py --candidate-java --warmup 1 --duration 8 --concurrency 8 --out "$RUNNER_TEMP/pooled-results"
