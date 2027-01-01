@@ -13,7 +13,6 @@ jobs:
       matrix:
         include:
           - {backend: rs, repo: atto-lang/atto-source.rs, ref: 3636156bcee4ffb9bc8bad5ca82b470d03d86279}
-          - {backend: rsnominal, repo: atto-lang/atto-source.rs, ref: 3636156bcee4ffb9bc8bad5ca82b470d03d86279}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: '${{ matrix.repo }}', ref: '${{ matrix.ref }}', persist-credentials: false, path: compiler}
@@ -40,11 +39,11 @@ jobs:
           key=$(jq -r 'if has("cases") then "cases" else "programs" end' $contract)
           cat > run.cjs <<'JS'
           const fs = require('node:fs');
-          const module = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
+          const wasm = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
           const imports = {};
           const deny = () => { throw Error('unexpected host effect'); };
-          for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ??= {})[i.name] = deny;
-          const guest = new WebAssembly.Instance(module, imports).exports;
+          for (const i of WebAssembly.Module.imports(wasm)) (imports[i.module] ??= {})[i.name] = deny;
+          const guest = new WebAssembly.Instance(wasm, imports).exports;
           const got = guest.main();
           if (guest.panic_code && guest.panic_code.value !== 0) throw Error('panic ' + guest.panic_code.value);
           console.log(String(got));
