@@ -1,16 +1,21 @@
 name: actor-code
 on: push
 permissions: { contents: read }
+env: { LLVM: 017dca2db24a39cf98753b996ab26b5a0a44b104, CRANE: bd000b642d9ce88f16f09aa2c17746eaac2f4ded }
 jobs:
   check:
+    strategy: { fail-fast: false, matrix: { part: [llvm, cranelift] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 379fed464e155214a541788a9b160e5546f49373, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 017dca2db24a39cf98753b996ab26b5a0a44b104, persist-credentials: false, path: llvm }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: bd000b642d9ce88f16f09aa2c17746eaac2f4ded, persist-credentials: false, path: crane }
       - run: |
           set -o pipefail
-          cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)" | tail -150
+          if [ ${{ matrix.part }} = llvm ]; then cd llvm/nominal-compiler; else cd crane; fi
+          cargo build --locked --bins 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)" | tail -150
       - run: |
-          B=nominal-compiler/target/debug/atto-llvm
-          for f in crew shop; do $B --print-actor-code-v1 tests/fixtures/general-actor-upgrade-v1/$f.atto; done
+          if [ ${{ matrix.part }} = llvm ]; then B="llvm/nominal-compiler/target/debug/atto-llvm --print-actor-code-v1"; else B="crane/target/debug/attoc-cranelift print-actor-code-v1"; fi
+          for f in crew shop; do $B llvm/tests/fixtures/general-actor-upgrade-v1/$f.atto; done
