@@ -1,0 +1,28 @@
+name: Build and optimize the next AttoLang browser compiler on Linux
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git init -q src
+          git -C src -c credential.helper= fetch -q --depth=1 https://github.com/atto-lang/atto-source.rs.git b3c7e1e01efb25c144b6b7069a2d548505441ef6
+          git -C src checkout -q --detach FETCH_HEAD
+          test "$(git -C src rev-parse 'HEAD^{tree}')" = 9424e42473b33a83abce9712c20ca51d8fa22cf6
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          (cd src && CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo +1.85.1 rustc --locked --offline --release --lib --target wasm32-unknown-unknown -- -C link-arg=--max-memory=67108864)
+          raw=src/target/wasm32-unknown-unknown/release/atto_compiler.wasm
+          wc -c "$raw"; sha256sum "$raw"
+          npm ci --prefix .github/wasm-opt --ignore-scripts --no-audit --no-fund
+          time node --stack-size=8000 .github/wasm-opt/node_modules/binaryen/bin/wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue "$raw" -o out.wasm
+          wc -c out.wasm; sha256sum out.wasm
+          echo "2acfcc01baba4ab4e148b00f0d8ec79860cec5152457dd8088221c0bef13caaf  $raw" | sha256sum -c -
+          echo "ed47a3f91b6dfecb88b52484ba8ea200d9cbb5ec821a4f16bda3d4ca5474d635  out.wasm" | sha256sum -c -
