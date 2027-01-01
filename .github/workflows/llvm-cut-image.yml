@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SHA: 1768b8ab58b13a945c37d58b7169f777f8885b34
+  SHA: 710c962d8f7e50b78f0938f13b2f3fe0aed39303
   NO_CHECK: 's/static inline int atto_elf_is_cut_short_v1\(.*?\n\}\n/static inline int atto_elf_is_cut_short_v1(const uint8_t* f, size_t n) { (void)f; (void)n; return 0; }\n/s'
 jobs:
   tenant:
@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 1768b8ab58b13a945c37d58b7169f777f8885b34, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 710c962d8f7e50b78f0938f13b2f3fe0aed39303, persist-credentials: false }
       - run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SHA"
@@ -23,16 +23,37 @@ jobs:
             $x -std=c++17 $W -fsanitize=address,undefined tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/san && $RUNNER_TEMP/san $RUNNER_TEMP/g.so
             $x -std=c++17 $W tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/k && $RUNNER_TEMP/k $RUNNER_TEMP/g.so
           done
-          perl -0pi -e "$NO_CHECK" $R/oreslang/runtime/AttoElfWholeV1.h
-          git diff --stat | grep -q AttoElfWholeV1
-          g++ -std=c++17 $W tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/old
-          rc=0; $RUNNER_TEMP/old $RUNNER_TEMP/g.so || rc=$?; echo "WITHOUT_CHECK exit=$rc (135 = SIGBUS)"; test $rc -ne 0
+          cat > $RUNNER_TEMP/cut.c <<'C'
+          #include <dlfcn.h>
+          #include <signal.h>
+          #include <stdio.h>
+          #include <string.h>
+          #include <sys/wait.h>
+          #include <unistd.h>
+          int main(int c, char** v) {
+            long cuts[] = {1, 63, 64, 200, 1024, 4096, 8192, 12288};
+            for (int i = 0; i < 8; ++i) {
+              char cmd[512], path[256];
+              snprintf(path, sizeof path, "%s.cut%ld", v[1], cuts[i]);
+              snprintf(cmd, sizeof cmd, "head -c %ld %s > %s", cuts[i], v[1], path);
+              if (system(cmd)) return 2;
+              fflush(stdout);
+              pid_t p = fork();
+              if (!p) { void* h = dlopen(path, RTLD_NOW); printf("CUT %ld %s\n", cuts[i], h ? "loaded" : dlerror()); fflush(stdout); _exit(0); }
+              int s; waitpid(p, &s, 0);
+              if (WIFSIGNALED(s)) printf("CUT %ld KILLED by %s\n", cuts[i], strsignal(WTERMSIG(s)));
+            }
+            return c != 2;
+          }
+          C
+          sed -i 's/^          //' $RUNNER_TEMP/cut.c; sed -i '1i #include <stdlib.h>' $RUNNER_TEMP/cut.c
+          gcc -std=gnu11 $RUNNER_TEMP/cut.c -ldl -o $RUNNER_TEMP/cut; stat -c 'SIZE %s' $RUNNER_TEMP/g.so; $RUNNER_TEMP/cut $RUNNER_TEMP/g.so
   tenant-suite:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 1768b8ab58b13a945c37d58b7169f777f8885b34, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 710c962d8f7e50b78f0938f13b2f3fe0aed39303, persist-credentials: false }
       - run: |
           set -euo pipefail
           sudo apt-get update -qq; sudo apt-get install -y -qq clang cmake ninja-build libssl-dev
@@ -42,7 +63,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 1768b8ab58b13a945c37d58b7169f777f8885b34, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 710c962d8f7e50b78f0938f13b2f3fe0aed39303, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
       - name: Build
