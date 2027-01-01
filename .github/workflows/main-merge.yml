@@ -1,10 +1,10 @@
-name: exception-control on main c4e8a7983 da47cb3a4
+name: exception-control on main 2f6343a2d 6f21a1086
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: c4e8a798312a6dbf8f5605fea08a3e3712009e53
-  LL_SHA: da47cb3a4be288aafb4f1e1b4e1ef46e395d6f87
+  CL_SHA: 2f6343a2dffc0df12ec54686f299593263c9c06c
+  LL_SHA: 6f21a1086d8550952af4677cb69d2acda51339e5
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
@@ -18,9 +18,9 @@ jobs:
         part: [exc-cranelift, exc-llvm, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, runtime]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: c4e8a798312a6dbf8f5605fea08a3e3712009e53, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 2f6343a2dffc0df12ec54686f299593263c9c06c, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: da47cb3a4be288aafb4f1e1b4e1ef46e395d6f87, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: 6f21a1086d8550952af4677cb69d2acda51339e5, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -51,16 +51,16 @@ jobs:
       matrix: { part: [actors, language, library] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "da47cb3a4be288aafb4f1e1b4e1ef46e395d6f87", persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: "6f21a1086d8550952af4677cb69d2acda51339e5", persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "c4e8a798312a6dbf8f5605fea08a3e3712009e53", path: _cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: "2f6343a2dffc0df12ec54686f299593263c9c06c", path: _cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: "5cad13fba4accbe83a675dfbbeaed4665d06fa7b", path: _common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: "205d0bcea55fcaebf8821e43d91af651e493ee78", path: _common, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev zlib1g-dev
       - name: Build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "da47cb3a4be288aafb4f1e1b4e1ef46e395d6f87"
+          test "$(git rev-parse HEAD)" = "6f21a1086d8550952af4677cb69d2acda51339e5"
           cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bins
           L=$(find nominal-compiler/target target -name atto-llvm -path "*debug/atto-llvm" 2>/dev/null | head -1 || true); test -x "$L"
           echo "ATTO_LLVM=$(realpath "$L")" >> "$GITHUB_ENV"
@@ -131,7 +131,7 @@ jobs:
       matrix: { shard: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: da47cb3a4be288aafb4f1e1b4e1ef46e395d6f87, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 6f21a1086d8550952af4677cb69d2acda51339e5, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 ninja-build
       - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > /dev/null && cmake --build build --parallel 4 -- -k 0 | tail -3
       - run: |
@@ -139,3 +139,14 @@ jobs:
           sed -n '/tests passed/,$p' "$RUNNER_TEMP/log"
           grep -B2 -A25 -E '\*\*\*(Failed|Timeout|Exception|Not Run)' "$RUNNER_TEMP/log" | tail -n 900 | cut -c1-300
           exit $rc
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 2f6343a2dffc0df12ec54686f299593263c9c06c, persist-credentials: false }
+      - run: git init -q "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native" && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm 6f21a1086d8550952af4677cb69d2acda51339e5 && git checkout -q FETCH_HEAD
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev clang && cargo build --locked --bin attoc-cranelift
+      - run: ATTO_LLVM_ROOT="$RUNNER_TEMP/native" scripts/test-native-threads.sh target/debug/attoc-cranelift "$RUNNER_TEMP/threads"
+      - if: always()
+        run: ATTO_LLVM_ROOT="$RUNNER_TEMP/native" scripts/test-native-programs.sh target/debug/attoc-cranelift "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1
