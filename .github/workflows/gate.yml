@@ -1,0 +1,34 @@
+name: java-signed-images
+on: push
+permissions: { contents: read }
+jobs:
+  deploy:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], part: [store, program, durable, cohorts, deploys] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 06f1e8dcf5117f0e5c95c656168a90744a412571, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: c526a62418fe5d174b3a883e5290a3d2b9a66f78, path: cli, persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: temurin, java-version: '25' }
+      - run: cargo build --release --workspace --manifest-path cli/Cargo.toml --target-dir "$RUNNER_TEMP/cli" 2>&1 | tail -2
+      - run: mvn -B -q -DskipTests test-compile
+      - run: |
+          set -o pipefail
+          case ${{ matrix.part }} in
+            store) tests='AttoHotDeployContractV1Test,AttoDeployRestartV1Test' ;;
+            program) tests='AttoDeployCompiledProgramTest,CarrierHttpServerTest' ;;
+            durable) tests='AttoDurableDeployGuestTest' ;;
+            cohorts) tests='AttoCohortDeployGuestTest,AttoPoolDeployV1Test' ;;
+            deploys) tests='*Deploy*,*Canary*,*Cohort*,*Upgrade*,!AttoHotDeployContractV1Test,!AttoDeployRestartV1Test,!AttoDeployCompiledProgramTest,!AttoDurableDeployGuestTest,!AttoCohortDeployGuestTest,!AttoPoolDeployV1Test' ;;
+          esac
+          for command in "$RUNNER_TEMP/cli/release/atto-deploy" ""; do
+            echo "COMMAND=$command"
+            ATTO_DEPLOY="$command" mvn -B surefire:test -Dtest="$tests" 2>&1 | grep -aE "ERROR|Tests run:|BUILD" | cut -c1-300 || exit 1
+            [ "${{ matrix.part }}" != deploys ] || break
+          done
+          echo "EXECUTED ${{ matrix.part }} PASS "
