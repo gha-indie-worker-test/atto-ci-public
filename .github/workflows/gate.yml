@@ -1,0 +1,37 @@
+name: signed images, cranelift and llvm
+on: [push]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        compiler: [cranelift, llvm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "19c8ab17e5fd8f8ccf2c55f289715e3198dbb950", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "c526a62418fe5d174b3a883e5290a3d2b9a66f78", path: client, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.compiler == 'cranelift'
+        with: { repository: atto-lang/atto-source.cranelift, ref: "920625165702df27b0d31471512f7db087ff53de", path: cranelift, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          (cd client && cargo build --release --locked --workspace) & a=$!
+          if [ ${{ matrix.compiler }} = cranelift ]; then (cd cranelift && cargo build --locked --bin attoc-cranelift)
+          else cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm; fi
+          wait $a
+      - name: Signature test
+        run: cd llvm && CC=clang scripts/test-atto-deploy-signature-v1.sh && CC=gcc scripts/test-atto-deploy-signature-v1.sh
+      - name: Deploy to live actors
+        run: |
+          set -euo pipefail
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          if [ ${{ matrix.compiler }} = cranelift ]; then c=(--compiler cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1); else c=(--compiler llvm/nominal-compiler/target/release/atto-llvm); fi
+          node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy "${c[@]}"
