@@ -1,0 +1,44 @@
+name: Canonical conditional return production CIL parity
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'runtime/**'
+      - 'host/**'
+      - 'verification/test-conditional-return-canonical.py'
+      - '.github/workflows/conditional-return-canonical.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: conditional-return-canonical-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  canonical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Bind exact source and shared public spec
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          spec="$RUNNER_TEMP/atto-spec"
+          git init "$spec"
+          git -C "$spec" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git 903378347baffbd0e259d9b50b9906607699b707
+          git -C "$spec" checkout --detach FETCH_HEAD
+          test "$(git -C "$spec" rev-parse HEAD)" = 903378347baffbd0e259d9b50b9906607699b707
+          test "$(git -C "$spec" rev-parse 'HEAD^{tree}')" = 68a9882ef8c7cc6ec034999b2719fd47ad6036ac
+          python3 verification/test-conditional-return-canonical.py "$spec/conformance/conditional-return-boundaries-v1.json"
+          git diff --exit-code HEAD --

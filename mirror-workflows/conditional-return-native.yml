@@ -1,0 +1,35 @@
+name: Conditional return native .NET guest
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'scripts/test_conditional_return_native.sh'
+      - '.github/workflows/conditional-return-native.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: conditional-return-native-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Bind candidate
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eux
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse HEAD 'HEAD^{tree}'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev binutils jq
+      - run: bash scripts/test_conditional_return_native.sh

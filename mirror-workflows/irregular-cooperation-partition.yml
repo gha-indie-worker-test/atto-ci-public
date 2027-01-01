@@ -1,0 +1,37 @@
+name: Source-local .NET irregular cooperation partitions
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorCooperationMeter.cs'
+      - 'verification/cooperation-irregular-v1/**'
+      - '.github/workflows/irregular-cooperation-partition.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: irregular-cooperation-partition-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host-primitive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require local repository head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compile and execute actual .NET host primitive
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cp runtime/Ores.Net.Runtime/ActorCooperationMeter.cs verification/cooperation-irregular-v1/Program.cs verification/cooperation-irregular-v1/Quantum.csproj "$tmp/"
+          dotnet run -c Release --project "$tmp/Quantum.csproj"

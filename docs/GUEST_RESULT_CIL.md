@@ -1,0 +1,21 @@
+# Guest Result and checked arithmetic in .NET CIL
+
+The normal `oresnet check` and `compile` entry points route standalone `.atto` sources with checked division or tagged guest constructs to verified structured CIL. The versioned preview and explicit host-interop profiles retain their own admission rules.
+
+## Supported source and execution
+
+- Signed `int / int` uses direct CIL and truncates toward zero. Zero divisors and the signed-minimum quotient overflow remain distinct. `Integer.rem` and `Integer.mod` use the checked numeric runtime.
+- Closed `Option<int>` and `Result` shapes cross private static call boundaries. The Result shapes are `Result<int, Error>`, `Result<Option<int>, Error>`, `Result<int, String>`, and `Result<int, String | Error>`. `Ok` and `Err` are independently type-checked. Unwrapping an absent Option or an Err raises a guest panic.
+- `trap` and `trap!` accept expressions or precede a callable declaration. Operands evaluate exactly once. The restricted direct Option normalization v2 candidate follows owner-directed spec PR #467: Some(int) becomes Ok(int), None becomes a fresh nominal OptionAbsentError Err, and explicit Ok(Option) preserves the nested payload. Existing Results retain a single layer. Status-only projections of already evaluated Option SSA locals use the tag directly; other operands use the generated helper. This closed i64 profile is not general Option, raw-trap, or final numeric Error ABI parity. The `String` error variant widens to `String | Error` at the caught-effect boundary without changing a preexisting Err payload.
+- The trap region converts signed checked arithmetic overflow, division by zero, and a thrown built-in guest Error into Err. Ordinary `throw` and `throw!` preserve Error object identity. Panic and raise, including the bang spellings, escape the trap region.
+- Postfix `?` in a callable with the same Result or Option return type returns the original failure value immediately. The successful path continues with the unwrapped payload.
+- `match … over` and `do match … over` admit signed int literals, bool, `Option<int>`, and closed Result shapes. The subject is evaluated once. Each pattern binds its typed payload before its optional `when` guard. A false guard advances to the next source arm. Unguarded patterns must cover the subject's full domain. Integer matches require a wildcard or an irrefutable binding.
+- Value match arms produce a common value with `return`, `^`, or an arrow expression. A `do match` arm may fall through or exit the arm with `return;`, `return void;`, or `^ void;`. Live outer bindings join after each arm. An Error bound by `Err` is the original caught object.
+
+## Verification
+
+`ci/test-guest-result-cil.sh` executes guests on CoreCLR and requires no CIL output for invalid source. `ci/test-guest-result-native-macos.sh` builds a native compiler and executes standalone Apple Silicon NativeAOT guests. Both runtime harnesses source the same case matrix, assert exit status and separate stdout/stderr, and check diagnostic-specific `check` and `compile` denials without a generated DLL. The macOS harness uses the native compiler for denial checks. The independent CFG verifier checks operand types, return shapes, dominance, and the exact static trap call target. The compiler tests inspect the emitted exception table and require the three deliberately scoped catch types.
+
+An `Err(_)` pattern may discard the `String | Error` payload. Binding that union, additional scalar and structural match patterns, generic Result layouts, custom nominal effect traits, suspension cleanup, and postfix propagation from inside a trap operand require further lowering. This scalar implementation does not wire actor or asynchronous continuations.
+
+Current-main forward-port: retain authenticated Core namespace, registry identity, checked shifts, loop control and typed const admission. Linked Result and guest effects remain denied; only the bounded standalone profile is admitted. Guard failure inside imperative match, match loop transfers and imperative match inside guard failure remain fail-closed until verified nonlocal continuations. New dual-lane fixtures compose a checked shift and loop with trap and guard, and reject all three unsafe lexical forms. These are test targets, not execution receipts.
