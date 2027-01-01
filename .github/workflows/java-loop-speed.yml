@@ -1,32 +1,37 @@
-name: java loop speed, head and main on one machine
+name: java keyed shard test inside its group, head and main on one machine
 on:
   push:
     branches: ["mirror/java-loop-speed"]
 permissions:
   contents: read
 jobs:
-  speed:
+  group:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ["head main", "main head"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.java, ref: 3fdca32e8088db07628ac7771139916939ff91e3, path: head, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.java, ref: c842addd7539c78eedbe2a38259f3cc843d0d03f, path: head, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.java, ref: 85a63fa124766fc19c19358f5ee423f269fb9495, path: fixed, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.java, ref: 5ab31b7c01a61698ff23e385e7429111befecb11, path: main, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.java, ref: 0aaeec742c7683f57c95c2f4bb445cca8370c31d, path: main, persist-credentials: false }
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with: { distribution: graalvm, java-version: '25' }
       - run: |
           set -euo pipefail
           T=src/test/java/dev/oreslang/runtime/AttoKeyedActorShardsGuestTest.java
-          for s in head fixed main; do
-            sed -i 's/-4_000_000L/-Long.getLong("loop")/; s/get(60, TimeUnit.SECONDS)/get(600, TimeUnit.SECONDS)/; s/toNanos(60)/toNanos(600)/' $s/$T; grep -c 'getLong("loop")' $s/$T
+          for s in head main; do
+            sed -i 's/get(60, TimeUnit.SECONDS)/get(600, TimeUnit.SECONDS)/; s/toNanos(60)/toNanos(600)/' $s/$T
             for try in 1 2 3; do (cd $s && mvn -B -ntp -q test-compile > ../$s.log 2>&1) && break; sleep 20; done
             test -d $s/target/test-classes
           done
-          one() { (cd $1 && rm -rf target/surefire-reports && mvn -B -ntp -q surefire:test '-Dtest=AttoKeyedActorShardsGuestTest#mailUnread*' "-DargLine=$2 -Dloop=$3 -Xmx3g" > run.log 2>&1 || { tail -20 run.log; }
-            echo "RESULT $1 [$2] loop=$3 $(grep -ho '<testcase name="mail[^>]*time="[0-9.]*"' target/surefire-reports/*.xml | grep -o 'time=.*')"); }
-          for round in 1 2 3; do for s in head fixed main; do one $s -Xint 1000000; done; done
-          for s in head fixed main; do one $s -Xint 1000; done
-          for round in 1 2 3; do for s in main fixed head; do one $s -Xmixed 20000000; done; done
+          cat > $RUNNER_TEMP/watch.sh <<'W'
+          while sleep 20; do for p in $(pgrep -f surefirebooter); do echo "THREADS $(date +%T) $(ls /proc/$p/task | wc -l) cpu=$(ps -o pcpu= -p $p)"; done; done
+          W
+          for s in ${{ matrix.order }}; do for pat in 'AttoKeyedActorShardsGuestTest' 'ActorInitTest,ActorInstanceMailTest,*Shard*Test,*Sealed*Test,SupervisorStrategyTest,NamedGracefulStopGuestTest,ExplicitSourceWorkersGuestTest'; do
+            echo "START $s $pat"; bash $RUNNER_TEMP/watch.sh & w=$!
+            (cd $s && rm -rf target/surefire-reports && mvn -B -ntp -q surefire:test -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=$pat" "-DargLine=-Xint -Xmx3g" > run.log 2>&1 || grep -aE '^\[ERROR\]   ' run.log | head -5)
+            kill $w; for f in $s/target/surefire-reports/TEST-*AttoKeyedActorShardsGuestTest.xml; do grep -oE '<testcase name="[^"]*" classname="[^"]*" time="[^"]*"' $f | sed -E "s/.*name=\"([^\"]*)\" classname.*time=\"([^\"]*)\"/RESULT $s \1 \2/"; done
+          done; done
