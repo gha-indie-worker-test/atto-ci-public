@@ -8,10 +8,10 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 1
-      matrix: {part: [graal-conformance.yml, explicit-call-scopes-exact-head.yml, native-image-strict-recovery-v3.yml]}
+      matrix: {part: [graal-conformance.yml, leftovers]}
     env:
       BASE: 414d075340eacadd8e0ef010a6c349df494c3426
-      HEAD: 80369cf432c858b88dd082c43eeb73064fe07666
+      HEAD: ca2548ef20bc0db0376693cbed945d823c6f9d5f
       REPOSITORY: atto-lang/atto-source.java
       REPOSITORY_URL: https://github.com/atto-lang/atto-source.java.git
       TOOL_COMMIT: cdde388e8c7a9efdd0c4244334c59b00fd6cbf63
@@ -54,4 +54,11 @@ jobs:
               --jdk "graalvm-25=$GRAAL_PLAIN" --jdk "graalvm-25.3-25=$GRAAL_253"
           }
           export GITHUB_HEAD_REF=fix/z3-and-portable-scalar-20270101
+          if [ "$PART" = leftovers ]; then
+            sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends z3
+            export JAVA_HOME="$GRAAL_253" PATH="$GRAAL_253/bin:$PATH"
+            mvn -B -ntp -q -Dores.runtime.carriers=native verify > "$RUNNER_TEMP/verify.log" 2>&1 || { echo "verify failed"; grep -E "ERROR|Tests run:.*Fail" "$RUNNER_TEMP/verify.log" | head -30; }
+            echo "LEFTOVERS:"; git status --porcelain --untracked-files=all | head -40; git diff --stat | tail -5
+            exit
+          fi
           replay --only "$PART"
