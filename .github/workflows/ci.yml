@@ -1,0 +1,40 @@
+name: spin native java
+on:
+  push:
+    branches: ["mirror/spin-java-job-2"]
+permissions:
+  contents: read
+jobs:
+  native-spin-java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      COMPILER_REVISION: e512cc98fc325b5dffb590e9085a9ee80361cf7c
+      SPIN_REVISION: d615abbef588cd5c5aae7cbf36286b2171622851
+      GRAALVM: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/graalvm-community-jdk-25i3-25.0.4.1_linux-x64_bin.tar.gz
+      GRAALVM_SHA256: b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-spin
+          ref: d615abbef588cd5c5aae7cbf36286b2171622851
+          submodules: recursive
+          persist-credentials: false
+      - name: Install the GraalVM release the compiler pins
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/graalvm.tar.gz" "$GRAALVM"
+          echo "$GRAALVM_SHA256  $RUNNER_TEMP/graalvm.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/graalvm"
+          tar -xzf "$RUNNER_TEMP/graalvm.tar.gz" -C "$RUNNER_TEMP/graalvm" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
+      - name: Build the HTTP programs as native executables and run the HTTP clients
+        run: bash scripts/ci-native-java.sh
+      - name: Upload build logs and client receipts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spin-native-java-receipts
+          path: ${{ runner.temp }}/spin-native-receipts/
+          if-no-files-found: ignore
