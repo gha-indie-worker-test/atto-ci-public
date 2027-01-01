@@ -1,0 +1,83 @@
+name: Compiled managed host-backed Array guest
+on:
+  pull_request:
+    paths: ['compiler/Ores.Net.Compiler.Core/GrowingArrayGuestEmitterV1.cs','runtime/Ores.Net.Runtime/*V1.cs','verification/managed-array-guest-v1/**','.github/workflows/managed-compiled-array.yml','compiler/Ores.Net.Compiler/Program.cs']
+  push:
+    branches: [main]
+    paths: ['compiler/Ores.Net.Compiler.Core/GrowingArrayGuestEmitterV1.cs','runtime/Ores.Net.Runtime/*V1.cs','verification/managed-array-guest-v1/**','.github/workflows/managed-compiled-array.yml','compiler/Ores.Net.Compiler/Program.cs']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: managed-compiled-array-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compile actual Atto source and execute independent corpus
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs')" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs')" = f621f17901f8f2e268ccf3ae7cd8091b8163b656
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/GrowingArrayBackingV1.cs')" = b09dbf2f1dbabc7424fb94edbdc840ae23536ebe
+          test "$(git hash-object 'compiler/Ores.Net.Compiler.Core/GrowingArrayGuestEmitterV1.cs')" = 45ebedfad3e45099d5c2bc313b9c3d6e63b29249
+          test "$(git hash-object 'verification/managed-array-guest-v1/corpus.mjs')" = 82c95d16096831ae92a4ee32d5645b28c8fb53d4
+          test "$(git hash-object 'compiler/Ores.Net.Compiler/Program.cs')" = 632dc69f1d97aa6570d4f75dfb18a7dfba7bb72d
+          dotnet --list-sdks
+          dotnet publish compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/compiler"
+          file "$RUNNER_TEMP/compiler/oresnet" | grep -F 'ELF 64-bit'
+          d="$RUNNER_TEMP/guest"
+          node verification/managed-array-guest-v1/corpus.mjs net "$d" "$RUNNER_TEMP/compiler/oresnet"
+          cp runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs runtime/Ores.Net.Runtime/GrowingArrayBackingV1.cs "$d/"
+          cat > "$d/GuestCorpus.csproj" <<'XML'
+          <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks><InvariantGlobalization>true</InvariantGlobalization><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+          </Project>
+          XML
+          for mode in Debug Release; do
+           dotnet build "$d/GuestCorpus.csproj" -c "$mode" --nologo
+           dotnet "$d/bin/$mode/net8.0/GuestCorpus.dll" < "$d/requests.txt" > "$RUNNER_TEMP/$mode.out"
+           diff -u "$d/expected.txt" "$RUNNER_TEMP/$mode.out"
+           echo "MANAGED_COMPILED_ARRAY_PASS mode=$mode"
+          done
+          dotnet publish "$d/GuestCorpus.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/guest-native"
+          file "$RUNNER_TEMP/guest-native/GuestCorpus" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/guest-native/GuestCorpus" < "$d/requests.txt" > "$RUNNER_TEMP/native.out"
+          diff -u "$d/expected.txt" "$RUNNER_TEMP/native.out"
+          echo "MANAGED_COMPILED_ARRAY_PASS mode=NativeAOT"
+          cat "$d/counts.txt"
+          node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1])); if(c.programs!==36||c.runs!==11556||c.rejected!==14||c.success+c.indexErrors+c.budgetErrors!==c.runs)process.exit(1)' "$d/counts.txt"
+          test "$(git hash-object verification/managed-array-guest-v1/pressure.atto)" = 75751952f49c9a01bf7c3abe54d2c962a30508e7
+          test "$(git hash-object verification/managed-array-guest-v1/GuestPressureCheck.cs)" = 2eda7c079874167e00c75cad36c8b8823d2edab8
+          test "$(git hash-object verification/managed-array-guest-v1/GuestPressureGeometry.smt2)" = d8dcebbf3012cbe465bfc4b9d07ce975a9cb27e1
+          p="$RUNNER_TEMP/pressure"
+          mkdir -p "$p"
+          "$RUNNER_TEMP/compiler/oresnet" emit-growing-array-host-backed-v1 verification/managed-array-guest-v1/pressure.atto --out "$p/Guest0.cs"
+          cp "$d/MultiPoolReservationLedgerV1.cs" "$d/MultiPoolScopedAllocationV1.cs" "$d/GrowingArrayBackingV1.cs" "$p/"
+          cp verification/managed-array-guest-v1/GuestPressureCheck.cs "$p/"
+          cp "$d/GuestCorpus.csproj" "$p/GuestPressure.csproj"
+          for mode in Debug Release; do
+            dotnet build "$p/GuestPressure.csproj" -c "$mode" --nologo
+            dotnet "$p/bin/$mode/net8.0/GuestPressure.dll" | tee "$p/$mode.out"
+            grep -Fx 'MANAGED_GUEST_PRESSURE_PASS runs=1928 denied=482 retries=482' "$p/$mode.out"
+          done
+          dotnet publish "$p/GuestPressure.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/pressure-native"
+          file "$RUNNER_TEMP/pressure-native/GuestPressure" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/pressure-native/GuestPressure" | tee "$p/native.out"
+          grep -Fx 'MANAGED_GUEST_PRESSURE_PASS runs=1928 denied=482 retries=482' "$p/native.out"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          printf '%s\n' unsat unsat unsat sat sat > "$p/proof.expected"
+          z3 -T:60 verification/managed-array-guest-v1/GuestPressureGeometry.smt2 | diff -u "$p/proof.expected" -
+          git diff --exit-code HEAD --

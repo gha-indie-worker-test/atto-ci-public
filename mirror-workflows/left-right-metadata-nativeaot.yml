@@ -1,0 +1,35 @@
+name: Left-right metadata NativeAOT qualification (host only)
+on:
+  pull_request:
+    paths: ['experiments/MetadataLeftRightProbe/**', '.github/workflows/left-right-metadata-nativeaot.yml']
+  push:
+    branches: [main]
+    paths: ['experiments/MetadataLeftRightProbe/**', '.github/workflows/left-right-metadata-nativeaot.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: left-right-metadata-nativeaot-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  nativeaot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compile and execute native ELF
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          dotnet --info
+          dotnet publish experiments/MetadataLeftRightProbe/MetadataLeftRightProbe.csproj -c Release -r linux-x64 -p:PublishAot=true -p:TrimmerSingleWarn=false -p:TreatWarningsAsErrors=true -o /tmp/metadata-native
+          bin=/tmp/metadata-native/MetadataLeftRightProbe
+          test -x "$bin"
+          file "$bin" | grep -F ELF
+          test ! -e /tmp/metadata-native/MetadataLeftRightProbe.dll
+          for i in 1 2 3; do timeout 45s "$bin"; done
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'

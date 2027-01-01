@@ -1,0 +1,38 @@
+// 40 suspended receives each hold a class message of 100,000 characters, half
+// of them through the name of a match arm. The verifier checks that the .NET
+// heap stays small while they wait.
+define class Page as
+  pub val int number;
+  pub val String text;
+end
+define actor Worker receives Page | int as
+  susp receive(ActorMail<Page | int> mail): void {
+    do match mail.value over
+      is Page as page -> {
+        await process.sleep_async(1500);
+        if (page.text eq "") { stdio.println("lost"); }
+        stdio.println(page.number);
+      }
+      is int as n -> { stdio.println(n); }
+    end
+    return;
+  }
+end
+define actor Reader receives Page as
+  susp receive(ActorMail<Page> mail): void {
+    await process.sleep_async(1500);
+    if (mail.value.text eq "") { stdio.println("lost"); }
+    stdio.println(mail.value.number);
+    return;
+  }
+end
+pub fnc main(): int {
+  let String text = "0123456789";
+  for (let i = 0; i < 4; i++) { text = text + text + text + text + text + text + text + text + text + text; }
+  for (let w = 0; w < 5; w++) {
+    val worker = spawn Worker();
+    val reader = spawn Reader();
+    for (let i = 1; i < 5; i++) { worker.send(new Page(i, text + to_string(i))); reader.send(new Page(i + 4, text + to_string(i))); }
+  }
+  return 0;
+}

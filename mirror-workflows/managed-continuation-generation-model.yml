@@ -1,0 +1,44 @@
+name: Managed continuation generation reuse bounded refinement
+on:
+  pull_request:
+    paths: ['verification/ContinuationGenerationModel/**', 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs', '.github/workflows/managed-continuation-generation-model.yml']
+  push:
+    paths: ['verification/ContinuationGenerationModel/**', 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs', '.github/workflows/managed-continuation-generation-model.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: managed-continuation-generation-model-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Execute actual managed runtime against bounded model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/ContinuationGenerationModel/Program.cs)" = 1e813f2a82b28345872d1f699b08f09b0a53404d
+          test "$(git hash-object verification/ContinuationGenerationModel/ContinuationGenerationModel.csproj)" = d850dae215e727b5282c11a27563c1b5a4bf589b
+          test "$(git hash-object runtime/Ores.Net.Runtime/SelectContinuationFence.cs)" = 513aae137b05a9b5c3bf20ab79b52e43a78f6bb7
+          for mode in Debug Release; do
+            dotnet build verification/ContinuationGenerationModel/ContinuationGenerationModel.csproj -c "$mode"
+            timeout 120 dotnet run --no-build --project verification/ContinuationGenerationModel/ContinuationGenerationModel.csproj -c "$mode" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
+            test ! -s "$RUNNER_TEMP/$mode.err"
+            cat "$RUNNER_TEMP/$mode.out"
+            printf '%s\n' 'GENERATION_MODEL_PASS initial=one words=161051 transitions=805255 reused=3168 stale_claims=6912 exhausted=0 retained=1544' 'GENERATION_MODEL_PASS initial=near_max words=161051 transitions=805255 reused=3086 stale_claims=6828 exhausted=9876 retained=1546' 'GENERATION_DIRECTED_PASS cases=3' | diff - "$RUNNER_TEMP/$mode.out"
+          done
+          git diff --exit-code HEAD --

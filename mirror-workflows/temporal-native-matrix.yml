@@ -1,0 +1,35 @@
+name: Actual temporal native loan matrix
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/ActorSlab*','verification/TemporalSlabProbe/**','Directory.Build.props','global.json','.github/workflows/temporal-native-matrix.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/ActorSlab*','verification/TemporalSlabProbe/**','Directory.Build.props','global.json','.github/workflows/temporal-native-matrix.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: temporal-native-matrix-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          for config in Debug Release; do
+            dotnet run --project verification/TemporalSlabProbe/TemporalSlabProbe.csproj --configuration "$config" | tee "$RUNNER_TEMP/log"
+            grep -Fx 'TEMPORAL_NATIVE_MATRIX_PASS cases=144 denied=84 unwind=30' "$RUNNER_TEMP/log"
+            grep -Fx 'TEMPORAL_REVOKED_VIEWS_PASS accesses=408' "$RUNNER_TEMP/log"
+          done
+          git diff --exit-code HEAD --

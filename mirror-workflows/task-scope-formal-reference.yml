@@ -1,0 +1,47 @@
+name: Structured task scope formal reference
+on:
+  pull_request:
+    paths: ['formal/ResearchTask*V1.*', '.github/workflows/task-scope-formal-reference.yml']
+  push:
+    branches: [main]
+    paths: ['formal/ResearchTask*V1.*', '.github/workflows/task-scope-formal-reference.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: task-scope-formal-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install solver
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Execute exact-head bounded and inductive reference gates
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ResearchTaskGenerationFenceV1.smt2)" = 4f408425f4ec3b3d72f715824a7a1505d8625252
+          test "$(git hash-object formal/ResearchTaskScopeJoinV1.smt2)" = 59e5cef43bf4653f7f6dcb1b071cf228a8624507
+          test "$(git hash-object formal/ResearchTaskScopeJoinV1.mjs)" = 109b76c7e60ca27c26171f639c0434238ac78f07
+          z3 -version
+          node --version
+          for model in ResearchTaskGenerationFenceV1 ResearchTaskScopeJoinV1; do
+            timeout 30s z3 -smt2 "formal/$model.smt2" > "$RUNNER_TEMP/$model.out" 2> "$RUNNER_TEMP/$model.err"
+            test ! -s "$RUNNER_TEMP/$model.err"
+            cat "$RUNNER_TEMP/$model.out"
+          done
+          printf 'unsat\nunsat\nsat\n' | diff - "$RUNNER_TEMP/ResearchTaskGenerationFenceV1.out"
+          printf 'unsat\nsat\n' | diff - "$RUNNER_TEMP/ResearchTaskScopeJoinV1.out"
+          node formal/ResearchTaskScopeJoinV1.mjs | grep -Fx 'host model assertions passed'
+          node formal/ResearchTaskScopeExhaustiveV1.mjs | grep -Fx 'TASK_SCOPE_EXHAUSTIVE_PASS states=48 transitions=672 accepted=112 rejected=560 mutations=4'
+          git diff --exit-code HEAD --

@@ -1,0 +1,41 @@
+name: Canonical functional tuple guest regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: functional-tuple-guest-regression-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact checkout and fixture
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object verification/tuple-pattern-native-corpus.json)" = d9c3aa4bdb6df10b0a97d384fc5a0d9e7ab09aec
+          echo "EXACT_TREE=$(git rev-parse HEAD^{tree})"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute actual CIL and NativeAOT guests
+        run: |
+          set -euo pipefail
+          bash verification/test-tuple-pattern-native.sh | tee "$RUNNER_TEMP/native.log"
+          test "$(grep -Ec '^NATIVE_TUPLE_REJECT [a-z0-9-]+ source_sha256=[0-9a-f]{64} diagnostic_sha256=[0-9a-f]{64}$' "$RUNNER_TEMP/native.log")" = 8
+          test "$(grep -Ec '^NATIVE_TUPLE_ARTIFACT (positive|overflow) [a-z0-9-]+ source_sha256=[0-9a-f]{64} cil_sha256=[0-9a-f]{64} native_sha256=[0-9a-f]{64}$' "$RUNNER_TEMP/native.log")" = 15
+          grep -Fx 'NET_TUPLE_NATIVE_PASS 13 shared + 8 rejection + 2 overflow' "$RUNNER_TEMP/native.log"

@@ -1,0 +1,52 @@
+name: Managed concurrent continuation histories
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs'
+      - 'verification/CompletionLinearizability/**'
+      - 'verification/CompletionIdentityHistoryReceipt.mjs'
+      - '.github/workflows/managed-completion-linearizability.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs'
+      - 'verification/CompletionLinearizability/**'
+      - 'verification/CompletionIdentityHistoryReceipt.mjs'
+      - '.github/workflows/managed-completion-linearizability.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: managed-completion-linearizability-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  histories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Execute actual managed fence concurrent histories
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_BEFORE %H %T'
+          test "$(git hash-object verification/CompletionLinearizability/Program.cs)" = 730ca560e2fbdffee1e361f6f55ff15193f7303f
+          test "$(git hash-object verification/CompletionIdentityHistoryReceipt.mjs)" = 27d63a57e762f8adbe907d55b0c90a871aa843eb
+          export ATTO_COMPLETION_RECEIPTS="$RUNNER_TEMP/completion-history.ndjson"
+          rm -f -- "$ATTO_COMPLETION_RECEIPTS"
+          dotnet run --project verification/CompletionLinearizability/CompletionLinearizability.csproj -c Release | tee "$RUNNER_TEMP/managed-completion-history.log"
+          node verification/CompletionIdentityHistoryReceipt.mjs --batch managed "$ATTO_COMPLETION_RECEIPTS"
+          grep -Ex 'MANAGED_COMPLETION_LINEARIZABILITY_PASS histories=3072 operations=9216 overlapping_pairs=[1-9][0-9]* mutation_controls=3 positive_controls=1' "$RUNNER_TEMP/managed-completion-history.log"
+          grep -Ex 'MANAGED_RELEASE_IDENTITY_PASS overlapping_scenarios=768 overlapping_pairs=2304 ordered_histories=90 additional_operations=2574 identity_negative_controls=2 identity_positive_controls=1' "$RUNNER_TEMP/managed-completion-history.log"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

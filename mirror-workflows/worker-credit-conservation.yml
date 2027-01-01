@@ -1,0 +1,120 @@
+name: Abstract worker credit conservation
+on:
+  pull_request:
+    paths:
+      - 'formal/WorkerCreditConservation.smt2'
+      - 'formal/WorkerCreditRefinementV1.smt2'
+      - 'formal/worker-credit-exhaustive.mjs'
+      - '.github/workflows/worker-credit-conservation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/WorkerCreditConservation.smt2'
+      - 'formal/WorkerCreditRefinementV1.smt2'
+      - 'formal/worker-credit-exhaustive.mjs'
+      - '.github/workflows/worker-credit-conservation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: worker-credit-conservation-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install pinned solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/z3-env"
+          printf '%s\n' 'z3-solver==4.13.3.0 --hash=sha256:794843e4946ade1561e40a75ffc1163b45d36b493fd6cc269ad1d6a65bddb8e5' > "$RUNNER_TEMP/z3-requirements.txt"
+          "$RUNNER_TEMP/z3-env/bin/pip" --isolated install --index-url https://pypi.org/simple --no-deps --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/z3-requirements.txt"
+          echo "$RUNNER_TEMP/z3-env/bin" >> "$GITHUB_PATH"
+      - name: Prove abstract accounting and execute finite model
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/WorkerCreditConservation.smt2)" = e4c999fe12f4ba952d72de8cfcb98ac7d2700f01
+          test "$(git hash-object formal/worker-credit-exhaustive.mjs)" = 42c8cdf0b0339ad8f2d384ffa3b7b4e3d549c581
+          z3 --version | grep -Fx 'Z3 version 4.13.3 - 64 bit'
+          timeout 60s z3 -smt2 formal/WorkerCreditConservation.smt2 > "$RUNNER_TEMP/credit.log" 2> "$RUNNER_TEMP/credit.err"
+          test ! -s "$RUNNER_TEMP/credit.err"
+          cat "$RUNNER_TEMP/credit.log"
+          { for i in {1..9}; do echo unsat; done; for i in {1..7}; do echo sat; done; } | diff - "$RUNNER_TEMP/credit.log"
+          # Mutate the actual transition definitions, not only isolated witnesses.
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          source = Path("formal/WorkerCreditConservation.smt2").read_text(encoding="utf-8")
+          expected = ["unsat"] * 9 + ["sat"] * 7
+          def solve(text):
+              result = subprocess.run(["z3", "-in", "-smt2"], input=text, text=True,
+                                      capture_output=True, check=True, timeout=60)
+              lines = result.stdout.splitlines()
+              if result.stderr or len(lines) != len(expected) or any(x not in ("sat", "unsat") for x in lines):
+                  raise RuntimeError("invalid solver transcript")
+              return lines
+          if solve(source) != expected:
+              raise RuntimeError("baseline mismatch")
+          for name, old, new, query in [
+              ("logical-only-admission", "(< (+ running cancelled) cap)", "(< running cap)", 6),
+              ("early-refund", "(ite cancel 1 0)", "(ite cancel 0 0)", 3),
+              ("unowned-exit", "(and (= op 3) (> cancelled 0))", "(= op 3)", 8),
+          ]:
+              if source.count(old) != 1 or expected[query - 1] != "unsat":
+                  raise RuntimeError("invalid mutation: " + name)
+              if solve(source.replace(old, new, 1))[query - 1] != "sat":
+                  raise RuntimeError("undetected mutation: " + name)
+              print("WORKER_CREDIT_TRANSITION_MUTANT_DETECTED", name)
+          PY
+          node --version
+          timeout 60s node formal/worker-credit-exhaustive.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'WORKER_CREDIT_ABSTRACT_PASS 9 UNSAT 7 SAT; finite oracle executed'
+      - name: Replay selected-slot accounting refinement and mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/WorkerCreditRefinementV1.smt2)" = ce241e3d778dd9005bec9bdc4b7ff7289cdec312
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          source = Path("formal/WorkerCreditRefinementV1.smt2").read_text(encoding="utf-8")
+          expected = ["unsat"] * 6 + ["sat"] * 5
+          def solve(text):
+              result = subprocess.run(["z3", "-in", "-smt2"], input=text, text=True,
+                                      capture_output=True, check=True, timeout=60)
+              lines = result.stdout.splitlines()
+              if result.stderr or len(lines) != len(expected) or any(x not in ("sat", "unsat") for x in lines):
+                  raise RuntimeError("invalid solver transcript")
+              return lines
+          if solve(source) != expected:
+              raise RuntimeError("refinement baseline mismatch")
+          for name, old, new, query in [
+              ("ignore-ticket", "(and (= op 2) (not (= phase 0)) (= presented ticket))", "(and (= op 2) (not (= phase 0)))", 5),
+              ("ignore-generation", "(< gen max64)", "true", 6),
+              ("wrong-count-mapping", "(ite (= phase 1) 2 3)", "(ite (= phase 1) 3 2)", 1),
+              ("denied-not-stutter", "(ite retire (ite (= phase 1) 2 3) 4)", "(ite retire (ite (= phase 1) 2 3) 0)", 4),
+              ("ignore-capacity", "(< physical cap) (< gen max64)", "true (< gen max64)", 1),
+          ]:
+              if source.count(old) != 1 or expected[query-1] != "unsat":
+                  raise RuntimeError("invalid mutation: " + name)
+              if solve(source.replace(old, new, 1))[query-1] != "sat":
+                  raise RuntimeError("undetected mutation: " + name)
+              print("WORKER_REFINEMENT_MUTANT_DETECTED", name)
+          print("WORKER_REFINEMENT_PASS 6 UNSAT 5 SAT 5 MUTANTS ABSTRACT_ONLY")
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"

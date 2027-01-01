@@ -1,0 +1,63 @@
+name: .NET integrated matcher and stdio exact-head qualification
+on:
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'contracts/closed-matcher-i64-v1.json'
+      - 'scripts/test-shared-closed-matcher-cil.py'
+      - 'tests/direct-cil-static-stdio-v1.sh'
+      - 'verification/formal/closed-matcher-i64-equality.smt2'
+      - 'verification/formal/closed-matcher-i64-64.smt2'
+      - '.github/workflows/net-matcher-stdio-stack.yml'
+  push:
+    branches: [integration/net-matcher-stdio-proof-20261203]
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: net-matcher-stdio-stack-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Confirm exact head
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install native and solver dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev z3
+      - name: Independent 64-bit matcher model
+        run: |
+          set -euo pipefail
+          z3 --version
+          z3 verification/formal/closed-matcher-i64-equality.smt2 > "$RUNNER_TEMP/matcher-proof"
+          printf 'unsat\nunsat\nunsat\nsat\nunsat\n' > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/matcher-proof"
+          cat "$RUNNER_TEMP/matcher-proof"
+      - name: All 64 symbolic alternatives and negative controls
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/formal/closed-matcher-i64-64.smt2)" = 1182293eb021c95ec0f8805d8905a804567e79b8
+          z3 verification/formal/closed-matcher-i64-64.smt2 > "$RUNNER_TEMP/matcher-64-proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/expected-64"
+          diff -u "$RUNNER_TEMP/expected-64" "$RUNNER_TEMP/matcher-64-proof"
+          cat "$RUNNER_TEMP/matcher-64-proof"
+      - name: Exact shared matcher corpus through real guests
+        run: python3 -E scripts/test-shared-closed-matcher-cil.py
+      - name: Static stdio real guests and rejection fixtures
+        run: bash tests/direct-cil-static-stdio-v1.sh
+      - name: Verify tracked source unchanged
+        run: git diff --exit-code HEAD --

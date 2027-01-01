@@ -1,0 +1,43 @@
+name: Actor cooperation partition parity
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorCooperationMeter.cs'
+      - 'verification/Ores.Net.Tests/ActorCooperationMeterTests.cs'
+      - 'verification/ActorCooperationPartition/**'
+      - '.github/workflows/actor-cooperation-partition.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-cooperation-partition-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Managed and published NativeAOT host test
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet --version
+          dotnet run -c Release --project verification/ActorCooperationPartition/ActorCooperationPartition.csproj | tee "$RUNNER_TEMP/managed"
+          grep -Fx 'NET_ACTOR_PARTITION_PASS cases=277888 transitions=204332416' "$RUNNER_TEMP/managed"
+          dotnet publish verification/ActorCooperationPartition/ActorCooperationPartition.csproj -c Release -r linux-x64 -p:PublishAot=true --self-contained true -o "$RUNNER_TEMP/native"
+          "$RUNNER_TEMP/native/ActorCooperationPartition" | tee "$RUNNER_TEMP/native.log"
+          grep -Fx 'NET_ACTOR_PARTITION_PASS cases=277888 transitions=204332416' "$RUNNER_TEMP/native.log"
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
