@@ -1,0 +1,16 @@
+name: actor-code
+on: push
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 379fed464e155214a541788a9b160e5546f49373, persist-credentials: false }
+      - run: |
+          set -o pipefail
+          cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)" | tail -150
+      - run: |
+          B=nominal-compiler/target/debug/atto-llvm
+          for f in crew shop; do $B --print-actor-code-v1 tests/fixtures/general-actor-upgrade-v1/$f.atto; done
