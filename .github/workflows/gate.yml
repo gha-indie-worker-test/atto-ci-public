@@ -1,0 +1,37 @@
+name: java-close2 5833fd9c
+on: {push: {branches: ["mirror/java-close2-5833fd9c"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.java", SHA: "5833fd9c4dcd1fec75fc9db8e9e476f13842bf14"}
+jobs:
+  close:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [a25a336ff131e196aa99c62b36a391c40a72e701, 5833fd9c4dcd1fec75fc9db8e9e476f13842bf14]
+        copy: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "${{ matrix.ref }}" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {distribution: temurin, java-version: '25'}
+      - name: Print threads when a runtime does not close
+        run: |
+          perl -0pi -e 's/            runtime\.close\(\);\n            store\.close\(\);/            long t0 = System.nanoTime();\n            try { runtime.close(); } catch (IllegalStateException late) {\n                var text = new StringBuilder("LATE after " + (System.nanoTime() - t0) \/ 1000000 + " ms\\n");\n                Thread.getAllStackTraces().forEach((thread, frames) -> { text.append("LATE ").append(thread).append(" ").append(thread.getState()).append("\\n"); for (var frame : frames) text.append("LATE     ").append(frame).append("\\n"); });\n                java.nio.file.Files.writeString(Path.of("late-" + System.nanoTime() + ".txt"), text);\n                throw late;\n            }\n            store.close();/' src/test/java/dev/oreslang/runtime/CompiledActorUpgradeV1Test.java
+          git diff --stat; grep -c LATE src/test/java/dev/oreslang/runtime/CompiledActorUpgradeV1Test.java
+      - name: Repeat the upgrade tests with a busy machine
+        run: |
+          nproc; mvn -B -q -DskipTests test-compile
+          for i in 1 2 3 4 5 6; do yes > /dev/null & done
+          bad=0
+          for i in $(seq 40); do
+            if ! mvn -o -B test -DargLine="-Xlog:gc,safepoint:file=$PWD/gc$i.log:uptime,time" -Dtest=CompiledActorUpgradeV1Test > log 2>&1; then
+              bad=$((bad+1)); echo "round $i failed"; grep -aE "^\[ERROR\]   " log | cut -c1-300
+              if compgen -G 'late-*' > /dev/null; then cat late-* | head -300; mkdir -p old; mv late-* old/; fi
+              grep -ahE "Pause" gc$i.log | sort -t' ' -k1 | tail -5
+            fi
+          done
+          echo "RESULT $bad of 40 rounds failed"
