@@ -1,0 +1,23 @@
+name: forge value if 217d06dc
+on: push
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { ref: [217d06dcf798620091c20de625265fc4c7de59a4, 9f8198a] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.forge, ref: main, fetch-depth: 50, persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          git fetch -q origin 217d06dcf798620091c20de625265fc4c7de59a4
+          git checkout -q ${{ matrix.ref }}; git log -1 --format=%H
+          sudo apt-get update -qq && sudo apt-get install -y -qq z3 clang libsqlite3-dev
+          cmake -S . -B "$RUNNER_TEMP/b" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build "$RUNNER_TEMP/b" -j4 2>&1 | grep -iE "warning|error" | head -20 || true
+          ctest --test-dir "$RUNNER_TEMP/b" -j4 --output-on-failure 2>&1 | tee "$RUNNER_TEMP/log" | grep -vE "Passed|^ *Start" | tail -150
+          test -x "$RUNNER_TEMP/b/oresforge"
+          ! grep -q "The following tests FAILED" "$RUNNER_TEMP/log"
