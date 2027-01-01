@@ -1,0 +1,68 @@
+name: Shared parameter order cases
+# `int a` and `a: int` must both work in fnc, routine and mtd. The twelve
+# programs are shared by every compiler, see atto-platform-conformance.
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler/**'
+      - 'compiler/Ores.Net.Compiler.Core/**'
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'tests/typed-receiver-methods-cil.mjs'
+      - 'runtime/Ores.Net.Runtime/**'
+      - 'verification/GuestMain/**'
+      - 'scripts/run-guest-main.mjs'
+      - '.github/workflows/shared-parameter-order.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'compiler/Ores.Net.Compiler/**'
+      - 'compiler/Ores.Net.Compiler.Core/**'
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'tests/typed-receiver-methods-cil.mjs'
+      - 'runtime/Ores.Net.Runtime/**'
+      - 'verification/GuestMain/**'
+      - 'scripts/run-guest-main.mjs'
+      - '.github/workflows/shared-parameter-order.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push replaces the older run. On main it replaces only a run that is still waiting.
+concurrency:
+  group: shared-parameter-order-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  parameter-order:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: b35cf247913520634e1bf8bf2be173e3f9ff0f34
+          path: conformance
+          persist-credentials: false
+          sparse-checkout: |
+            bin
+            fixtures/parameter-order-v1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build both compilers and the host that runs their output
+        run: |
+          dotnet build compiler/Ores.Net.Compiler -c Release -o "$RUNNER_TEMP/oresnet"
+          dotnet build compiler/Atto.Cil.Compiler -c Release -o "$RUNNER_TEMP/atto-cil"
+          dotnet build verification/GuestMain -c Release -o "$RUNNER_TEMP/host"
+      - name: Run the twelve shared programs with oresnet compile-structured
+        run: node conformance/bin/std-async-composition-v1.mjs --backend net --suite parameter-order-v1 -- node scripts/run-guest-main.mjs "$RUNNER_TEMP/oresnet" "$RUNNER_TEMP/host"
+      - name: Run the twelve shared programs with atto-cil --typed-scalar-v1
+        run: node conformance/bin/std-async-composition-v1.mjs --backend net --suite parameter-order-v1 -- node scripts/run-guest-main.mjs "$RUNNER_TEMP/atto-cil" "$RUNNER_TEMP/host"
+      - name: Check routine, void functions and methods in atto-cil
+        run: node tests/typed-receiver-methods-cil.mjs "$RUNNER_TEMP/atto-cil" "$RUNNER_TEMP/host"

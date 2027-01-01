@@ -1,0 +1,29 @@
+// The smallest upgradable program. The test derives its other versions from it
+// by replacing text, so each refusal changes one thing only.
+define actor Counter as
+  let int count = 0;
+  let String label = "v1";
+  init(int first): void using state.write {
+    self.handle_state(critical-write |s| -> { set s.count <- first; });
+  }
+  receive(ActorMail<int> mail): void using state.read, state.write {
+    val by = mail.value;
+    self.handle_state(critical-write |s| -> { set s.count <- s.count + by; });
+    val count = self.handle_state(critical-read |s| -> s.count);
+    val label = self.handle_state(critical-read |s| -> s.label);
+    stdio.println("one " + label + " " + to_string(count));
+  }
+end
+pub susp fnc main(): int {
+  val counter = await spawn Counter(5);
+  stdio.println("ready");
+  loop {
+    val next = readch stdio.in;
+    if next.is_err() do return 3; fi
+    val line = next.unwrap();
+    if line.is_none() do return 4; fi
+    if line.unwrap() eq "end" do break; fi
+    counter.send(1);
+  }
+  return 0;
+}

@@ -1,0 +1,45 @@
+name: NET scalar wire candidate (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['tests/host/ScalarWireV1/**', '.github/workflows/scalar-wire-v1-dotnet-host.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: scalar-wire-v1-dotnet-host-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Execute managed and NativeAOT reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/host/ScalarWireV1/Program.cs)" = ab820066a6c0015988abcb6f47d5a90429b4fe22
+          verify() {
+            test "$(sha256sum "$RUNNER_TEMP/records" | cut -d ' ' -f1)" = c2b2bed4a2e63ec3104d692b0d70c2748f1e214b93ee9185f2410ec192d3e620
+            test "$(sha256sum "$RUNNER_TEMP/outcomes" | cut -d ' ' -f1)" = 4355f5af26932c61650c3a4cfb5efa0a1b6d2980f99463c566b4bfa95b46259f
+          }
+          for config in Debug Release; do
+            dotnet run --project tests/host/ScalarWireV1/ScalarWireV1.csproj -c "$config" -- "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes"
+            verify
+          done
+          dotnet publish tests/host/ScalarWireV1/ScalarWireV1.csproj -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/ScalarWireV1" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/native/ScalarWireV1" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes"
+          verify
+          git diff --exit-code HEAD --

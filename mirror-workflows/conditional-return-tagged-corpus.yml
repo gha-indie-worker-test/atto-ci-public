@@ -1,0 +1,60 @@
+name: Conditional return full-width tagged CIL and NativeAOT
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'runtime/**'
+      - 'verification/ConditionalReturn/TaggedCorpus/**'
+      - 'verification/ConditionalReturn/SelectorCorpus/Native/**'
+      - '.github/workflows/conditional-return-tagged-corpus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: conditional-return-tagged-corpus-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev binutils file
+      - name: Run tagged managed corpus and statically link representative identical CIL
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          root="$RUNNER_TEMP/tagged"
+          dotnet run -c Release --project verification/ConditionalReturn/TaggedCorpus/TaggedCorpus.csproj -- "$root"
+          generated="$PWD/verification/IfnotNativeAot/generated/OresGenerated.dll"
+          mkdir -p "$(dirname "$generated")"
+          project=verification/ConditionalReturn/SelectorCorpus/Native/Native.csproj
+          for id in option-direct-0-0 result-local-1-5 none-direct-1 err-text-0; do
+            cp "$root/$id/OresGenerated.dll" "$generated"
+            out="$RUNNER_TEMP/native-$id"
+            test ! -e "$out"
+            dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -t:Rebuild -o "$out"
+            cmp "$root/$id/OresGenerated.dll" "$generated"
+            bash verification/assert-linux-native-release.sh "$out/Native"
+            timeout 10s "$out/Native" >"$RUNNER_TEMP/actual" 2>"$RUNNER_TEMP/stderr"
+            cmp "$root/$id/expected.txt" "$RUNNER_TEMP/actual"
+            test ! -s "$RUNNER_TEMP/stderr"
+            echo "TAGGED_NATIVE_GUEST $id return=$(cat "$RUNNER_TEMP/actual")"
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
