@@ -1,0 +1,51 @@
+name: Managed owner benchmark and AOT qualification
+on:
+  pull_request:
+    paths:
+      - 'experiments/OwnerCompletionPumpReference/**'
+      - '.github/workflows/owner-completion-benchmark.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: owner-completion-benchmark-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact source qualification
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          lscpu
+          dotnet --version
+          dir=experiments/OwnerCompletionPumpReference
+          dotnet publish "$dir/OwnerCompletionPumpReference.csproj" -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -p:TreatWarningsAsErrors=true --artifacts-path "$RUNNER_TEMP/artifacts" -o "$RUNNER_TEMP/publish"
+          bin="$RUNNER_TEMP/publish/OwnerCompletionPumpReference"
+          file "$bin"
+          readelf -h "$bin"
+          test ! -f "$RUNNER_TEMP/publish/OwnerCompletionPumpReference.dll"
+          timeout 180 "$bin" | tee "$RUNNER_TEMP/native-result"
+          grep -Fx 'DOTNET_OWNER_PUMP_PASS completions=20000 races=256 reservations=65536 boundary_cases=3' "$RUNNER_TEMP/native-result"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/native-result"
+          grep -Fx 'DOTNET_OWNER_VALUE_TICKET_PASS reservations=131072 completions=65536 cancellations=65536 thread_allocated_bytes=0' "$RUNNER_TEMP/native-result"
+          dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c Release --artifacts-path "$RUNNER_TEMP/managed"
+          dll="$RUNNER_TEMP/managed/bin/OwnerCompletionPumpReference/release/OwnerCompletionPumpReference.dll"
+          for mode in managed native; do
+            for run in 1 2 3; do
+              echo "BENCH_MODE $mode RUN $run"
+              if test "$mode" = managed; then timeout 90 dotnet "$dll" --benchmark; else timeout 90 "$bin" --benchmark; fi | tee "$RUNNER_TEMP/bench"
+              grep -Fx 'DOTNET_OWNER_BENCH_PASS capacities=3 rounds=600000 samples=60000' "$RUNNER_TEMP/bench"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

@@ -1,0 +1,91 @@
+namespace Ores.Net.Runtime.Deploy;
+
+/// <summary>
+/// Actors whose code <see cref="AttoDeployEndpointV1"/> can change. The
+/// endpoint owns the socket, the protocol and the receipts, and keeps a
+/// request from running twice. A target only knows its actors. Its methods,
+/// except <see cref="LoadAsync"/>, are never called at the same time, run on a
+/// carrier, and must return soon.
+/// </summary>
+public interface IAttoDeployTargetV1
+{
+    /// <summary>Loads exactly the bytes with this lower-case hexadecimal
+    /// SHA-256. The result is the target's own handle: the endpoint only
+    /// compares it and passes it back. Must not block its caller. Throws
+    /// InvalidDataException, or any other exception, if the file is unusable.</summary>
+    Task<object> LoadAsync(string path, string sha256);
+
+    /// <summary>Lets go of an image that is neither stable nor the candidate.
+    /// False while something still runs it; the endpoint asks again.</summary>
+    bool Retire(object image);
+
+    AttoDeployStateV1 State();
+
+    /// <summary>Runs one change, or refuses it without any effect. A change
+    /// that needs longer starts here and goes on in <see cref="Tick"/>; until
+    /// it has finished, others get <see cref="AttoDeployRouteV1.Busy"/>.</summary>
+    AttoDeployOutcomeV1 Run(AttoDeployChangeV1 change, long expectedEpoch);
+
+    /// <summary>Called after each request, and then every
+    /// <see cref="AttoDeployEndpointV1.TickMilliseconds"/> for as long as it
+    /// returns true. Work that takes time, such as a canary, goes on here.</summary>
+    bool Tick(long milliseconds);
+}
+
+public abstract record AttoDeployChangeV1
+{
+    private AttoDeployChangeV1() { }
+    public sealed record Stage(object Image) : AttoDeployChangeV1;
+    /// <param name="Bps">The candidate's share of 10,000.</param>
+    public sealed record SetTraffic(int Bps) : AttoDeployChangeV1;
+    public sealed record Promote : AttoDeployChangeV1;
+    public sealed record Abort : AttoDeployChangeV1;
+    public sealed record StartCanary(AttoDeployCanaryPolicyV1 Policy) : AttoDeployChangeV1;
+    /// <summary>Lets a held canary go on after its step.</summary>
+    public sealed record ContinueCanary : AttoDeployChangeV1;
+    /// <summary>Always applies, so the expected epoch is not compared.</summary>
+    public sealed record CancelCanary : AttoDeployChangeV1;
+}
+
+/// <param name="Status">One of <see cref="AttoDeployRouteV1"/>.</param>
+/// <param name="Reason">Why it was refused, in one line for the operator.</param>
+public readonly record struct AttoDeployOutcomeV1(int Status, int MovedToCandidate = 0, int MovedToStable = 0, string? Reason = null);
+
+/// <param name="StepsBps">The candidate's share in each step: rising, and 10,000 at the end.</param>
+/// <param name="Samples">Good messages that the candidate must handle in each step.</param>
+/// <param name="Failures">How many failures are allowed in the whole canary.</param>
+/// <param name="Held">After each step, wait for <see cref="AttoDeployChangeV1.ContinueCanary"/>.</param>
+public sealed record AttoDeployCanaryPolicyV1(IReadOnlyList<int> StepsBps, long Samples, long StepMilliseconds, long Failures, bool Held)
+{
+    public const int MaximumSteps = 16;
+    private const long MaximumStep = 366L * 24 * 3600 * 1000;
+
+    public bool Valid
+    {
+        get
+        {
+            long previous = 0;
+            foreach (int bps in StepsBps)
+            {
+                if (!AttoCanaryControlV1.StepValid(previous, bps)) return false;
+                previous = bps;
+            }
+            return StepsBps.Count <= MaximumSteps && previous == AttoDeployRouteV1.Buckets && Samples >= 1 &&
+                StepMilliseconds is >= 1 and <= MaximumStep && Failures >= 0;
+        }
+    }
+}
+
+public enum AttoDeployCanaryPhaseV1 { Running, RollingBack, Promoted, RolledBack, Halted }
+
+/// <param name="Step">Counted from 1.</param>
+/// <param name="Samples">Good messages in this step.</param>
+/// <param name="Waiting">Held, and its step has passed.</param>
+public sealed record AttoDeployCanaryV1(AttoDeployCanaryPhaseV1 Phase, int Step, int Steps, long Samples, long Failures, bool Held, bool Waiting);
+
+/// <param name="Stable">The handle of the current image, or null for the version the program was built with.</param>
+/// <param name="Candidate">The handle of the staged image, or null if there is none.</param>
+/// <param name="StableUnhealthy">Members that should run the stable version and do not, or that failed on it.</param>
+/// <param name="Canary">The last canary since the candidate was staged, or null.</param>
+public sealed record AttoDeployStateV1(long Epoch, int CandidateBps, object? Stable, object? Candidate,
+    int StableMembers, int CandidateMembers, int StableUnhealthy, int CandidateUnhealthy, AttoDeployCanaryV1? Canary);

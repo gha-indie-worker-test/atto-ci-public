@@ -1,0 +1,48 @@
+name: Actual selectable channel allocation and bounded admission
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/SelectableI64Channel.cs','runtime/Ores.Net.Runtime/SelectArbiter.cs','verification/Ores.Net.Tests/SelectableI64ChannelSelfTest.cs','verification/SelectableChannelAllocationProbe/**','verification/formal/channel-batch-ring.smt2','.github/workflows/selectable-channel-allocation.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: selectable-channel-allocation-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute actual channel histories and strict allocation tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(z3 -smt2 verification/SelectableChannelAllocationProbe/Admission.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat sat sat)"
+          test "$(git hash-object verification/formal/channel-batch-ring.smt2)" = 1045d93d7d6937851fb220ec269e07b4b05e503a
+          test "$(z3 -smt2 verification/formal/channel-batch-ring.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+          echo 'CHANNEL_RING_MODEL_PASS obligations=6 negative_controls=3'
+          p=verification/SelectableChannelAllocationProbe/SelectableChannelAllocationProbe.csproj
+          dotnet build "$p" -c Release
+          for tier in 0 1; do
+            for iteration in 1 2 3; do
+              DOTNET_TieredCompilation="$tier" dotnet run --project "$p" -c Release --no-build | tee "$RUNNER_TEMP/channel.log"
+              grep -Fx 'CHANNEL_ACTUAL_PASS histories=4662 transitions=17730 open_rounds=262144 closed_rounds=262144' "$RUNNER_TEMP/channel.log"
+            done
+          done
+          dotnet publish "$p" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/aot"
+          "$RUNNER_TEMP/aot/SelectableChannelAllocationProbe" | tee "$RUNNER_TEMP/channel.log"
+          grep -Fx 'CHANNEL_ACTUAL_PASS histories=4662 transitions=17730 open_rounds=262144 closed_rounds=262144' "$RUNNER_TEMP/channel.log"
+          sha256sum "$RUNNER_TEMP/aot/SelectableChannelAllocationProbe"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

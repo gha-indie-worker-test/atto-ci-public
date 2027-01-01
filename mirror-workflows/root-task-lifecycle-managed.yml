@@ -1,0 +1,135 @@
+name: Root task lifecycle and managed fallback
+
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'runtime/Ores.Net.Runtime/**'
+      - 'host/**'
+      - 'ci/test-task-inline-cil.sh'
+      - 'ci/test-guest-result-*.sh'
+      - 'ci/test-root-task-forward-port.sh'
+      - 'ci/test-root-task-lifecycle.sh'
+      - 'verification/RootTaskLifecycle/**'
+      - 'verification/Ores.Net.Tests/RootTaskI64Tests.cs'
+      - 'verification/assert-macos-native-release.sh'
+      - 'verification/assert-native-pe.ps1'
+      - 'verification/assert-native-release.ps1'
+      - 'examples/task-i64-select.atto'
+      - '.github/workflows/root-task-lifecycle-managed.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: root-task-lifecycle-managed-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  managed-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify exact head and run managed compiled guests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          bash ci/test-task-inline-cil.sh coreclr
+          bash ci/test-root-task-forward-port.sh coreclr
+      - name: Run isolated host lifecycle tests on CoreCLR
+        if: ${{ always() }}
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          bash ci/test-root-task-lifecycle.sh coreclr
+  native-lifecycle:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify exact head and execute NativeAOT lifecycle tests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='%H %T'
+          bash ci/test-root-task-lifecycle.sh macos-arm64
+  native-scheduler-windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify Windows scheduler with native host and compiled Atto
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ((git rev-parse HEAD) -cne $env:EXPECTED_HEAD) { throw 'Incorrect checkout HEAD' }
+          git log -1 --format='%H %T'
+          $proof = Join-Path $env:RUNNER_TEMP 'root-scheduler'
+          $lifecycle = Join-Path $proof 'lifecycle'
+          dotnet publish verification/RootTaskLifecycle/RootTaskLifecycle.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -o $lifecycle -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'Lifecycle NativeAOT publish failed' }
+          $probe = Join-Path $lifecycle 'root-task-lifecycle.exe'
+          ./verification/assert-native-release.ps1 -Binary $probe
+          $env:ATTO_ROOT_CARRIERS = '2'
+          $receipt = (& $probe --work-stealing | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $receipt -cne 'ROOT_TASK_STEAL_HOST_PASS') {
+            throw "Work-stealing lifecycle failed: $receipt"
+          }
+          $env:ATTO_ROOT_CARRIERS = '10'
+          $receipt = (& $probe --single-threaded | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $receipt -cne 'ROOT_TASK_CALLER_HOST_PASS') {
+            throw "Caller lifecycle failed: $receipt"
+          }
+          $cil = Join-Path $proof 'OresGenerated.dll'
+          dotnet run --project compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -- compile-channel-task-i64 examples/task-i64-select.atto --out $cil
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $cil)) { throw 'Select CIL emission failed' }
+          $guest = Join-Path $proof 'guest'
+          dotnet publish host/Ores.Net.TaskI64NativeHost/Ores.Net.TaskI64NativeHost.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -p:ChannelTaskI64=true "-p:GeneratedAssembly=$cil" -o $guest -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'Select NativeAOT publish failed' }
+          $app = Join-Path $guest 'oreslang-task-i64.exe'
+          ./verification/assert-native-release.ps1 -Binary $app
+          $stderr = Join-Path $proof 'guest.stderr'
+          foreach ($mode in @(
+            @{Args = '--prove-parallel'; Carriers = '2'; Receipt = 'CHANNEL_I64_PARALLEL_ROOTS=2'},
+            @{Args = '--single-threaded'; Carriers = '10'; Receipt = 'ROOT_I64_CALLER; carriers=1; spawned=0'}
+          )) {
+            $env:ATTO_ROOT_CARRIERS = $mode.Carriers
+            $result = (& $app --scheduler-mode=3 $mode.Args 2> $stderr | Out-String).Trim()
+            $status = $LASTEXITCODE
+            $trace = Get-Content -LiteralPath $stderr
+            if ($status -ne 0 -or $result -cne '42' -or $trace -cnotcontains $mode.Receipt -or
+                $trace -cnotcontains 'CHANNEL_I64_SELECT; winners=3; revoked_losers=3' -or
+                $trace -cnotcontains 'ROOT_I64_SCHEDULER=work-stealing' -or
+                ($mode.Args -eq '--single-threaded' -and $trace -cnotcontains 'ROOT_I64_STOLEN_TURNS=0')) {
+              throw "Compiled select failed: mode=$($mode.Args) status=$status stdout=$result $trace"
+            }
+            Write-Output $trace
+          }
+          Get-FileHash -LiteralPath $probe,$cil,$app -Algorithm SHA256
