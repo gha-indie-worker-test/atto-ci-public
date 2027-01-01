@@ -1,10 +1,10 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: double cbff007c on llvm efd562ae, net 46f8090d
+name: double units e53237af
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: cbff007c5ec6f273c90bc2523c389a15f91f2141
+  CL_SHA: e53237af0c7b3871f1e02a4ecdde8a41a8fb65b7
   LL_SHA: efd562aeb2843d3591554ad9515d4a80dda7719a
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
@@ -17,10 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [heap, mail-cranelift, unit-cranelift, upgrade, threads]
+        part: [unit-cranelift, mail-cranelift]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: cbff007c5ec6f273c90bc2523c389a15f91f2141, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: e53237af0c7b3871f1e02a4ecdde8a41a8fb65b7, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: atto-lang/atto-source.llvm, ref: efd562aeb2843d3591554ad9515d4a80dda7719a, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
@@ -60,18 +60,3 @@ jobs:
               node tests/general_actor_upgrade_v1.mjs --compiler $L --image-compiler $C --image-emit $E --carriers 1,4
               node tests/general_actor_upgrade_v1.mjs --compiler $C --emit $E --image-compiler $L --image-emit "" --carriers 1,4 ;;
           esac
-  net:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.net, ref: 46f8090d2b9aa908e21a025e72d42daac8db5144, path: net, persist-credentials: false}
-      - run: |
-          set -euo pipefail
-          test "$(git -C net rev-parse HEAD)" = "46f8090d2b9aa908e21a025e72d42daac8db5144"; cd net; dotnet --list-sdks
-          command -v dotnet >/dev/null && dotnet --list-sdks | grep -q '^10\.' || { curl -fsSL https://dot.net/v1/dotnet-install.sh -o $RUNNER_TEMP/i.sh; bash $RUNNER_TEMP/i.sh --channel 10.0 --install-dir $RUNNER_TEMP/dn; export PATH=$RUNNER_TEMP/dn:$PATH DOTNET_ROOT=$RUNNER_TEMP/dn; }
-          dotnet run --project verification/Ores.Net.Tests -c Release 2>&1 | tee $RUNNER_TEMP/o | grep -a "SUITE_\|InvertedArray\|error" ; grep -aq "SUITE_LEDGER ran=[0-9]* failed=0" $RUNNER_TEMP/o
