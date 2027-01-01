@@ -1,0 +1,24 @@
+name: graal-sync 59ba7ff2
+on: {push: {branches: ["mirror/graal-sync-59ba7ff2"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.graal", SHA: "59ba7ff2cde1cc57d4682f37bdc420ae20e2c2a0"}
+jobs:
+  actors:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], jit: ['true', 'false']}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "$SHA" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with: {version: '25.3', java-version: '25', distribution: graalvm}
+      - name: Thread, actor, task and pool tests
+        run: |
+          nproc; java -version
+          mvn -B -q -DskipTests test-compile
+          mvn -B test -DargLine="-Dpolyglot.engine.Compilation=${{ matrix.jit }}" -Dtest='*Capture*,*Moved*,*Borrow*,*Deploy*,*Thread*,*Loop*,*Ownership*,*Match*,*Trap*,*Actor*,*Task*,*Pool*,*Carrier*,*Budget*,*Keyed*,*Scheduler*,*Shutdown*,*CancelledAwait*,*SourceCode*' > log 2>&1 && s=0 || s=$?
+          grep -aE "ERROR|Tests run:.*(Failures: [1-9]|Errors: [1-9])|BUILD|^\[[A-Z]+\] Tests run: [0-9]+, F[^T]*$" log | cut -c1-300 | head -80 || true
+          echo "fallback warnings: $(grep -ac 'fallback runtime' log)"
+          exit $s
