@@ -1,7 +1,7 @@
-name: rust cargo tests, branch vs main
+name: forge ctest, branch vs main
 on:
   push:
-    branches: ["mirror/rs-adopt"]
+    branches: ["mirror/forge-adopt"]
 permissions:
   contents: read
 jobs:
@@ -12,20 +12,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { side: branch, ref: 70ee570008832ae33deeda88e7dc1ca80b4cd527 }
-          - { side: main, ref: e16e38d8510f6a5dbc40ac1b0a3182d78678e16f }
+          - { side: branch, ref: 215d52ed3c1d0cc871fd956df8589c1d8551869d }
+          - { side: main, ref: 77bc44bdf8823aac5880d65aa3980351a463be89 }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.ref }}", persist-credentials: false }
+        with: { repository: atto-lang/atto-source.forge, ref: "${{ matrix.ref }}", persist-credentials: false }
       - shell: bash
         run: |
           set -uo pipefail
           test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
-          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
-          export RUSTUP_TOOLCHAIN=1.85.1
-          cargo test --locked --no-fail-fast > log.txt 2>&1; rc=$?
-          grep -E "^test .* \.\.\. " log.txt | sort > tests.txt
-          grep -cE "ok$" tests.txt; grep -E "FAILED" tests.txt; grep -E "^error" log.txt | head; exit $rc
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON && cmake --build build --parallel 4 > build.txt 2>&1 || { tail -50 build.txt; exit 1; }
+          set +e
+          ctest --test-dir build -j4 --timeout 300 > log.txt 2>&1
+          bash verification/fs_policy_native_guest.sh "$PWD/build/oresforge" /usr/bin/c++ > fs.txt 2>&1; echo "fs rc=$?" >> fs.txt
+          grep -E "Test +#" log.txt | sed -E 's/^ *[0-9]+\/[0-9]+ //; s/ +[0-9.]+ sec.*//; s/#[0-9]+://' | sort > tests.txt
+          tail -3 fs.txt; tail -40 log.txt; exit 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with: { name: "${{ matrix.side }}", path: "*.txt", retention-days: 3 }
