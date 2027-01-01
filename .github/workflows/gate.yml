@@ -1,0 +1,22 @@
+name: java-threads 5418804e
+on: {push: {branches: ["mirror/java-threads-5418804e"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.java", SHA: "5418804e3c5e2d59ae84b006091166ed9c04d7e1"}
+jobs:
+  actors:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "$SHA" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {distribution: temurin, java-version: '25'}
+      - name: Thread, actor, task and pool tests
+        run: |
+          nproc; java -version
+          mvn -B -q -DskipTests test-compile
+          mvn -B test -Dtest='*Capture*,*Moved*,*Borrow*,*Deploy*,*Thread*,*Loop*,*Ownership*,*Match*,*Trap*,*Actor*,*Task*,*Pool*,*Carrier*,*Budget*,*Keyed*,*Scheduler*,*Shutdown*' -Dmaven.test.failure.ignore=false 2>&1 | tee log | grep -aE "ERROR|Tests run:.*(Failures: [1-9]|Errors: [1-9])|BUILD|^\[[A-Z]+\] Tests run: [0-9]+, F[^T]*$" | cut -c1-300
+          exit ${PIPESTATUS[0]}
