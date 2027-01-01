@@ -1,0 +1,191 @@
+// State migration of a general actor, included by NativeSourceMailActorsV1.inc.
+// See AttoSourceActorUpgradeV1.h and spec chapter 27, section 3.
+//
+// A version with other state fields is taken up in three steps. The actor
+// starts no new receive (drain); its new state is built in a second heap while
+// the old one stays as it is (copy); then code and heap change together
+// (switch). If anything goes wrong before the switch, the actor keeps its old
+// code and its old heap.
+bool same_text(const char *left, uint64_t left_bytes, const char *right, uint64_t right_bytes) {
+    return left_bytes == right_bytes && (!left_bytes || std::memcmp(left, right, left_bytes) == 0);
+}
+bool same_messages(const AttoSourceMailContractV1 &a, const AttoSourceMailContractV1 &b) {
+    return same_text(a.messages, a.message_bytes, b.messages, b.message_bytes);
+}
+bool valid_contract(const AttoSourceMailContractV1 &contract) {
+    if (contract.abi_version != ATTO_SOURCE_MAIL_CONTRACT_V1 || contract.struct_size != sizeof contract)
+        return false;
+    for (const auto &[text, bytes] : {std::pair{contract.messages, contract.message_bytes},
+                                      std::pair{contract.init, contract.init_bytes}, std::pair{contract.state, contract.state_bytes}})
+        // '?' stands for a type that the compiler cannot compare.
+        if (!text || bytes > 1024 * 1024 || !valid_text({text, bytes}) || std::memchr(text, '?', bytes))
+            return false;
+    return contract.message_bytes != 0;
+}
+size_t mail_position(const MailImage &image, size_t type) {
+    return static_cast<size_t>(std::find(image.types.begin(), image.types.end(), type) - image.types.begin());
+}
+// Appends the cells that hold `field` in a version with the fields `among`.
+bool find_cells(const AttoSourceMailFieldV1 &field, const AttoSourceMailFieldV1 *among, uint64_t count, std::vector<size_t> &cells) {
+    size_t first = 0;
+    for (uint64_t i = 0; i < count; first += among[i++].cells)
+        if (field.cells == among[i].cells && same_text(field.text, field.text_bytes, among[i].text, among[i].text_bytes)) {
+            for (size_t cell = 0; cell < field.cells; ++cell)
+                cells.push_back(first + cell);
+            return true;
+        }
+    return false;
+}
+bool same_fields(const AttoSourceMailMigrationV1 &block, const AttoSourceMailSchemaV1 &schema, std::vector<size_t> &cells) {
+    cells.clear();
+    if (block.field_count != schema.field_count)
+        return false;
+    for (uint64_t i = 0; i < block.field_count; ++i)
+        if (!find_cells(block.fields[i], schema.fields, schema.field_count, cells))
+            return false;
+    return true;
+}
+std::vector<size_t> own_cells(size_t count) {
+    std::vector<size_t> cells(count);
+    for (size_t i = 0; i < count; ++i)
+        cells[i] = i;
+    return cells;
+}
+// Whether an actor can start on, or move to, `to` in place of `from`: the same
+// mail, the same arguments for the start hook, the same discipline. init runs
+// again after a restart with the arguments of the first start.
+bool same_start(const MailImage &from, const MailImage &to, size_t type) {
+    const auto a = mail_position(from, type), b = mail_position(to, type);
+    if (a >= from.types.size() || b >= to.types.size() || !from.contracts || !to.contracts)
+        return false;
+    const auto &left = from.contracts[a], &right = to.contracts[b];
+    return valid_contract(left) && valid_contract(right) && same_messages(left, right) &&
+           same_text(left.init, left.init_bytes, right.init, right.init_bytes) &&
+           from.descriptors[a]->serial == to.descriptors[b]->serial;
+}
+bool same_state(const MailImage &from, const MailImage &to, size_t type) {
+    if (&from == &to)
+        return true;
+    const auto &a = from.contracts[mail_position(from, type)], &b = to.contracts[mail_position(to, type)];
+    return same_text(a.state, a.state_bytes, b.state, b.state_bytes);
+}
+// How an actor's state gets from one version to another. The new version's
+// `upgrade from` is asked first, then the old version's `downgrade to`; without
+// either, every old field must still exist and every new one have a literal.
+std::optional<MailPlan> mail_plan(const MailImage &from, const MailImage &to, size_t type) {
+    if (!same_start(from, to, type))
+        return std::nullopt;
+    MailPlan plan;
+    plan.same = same_state(from, to, type);
+    if (plan.same)
+        return plan;
+    if (!from.schemas || !to.schemas)
+        return std::nullopt;
+    const auto a = mail_position(from, type), b = mail_position(to, type);
+    const auto &old_schema = from.schemas[a], &new_schema = to.schemas[b];
+    for (uint64_t i = 0; i < new_schema.migration_count; ++i)
+        if (const auto &block = new_schema.migrations[i]; !block.reverse && same_fields(block, old_schema, plan.read)) {
+            plan.write = own_cells(to.descriptors[b]->state_count);
+            plan.hook = &block.hook;
+            plan.owner = &to;
+            return plan;
+        }
+    for (uint64_t i = 0; i < old_schema.migration_count; ++i)
+        if (const auto &block = old_schema.migrations[i]; block.reverse && same_fields(block, new_schema, plan.write)) {
+            plan.read = own_cells(from.descriptors[a]->state_count);
+            plan.hook = &block.hook;
+            plan.owner = &from;
+            return plan;
+        }
+    plan.read.clear();
+    plan.write.clear();
+    size_t carried = 0, first = 0;
+    for (uint64_t i = 0; i < new_schema.field_count; first += new_schema.fields[i++].cells) {
+        const auto &field = new_schema.fields[i];
+        if (find_cells(field, old_schema.fields, old_schema.field_count, plan.read)) {
+            for (size_t cell = 0; cell < field.cells; ++cell)
+                plan.write.push_back(first + cell);
+            ++carried;
+        } else if (field.has_default)
+            plan.defaults.emplace_back(first, &field);
+        else
+            return std::nullopt;
+    }
+    if (carried != old_schema.field_count)
+        return std::nullopt;
+    return plan;
+}
+// The code whose state the actor has, or will have if the move that is running
+// succeeds. If that move fails, the next one is planned again from the old code.
+const MailImage &mail_source_locked(const MailActor &mail) {
+    return mail.move ? *mail.move->to.image.get() : *mail.code.image.get();
+}
+void mail_plan_route_locked(OresSourceRootContextV1 &context, MailActor &mail) {
+    const bool waiting = mail.moving;
+    mail.moving = mail.adopted != mail.generation && !same_state(mail_source_locked(mail), *mail.route.image.get(), mail.type);
+    if (!mail.moving)
+        return;
+    if (!waiting)
+        mail.drain_deadline = now_ns() + context.config.actor_drain_ns;
+    context.mail_drain_check = std::min(context.mail_drain_check, mail.drain_deadline);
+}
+// The actor stays on the code and the state it has.
+void mail_refuse_move_locked(OresSourceRootContextV1 &context, LocalActor &actor, uint64_t generation) {
+    auto &mail = *actor.mail;
+    mail.failed = generation;
+    if (mail.generation == generation) {
+        ++mail_evidence_locked(*mail.route.image.get(), mail.type).failed;
+        mail.route = mail.code;
+        mail.adopted = generation;
+        mail.previous = 0;
+    }
+    mail_plan_route_locked(context, mail);
+}
+void mail_moved(OresSourceRootContextV1 &context, LocalActor &actor, bool done) {
+    auto &mail = *actor.mail;
+    if (done)
+        mail.memory->commit(mail_is_text(mail));
+    else {
+        mail.memory = std::move(mail.move->old);
+        mail_report(context, actor, "could not migrate its state and keeps its old code");
+    }
+    std::lock_guard<std::mutex> guard(context.mailbox_mutex);
+    const auto move = std::move(mail.move);
+    if (!done)
+        return mail_refuse_move_locked(context, actor, move->generation);
+    mail.code = move->to;
+    mail.adopted = move->generation;
+    mail_plan_route_locked(context, mail);
+}
+void mail_begin(OresSourceRootContextV1 &context, LocalActor &actor, MailRole role, MailMessage message);
+// Runs on the lane while no frame of this actor exists.
+void mail_move(OresSourceRootContextV1 &context, LocalActor &actor) {
+    auto &mail = *actor.mail;
+    require(mail.move && mail.frames.empty());
+    auto &move = *mail.move;
+    const auto plan = mail_plan(*mail.code.image.get(), *move.to.image.get(), mail.type);
+    auto next = plan ? atto::runtime::ActorMemory::create(move.to.descriptor->state_count) : nullptr;
+    move.old = std::move(mail.memory);
+    mail.memory = std::move(next);
+    if (!mail.memory)
+        return mail_moved(context, actor, false);
+    move.plan = *plan;
+    if (move.plan.hook)
+        return mail_begin(context, actor, MailRole::migrate, {});
+    const auto *kinds = move.to.descriptor->state_kinds;
+    bool done = true;
+    for (size_t i = 0; i < move.plan.read.size() && done; ++i) {
+        const auto from = move.plan.read[i], to = move.plan.write[i];
+        if (kinds[to] == ORES_SOURCE_MAIL_STATE_TEXT)
+            done = mail.memory->set_text(to, move.old->text(from));
+        else
+            mail.memory->set_number(to, move.old->number(from));
+    }
+    for (const auto &[to, field] : move.plan.defaults) {
+        if (kinds[to] != ORES_SOURCE_MAIL_STATE_TEXT)
+            mail.memory->set_number(to, field->default_word);
+        else if (done)
+            done = mail.memory->set_text(to, {field->default_bytes ? field->default_text : "", field->default_bytes});
+    }
+    mail_moved(context, actor, done);
+}
