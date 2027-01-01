@@ -1,0 +1,53 @@
+name: ll-fair abcf0b9b
+on: {push: {branches: ["mirror/ll-fair-abcf0b9b"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "abcf0b9bb8daec868fd7e23295e4a3da5446a7f8"}
+jobs:
+  runtime:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: ['0', '1']}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env: {SANITIZE: "${{ matrix.sanitize }}"}
+    steps:
+      - &src
+        run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev && sudo sysctl -w vm.mmap_rnd_bits=28
+      - working-directory: src
+        run: |
+          rc=0
+          for t in cli-root pipe-v1 channel-probe-v2 actor-reply actor-state-v2 transfer-v2 http-root-exit; do
+            timeout 600 bash scripts/test-native-source-$t.sh > /tmp/log 2>&1 && echo "PASS $t" || { rc=1; echo "FAIL $t"; tail -40 /tmp/log; }
+          done; exit $rc
+      - if: always()
+        working-directory: src
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS=/tmp/objects node tests/general_actor_upgrade_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize $SANITIZE
+          node tests/general_actor_heap_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize $SANITIZE
+  scheduler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: gcc, cc: gcc, cxx: g++, f: "-O2"}
+          - {name: clang, cc: clang, cxx: clang++, f: "-O2"}
+          - {name: asan-ubsan, cc: clang, cxx: clang++, f: "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"}
+          - {name: tsan, cc: clang, cxx: clang++, f: "-O1 -g -fsanitize=thread"}
+    steps:
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - *src
+      - name: Build and run the scheduler and upgrade gate tests
+        working-directory: src
+        env: {CC: "${{ matrix.cc }}", CXX: "${{ matrix.cxx }}", F: "${{ matrix.f }}"}
+        run: |
+          set -euo pipefail
+          W="-Wall -Wextra -Wpedantic -Werror -UNDEBUG -pthread -Isrc/main/cpp"
+          R=src/main/cpp/oreslang/runtime; rc=0
+          for t in native_actor_scheduler_fairness_test native_actor_scheduler_test native_actor_scheduler_timer_test native_actor_scheduler_io_test native_actor_panic_admission_test; do $CC -std=c11 $F $W tests/$t.c $R/NativeActorScheduler.c -o /tmp/$t; done
+          for t in native_actor_hot_upgrade_gate_test native_actor_code_execution_test native_actor_hot_upgrade_reentrancy_test native_actor_hot_upgrade_multi_lease_test; do $CXX -std=c++20 $F $W tests/$t.cpp -o /tmp/$t; done
+          for i in 1 2 3 4 5; do for t in /tmp/native_actor_*_test; do timeout 120 $t >/tmp/log 2>&1 && echo "PASS $i $(basename $t)" || { rc=1; echo "FAIL $i $(basename $t)"; tail -40 /tmp/log; }; done; done; exit $rc
