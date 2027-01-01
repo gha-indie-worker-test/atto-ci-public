@@ -1,0 +1,32 @@
+// Expected AttoLang guest assertions after standard-source module linking.
+// The named std.crypto envelope helpers must be linked as pure Atto functions.
+pub routine main(): void {
+  if crypto_envelope_size_admissible(28, 0) eq false then
+    throw! new Error("empty authenticated envelope rejected");
+  fi
+  if crypto_envelope_size_admissible(16777244, 65536) eq false then
+    throw! new Error("maximum authenticated envelope rejected");
+  fi
+  if crypto_envelope_size_admissible(27, 0) then
+    throw! new Error("truncated tag accepted");
+  fi
+  if crypto_envelope_size_admissible(28, 65537) then
+    throw! new Error("overlong additional data accepted");
+  fi
+  if crypto_envelope_ciphertext_bytes(28) neq 0 then
+    throw! new Error("empty ciphertext size wrong");
+  fi
+  if crypto_envelope_ciphertext_bytes(29) neq 1 then
+    throw! new Error("one-byte ciphertext size wrong");
+  fi
+  if crypto_envelope_ciphertext_bytes(27) neq -1 then
+    throw! new Error("truncated tag must fail closed");
+  fi
+  if crypto_envelope_tag_offset(28) neq 12 then
+    throw! new Error("full tag offset wrong");
+  fi
+  if crypto_envelope_tag_offset(27) neq -1 then
+    throw! new Error("truncated envelope offset accepted");
+  fi
+  return;
+}
