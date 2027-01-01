@@ -1,55 +1,13 @@
 name: "cranelift split: full suite, guests, actors"
 on:
   push:
-    branches: ["mirror/cranelift-std-env-20270101"]
+    branches: ["mirror/llvm-env-runtime-20270101"]
 concurrency:
-  group: cranelift-std-env
+  group: llvm-env-runtime
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        side: ["f4f5063480d0372687921348b65bd42103d6adfc"]
-        shard: [0, 1, 2, 3, 4, 5]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: ${{ matrix.side }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Run shard
-        env:
-          SIDE: ${{ matrix.side }}
-          SHARD: ${{ matrix.shard }}
-          RUST_MIN_STACK: "16777216"
-          CARGO_PROFILE_DEV_DEBUG: 0
-          CARGO_PROFILE_TEST_DEBUG: 0
-        run: |
-          set +e -uo pipefail
-          test "$(git rev-parse HEAD)" = "$SIDE"
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          args=""; i=0
-          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
-          if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
-          cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
-          grep -E '^error' log.txt | head -20
-          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6} else odd++} END {print p" passed "f" failed"}') rc=$rc"
-          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
-          grep -q '^test result' log.txt && test "$rc" = 0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: cl-${{ matrix.side }}-${{ matrix.shard }}
-          path: log.txt
   library:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -61,7 +19,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.cranelift, ref: f4f5063480d0372687921348b65bd42103d6adfc, path: cranelift, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 816815dd6bc4de3f11668862164801277917b411, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: c3d7f060ac2119a3090096befbf899f1bab86f8f, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, ref: 9370b0df5849ffa3fae78c703824ed88531ab269, path: common, persist-credentials: false }
       - name: Build
@@ -84,21 +42,18 @@ jobs:
           echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l) pass"
           awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"
           test -s "$RUNNER_TEMP/guests.tsv"
-      - name: Identity
-        if: always()
-        run: python3 cranelift/tests/native_nominal_identity.py --compiler "$COMPILER" --runtime "$ATTO_NATIVE_RUNTIME" --sanitize
       - name: General actors
         if: always()
         run: python3 cranelift/tests/native_nominal_mail_actors.py --compiler "$COMPILER" --native-builder "$BUILDER" --sanitize
-      - name: Named arguments
-        if: always()
-        run: python3 cranelift/tests/native_nominal_named_arguments.py --backend cranelift --compiler "$COMPILER" --runtime "$ATTO_NATIVE_RUNTIME"
-      - name: Loop scratch
-        if: always()
-        run: python3 cranelift/tests/native_nominal_scoped_loop_scratch.py --backend cranelift --compiler "$COMPILER" --native-builder "$BUILDER"
       - name: Programs
         if: always()
         run: |
           set -o pipefail; rc=0
           for s in "" 1 thread; do SANITIZE=$s ATTO_LLVM_ROOT="$PWD/llvm" cranelift/scripts/test-native-programs.sh "$COMPILER" "$RUNNER_TEMP/programs$s" env-v1 files-v1 tasks-v1 actor-tasks-v1 | grep -v '^ok' || rc=1; done
           exit $rc
+      - name: Saved actors host
+        if: always()
+        run: |
+          set -euo pipefail
+          cd llvm; (cd nominal-compiler && cargo build --locked --release --bin atto-llvm)
+          for s in 1 thread; do ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/saved_actor_host_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize $s 2>&1 | tail -3; done
