@@ -1,0 +1,13 @@
+namespace counter;
+declare pub actor TwoExternalAwaitCounter;
+define state on actor TwoExternalAwaitCounter as { let int count: 0; }
+
+pub suspends mtd (TwoExternalAwaitCounter counter) add(int incoming, Future<int> pending, Future<int> next): int {
+    val int saved = incoming;
+    val int result = await pending;
+    val int second = await next;
+    return self.handle_state(critical-write |s| -> {
+        s.count = s.count + (saved + result + second);
+        return s.count;
+    });
+}

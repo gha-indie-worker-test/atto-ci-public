@@ -1,0 +1,71 @@
+name: Actor scalar signature metadata witness
+on:
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'verification/ActorScalarSignatureWitnessProbe/**'
+      - 'verification/formal/ActorSignaturePrefixInduction.smt2'
+      - 'verification/formal/ActorHeaderTokenKind.smt2'
+      - 'verification/formal/ActorExecutionAdmissionFence.smt2'
+      - '.github/workflows/actor-scalar-signature-witness.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'verification/ActorScalarSignatureWitnessProbe/**'
+      - 'verification/formal/ActorSignaturePrefixInduction.smt2'
+      - 'verification/formal/ActorHeaderTokenKind.smt2'
+      - 'verification/formal/ActorExecutionAdmissionFence.smt2'
+      - '.github/workflows/actor-scalar-signature-witness.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-scalar-signature-witness-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host-and-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Exact corpus and actual compiler-host execution
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/ActorScalarSignatureWitnessProbe/generate-actor-scalar-signature-pairs.mjs)" = 99da4f8c9860beffb7f57ce7dd3b1e1e97744c5a
+          corpus="$RUNNER_TEMP/actor-signatures.jsonl"
+          node verification/ActorScalarSignatureWitnessProbe/generate-actor-scalar-signature-pairs.mjs > "$corpus"
+          digest=bfb3a90c4e369f08d800390c26a42971cb83fc338d8801d02418e86452237b66
+          echo "$digest  $corpus" | sha256sum -c -
+          dotnet run -c Release --project verification/ActorScalarSignatureWitnessProbe/ActorScalarSignatureWitnessProbe.csproj -- "$corpus" "$digest" | tee "$RUNNER_TEMP/actor-signatures.log"
+          grep -Fx NET_ACTOR_HEADER_ADVERSARIAL_PASS "$RUNNER_TEMP/actor-signatures.log"
+          grep -Fx "NET_ACTOR_SHARED_CORPUS sha256=$digest cases=3969 accepted=63 rejected=3906 scope=header_only" "$RUNNER_TEMP/actor-signatures.log"
+      - name: Abstract formal obligations and controls (not compiler refinement)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          check() {
+            local model="$1" hash="$2" unsat="$3" sat="$4"
+            test "$(git hash-object "$model")" = "$hash"
+            timeout 60s z3 "$model" > "$RUNNER_TEMP/formal.log"
+            { for ((i=0;i<unsat;i++)); do echo unsat; done; for ((i=0;i<sat;i++)); do echo sat; done; } | diff -u - "$RUNNER_TEMP/formal.log"
+          }
+          check verification/formal/ActorSignaturePrefixInduction.smt2 8a1cecfe2f868ca9d4e62adfd0fb2cfd0e42ce97 5 5
+          check verification/formal/ActorHeaderTokenKind.smt2 4c4ae9e2697a8a34fad5b0ac346334f2116197c0 5 4
+          check verification/formal/ActorExecutionAdmissionFence.smt2 cb970611372df0024ced68cfc63b452001179600 6 4
+          echo ACTOR_SIGNATURE_ABSTRACT_MODELS_PASS
+          git diff --exit-code HEAD --

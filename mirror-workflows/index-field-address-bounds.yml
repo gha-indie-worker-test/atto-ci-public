@@ -1,0 +1,49 @@
+name: Index field address bounds
+on:
+  pull_request:
+    paths:
+      - 'formal/IndexFieldLanesGeometryV1.smt2'
+      - 'formal/verify_index_field_lanes.py'
+      - '.github/workflows/index-field-address-bounds.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/IndexFieldLanesGeometryV1.smt2'
+      - 'formal/verify_index_field_lanes.py'
+      - '.github/workflows/index-field-address-bounds.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: index-field-address-bounds-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install hash-pinned solver and replay
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object formal/IndexFieldLanesGeometryV1.smt2)" = 20fd488b2f063cabccd8007ecd1e039ebcc0ffd2
+          test "$(git hash-object formal/verify_index_field_lanes.py)" = c7333620b7b21656e73b0ec1c2a54d938c91872b
+          python3 -m venv "$RUNNER_TEMP/field-z3"
+          printf '%s\n' 'z3-solver==4.13.3.0 --hash=sha256:794843e4946ade1561e40a75ffc1163b45d36b493fd6cc269ad1d6a65bddb8e5' > "$RUNNER_TEMP/field-z3-requirements.txt"
+          "$RUNNER_TEMP/field-z3/bin/pip" --isolated install --index-url https://pypi.org/simple --no-deps --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/field-z3-requirements.txt"
+          export Z3_LIBRARY="$("$RUNNER_TEMP/field-z3/bin/python" -I -c 'import pathlib,z3; print(pathlib.Path(z3.__file__).parent / "lib" / "libz3.so")')"
+          test -f "$Z3_LIBRARY"
+          timeout 120s python3 -I formal/verify_index_field_lanes.py
+          timeout 120s python3 -I -O formal/verify_index_field_lanes.py
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

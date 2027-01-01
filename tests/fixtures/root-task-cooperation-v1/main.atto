@@ -1,0 +1,32 @@
+pub susp fnc main() -> int {
+  val Channel<int> ready = Channel<int>.bounded(1);
+  val producer = task<int> {
+    writech ready, 42;
+    return 0;
+  };
+  let int checkpoints = 0;
+  while ready.depth == 0 && checkpoints < 1000 do
+    set checkpoints <- checkpoints + 1;
+    rt cooperate;
+  done
+  if ready.depth == 0 do return 1; fi
+  val value = readch ready;
+  val code = await producer;
+  ready.close();
+  if value != 42 || code != 0 do return 2; fi
+
+  val Channel<int> started = Channel<int>.bounded(1);
+  val child = task<int> {
+    writech started, 1;
+    while true do
+      rt cooperate;
+    done
+    return 0;
+  };
+  val signal = readch started;
+  child.cancel_task();
+  started.close();
+  if signal != 1 do return 3; fi
+  // The enclosing structured scope physically joins the canceled child.
+  return 0;
+}

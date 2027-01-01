@@ -1,0 +1,55 @@
+name: Guarded i32 emitted CIL Native AOT subset
+on:
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'verification/GuardedI32Cil/**'
+      - 'global.json'
+      - '.github/workflows/guarded-i32-native-aot.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: guarded-i32-native-aot-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and corpus
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/GuardedI32Cil/checked-i32-guarded-guest-v1.json)" = feb5b7b3ddeb226af4a96005c87be33821390470
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build real compiler and execute Native AOT subset
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet --version | grep -E '^10\.'
+          dotnet --list-runtimes | grep -F 'Microsoft.NETCore.App 8.'
+          sudo apt-get update -qq
+          sudo apt-get install -y clang zlib1g-dev
+          dotnet build compiler/Atto.Cil.Compiler/Atto.Cil.Compiler.csproj -c Release -o "$RUNNER_TEMP/compiler"
+          node verification/GuardedI32Cil/native-aot.mjs "$PWD" "$RUNNER_TEMP/compiler/Atto.Cil.Compiler.dll" "$RUNNER_TEMP/aot-guests" | tee "$RUNNER_TEMP/native-aot.log"
+          grep -Fx 'NET_I32_NATIVE_AOT_SUBSET_PASS values=54 traps=3 static_denials=8 native_executables=9' "$RUNNER_TEMP/native-aot.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

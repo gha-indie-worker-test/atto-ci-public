@@ -1,0 +1,87 @@
+name: Spin HTTP host Native AOT
+on:
+  push:
+    branches: ['feat/spin-http-*', 'ci/spin-http-*']
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/**'
+      - 'runtime/Ores.Net.Runtime.Http/**'
+      - 'verification/Ores.Net.HttpProbe/**'
+      - 'verification/Ores.Net.HttpGuest/**'
+      - 'verification/verify-source-stdout-native-aot.py'
+      - 'verification/verify-http-actors-native-aot.sh'
+      - 'verification/verify-owned-nominal-native-aot.py'
+      - 'verification/verify-scheduler-receipt-native-aot.py'
+      - 'verification/fixtures/hosted-scheduler-receipt-v1/**'
+      - 'compiler/Ores.Net.Compiler/**'
+      - 'compiler/Ores.Net.Compiler.Core/**'
+      - 'verification/Ores.Net.Tests/**'
+      - '.github/workflows/spin-http-native-aot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: spin-http-native-aot-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host-http-native-aot:
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+            binary: Ores.Net.HttpProbe
+          - os: windows-2022
+            rid: win-x64
+            binary: Ores.Net.HttpProbe.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Linux native toolchain
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Verify checkout and existing runtime regressions
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'Checkout identity mismatch' }
+          dotnet run -c Release --project verification/Ores.Net.Tests
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime regression suite failed' }
+      - name: Publish and execute real HTTP Native AOT probe
+        shell: pwsh
+        run: |
+          dotnet publish verification/Ores.Net.HttpProbe -c Release -r '${{ matrix.rid }}' -p:PublishAot=true -o artifacts/http-native
+          if ($LASTEXITCODE -ne 0) { throw 'Native AOT publish failed' }
+          $binary = Join-Path 'artifacts/http-native' '${{ matrix.binary }}'
+          $output = & $binary
+          if ($LASTEXITCODE -ne 0) { throw 'Native HTTP probe failed' }
+          $output
+          @{source_commit=(git rev-parse HEAD); source_tree=(git rev-parse 'HEAD^{tree}'); rid='${{ matrix.rid }}'; binary_sha256=(Get-FileHash $binary -Algorithm SHA256).Hash.ToLowerInvariant(); probe_output=$output; scope='host-provider-only-not-Oreslang-source-parity'} | ConvertTo-Json -Depth 4 | Set-Content artifacts/http-native/receipt.json
+      - name: Execute compiled HTTP actor and typed nominal Native AOT guests
+        shell: bash
+        run: |
+          bash verification/verify-http-actors-native-aot.sh '${{ matrix.rid }}'
+          if [ '${{ runner.os }}' = Linux ]; then
+            python verification/verify-source-stdout-native-aot.py '${{ matrix.rid }}' --out "$RUNNER_TEMP/source-stdout"
+          fi
+          python verification/verify-owned-nominal-native-aot.py '${{ matrix.rid }}'
+      - name: Execute split scheduler receipt and diagnostic failure guests
+        if: runner.os == 'Linux'
+        run: python verification/verify-scheduler-receipt-native-aot.py '${{ matrix.rid }}' --out artifacts/source-scheduler-receipt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spin-http-host-${{ matrix.rid }}
+          path: |
+            artifacts/http-native/
+            artifacts/source-scheduler-receipt/

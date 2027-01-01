@@ -1,0 +1,41 @@
+name: Trap Option normalization abstract proof
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/trap-option-v2-normalization.smt2'
+      - 'verification/formal/check-trap-option-normalization.py'
+      - '.github/workflows/trap-option-normalization-proof.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'verification/formal/trap-option-v2-normalization.smt2'
+      - 'verification/formal/check-trap-option-normalization.py'
+      - '.github/workflows/trap-option-normalization-proof.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: trap-option-normalization-proof-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact abstract model and detect source mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/formal/trap-option-v2-normalization.smt2)" = 98ea2e08091189700a5cf50e3c33e80a9f60540c
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 verification/formal/check-trap-option-normalization.py verification/formal/trap-option-v2-normalization.smt2
+          git diff --exit-code HEAD --

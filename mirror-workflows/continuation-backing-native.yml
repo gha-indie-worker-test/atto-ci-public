@@ -1,0 +1,45 @@
+name: Managed continuation owned backing
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/*V1.cs','verification/ContinuationBacking/**','.github/workflows/continuation-backing-native.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/*V1.cs','verification/ContinuationBacking/**','.github/workflows/continuation-backing-native.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: continuation-backing-native-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  backing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute actual native allocation retention and continuation retirement
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/ContinuationBackingV1.cs')" = 67922be888b1ace7d491a335143d3dd79cfc6b05
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolScopedAllocationV1.cs')" = f621f17901f8f2e268ccf3ae7cd8091b8163b656
+          test "$(git hash-object 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs')" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object 'verification/ContinuationBacking/Program.cs')" = c7757123ccb2b7baeab6172914744507426b9a47
+          test "$(git hash-object 'verification/ContinuationBacking/ContinuationBacking.csproj')" = bc026abe190c05c1ef20691db41586b79e5a99f1
+          d=verification/ContinuationBacking
+          for mode in Debug Release; do
+           dotnet build "$d/ContinuationBacking.csproj" -c "$mode" --nologo
+           dotnet "$d/bin/$mode/net8.0/ContinuationBacking.dll" | tee "$RUNNER_TEMP/$mode.out"
+           grep -Fx 'NET_CONTINUATION_BACKING_PASS histories=256 cancelled=128 resumed=128 borrow_pairs=256' "$RUNNER_TEMP/$mode.out"
+          done
+          dotnet publish "$d/ContinuationBacking.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/ContinuationBacking" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/native/ContinuationBacking" | tee "$RUNNER_TEMP/native.out"
+          grep -Fx 'NET_CONTINUATION_BACKING_PASS histories=256 cancelled=128 resumed=128 borrow_pairs=256' "$RUNNER_TEMP/native.out"
