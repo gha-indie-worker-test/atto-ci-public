@@ -1,0 +1,33 @@
+name: "java durable migration faults"
+on: push
+permissions:
+  contents: read
+jobs:
+  fault:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {n: 0, from: 'zzz-nothing', to: 'zzz'}
+          - {n: 1, from: 'save(a, mail, schema, a.nextState, outgoing);', to: 'save(a, mail, a.state.codeGeneration(), a.nextState, outgoing);'}
+          - {n: 2, from: 'later == null ? Set.of() : later.downgradesTo(), code)', to: 'Set.of(), code)'}
+          - {n: 3, from: 'if (!accepts(message)) // accepted by another version', to: 'if (false)'}
+          - {n: 4, from: 'save(a, a.pending.peek(), a.state.codeGeneration(), a.state.encodedState(), List.of());', to: 'save(a, a.pending.peek(), schema, a.state.encodedState(), List.of());'}
+          - {n: 5, from: 'return new Conversion(from, later != null', to: 'return new Conversion(from, false \&\& later != null'}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: '25'}
+      - env: {FROM: "${{ matrix.from }}", TO: "${{ matrix.to }}", N: "${{ matrix.n }}"}
+        run: |
+          f=src/main/java/dev/oreslang/runtime/AttoDurableKeyedActorsV1.java
+          export TO="${TO//\\/}"
+          perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$f"
+          echo "FAULT $N changed=$(git diff --numstat | wc -l)"
+          timeout 22m mvn -B -q test -Dtest=AttoDurableKeyedActorsGuestTest > t.log 2>&1; rc=$?
+          echo "FAULT $N exit=$rc $(grep -a 'Tests run' target/surefire-reports/*.txt)"
+          grep -aE '^\[ERROR\] +(AttoDurable|/)' t.log | cut -c1-300 | head -8
+          true
