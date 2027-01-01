@@ -1,0 +1,12 @@
+// An int actor updates sealed state through handle_state guards, using the
+// canonical `set place <- value` form.
+define actor Counter receives int as
+  state { let int count = 0; }
+  receive(ActorMail<int> mail): void using state.read, state.write {
+    self.handle_state(critical-write |s| -> {
+      set s.count <- s.count + mail.value;
+    });
+    val int observed = self.handle_state(critical-read |s| -> s.count);
+    return;
+  }
+end

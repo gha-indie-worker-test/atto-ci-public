@@ -1,0 +1,27 @@
+name: Phase-one unsigned quorum reference
+on:
+  pull_request:
+    paths:
+      - 'verification/phase-one/**'
+      - '.github/workflows/phase-one-reference.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: phase-one-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 verification/phase-one/phase_one_reference.cpp -o /tmp/phase-native
+          /tmp/phase-native
+          clang++ -std=c++17 -Wall -Wextra -Werror -pedantic -O1 -fsanitize=undefined -fno-sanitize-recover=all verification/phase-one/phase_one_reference.cpp -o /tmp/phase-sanitized
+          /tmp/phase-sanitized

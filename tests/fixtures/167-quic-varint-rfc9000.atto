@@ -1,0 +1,420 @@
+// expect-exit: 42
+// Executable RFC9000 QUIC varint edge and exhaustive width tests (308 cases).
+// QUIC RFC 9000 variable-length integer codec helpers (native AttoLang).
+// Pure, checked arithmetic. Inputs are octets 0..255 represented as int.
+// Returns -1 for malformed inputs; caller MUST reject the sentinel.
+// 1/2/4/8 byte encodings may be non-minimal: this is allowed by RFC 9000.
+// Does not access buffers or replace transport/TLS/QUIC packet processing.
+
+pub fnc quic_valid_octet(int b): bool {
+  if b < 0 do return false; fi
+  if b > 255 do return false; fi
+  return true;
+}
+
+pub fnc quic_varint_width(int first): int {
+  if quic_valid_octet(first) == false do return 0; fi
+  if first < 64 do return 1; fi
+  if first < 128 do return 2; fi
+  if first < 192 do return 4; fi
+  return 8;
+}
+
+pub fnc quic_varint_min_width(int value): int {
+  if value < 0 do return 0; fi
+  if value < 64 do return 1; fi
+  if value < 16384 do return 2; fi
+  if value < 1073741824 do return 4; fi
+  if value < 4611686018427387904 do return 8; fi
+  return 0;
+}
+
+pub fnc quic_varint_decode_1(int b0): int {
+  if quic_varint_width(b0) != 1 do return -1; fi
+  return b0;
+}
+
+pub fnc quic_varint_decode_2(int b0, int b1): int {
+  if quic_varint_width(b0) != 2 do return -1; fi
+  if quic_valid_octet(b1) == false do return -1; fi
+  return (b0 - 64) * 256 + b1;
+}
+
+pub fnc quic_varint_decode_4(int b0, int b1, int b2, int b3): int {
+  if quic_varint_width(b0) != 4 do return -1; fi
+  if quic_valid_octet(b1) == false do return -1; fi
+  if quic_valid_octet(b2) == false do return -1; fi
+  if quic_valid_octet(b3) == false do return -1; fi
+  let value: int = b0 - 128;
+  value = value * 256 + b1;
+  value = value * 256 + b2;
+  value = value * 256 + b3;
+  return value;
+}
+
+pub fnc quic_varint_decode_8(int b0, int b1, int b2, int b3, int b4, int b5, int b6, int b7): int {
+  if quic_varint_width(b0) != 8 do return -1; fi
+  if quic_valid_octet(b1) == false do return -1; fi
+  if quic_valid_octet(b2) == false do return -1; fi
+  if quic_valid_octet(b3) == false do return -1; fi
+  if quic_valid_octet(b4) == false do return -1; fi
+  if quic_valid_octet(b5) == false do return -1; fi
+  if quic_valid_octet(b6) == false do return -1; fi
+  if quic_valid_octet(b7) == false do return -1; fi
+  let value: int = b0 - 192;
+  value = value * 256 + b1;
+  value = value * 256 + b2;
+  value = value * 256 + b3;
+  value = value * 256 + b4;
+  value = value * 256 + b5;
+  value = value * 256 + b6;
+  value = value * 256 + b7;
+  return value;
+}
+
+// Check the octet count before any buffer read; lengths are nonnegative.
+// Never compute offset+width before validating remaining bytes (overflow).
+pub fnc quic_varint_can_read(int first, int available_bytes): bool {
+  if available_bytes < 0 do return false; fi
+  let width: int = quic_varint_width(first);
+  if width == 0 do return false; fi
+  return width <= available_bytes;
+}
+
+// Keep each width group under the 128-branch limit. Map failures to
+// small exit codes so case 298 cannot alias success (42) on Unix.
+fnc check_width_1(): int {
+  if quic_varint_width(0) != 1 do return 100; fi
+  if quic_varint_width(1) != 1 do return 101; fi
+  if quic_varint_width(2) != 1 do return 102; fi
+  if quic_varint_width(3) != 1 do return 103; fi
+  if quic_varint_width(4) != 1 do return 104; fi
+  if quic_varint_width(5) != 1 do return 105; fi
+  if quic_varint_width(6) != 1 do return 106; fi
+  if quic_varint_width(7) != 1 do return 107; fi
+  if quic_varint_width(8) != 1 do return 108; fi
+  if quic_varint_width(9) != 1 do return 109; fi
+  if quic_varint_width(10) != 1 do return 110; fi
+  if quic_varint_width(11) != 1 do return 111; fi
+  if quic_varint_width(12) != 1 do return 112; fi
+  if quic_varint_width(13) != 1 do return 113; fi
+  if quic_varint_width(14) != 1 do return 114; fi
+  if quic_varint_width(15) != 1 do return 115; fi
+  if quic_varint_width(16) != 1 do return 116; fi
+  if quic_varint_width(17) != 1 do return 117; fi
+  if quic_varint_width(18) != 1 do return 118; fi
+  if quic_varint_width(19) != 1 do return 119; fi
+  if quic_varint_width(20) != 1 do return 120; fi
+  if quic_varint_width(21) != 1 do return 121; fi
+  if quic_varint_width(22) != 1 do return 122; fi
+  if quic_varint_width(23) != 1 do return 123; fi
+  if quic_varint_width(24) != 1 do return 124; fi
+  if quic_varint_width(25) != 1 do return 125; fi
+  if quic_varint_width(26) != 1 do return 126; fi
+  if quic_varint_width(27) != 1 do return 127; fi
+  if quic_varint_width(28) != 1 do return 128; fi
+  if quic_varint_width(29) != 1 do return 129; fi
+  if quic_varint_width(30) != 1 do return 130; fi
+  if quic_varint_width(31) != 1 do return 131; fi
+  if quic_varint_width(32) != 1 do return 132; fi
+  if quic_varint_width(33) != 1 do return 133; fi
+  if quic_varint_width(34) != 1 do return 134; fi
+  if quic_varint_width(35) != 1 do return 135; fi
+  if quic_varint_width(36) != 1 do return 136; fi
+  if quic_varint_width(37) != 1 do return 137; fi
+  if quic_varint_width(38) != 1 do return 138; fi
+  if quic_varint_width(39) != 1 do return 139; fi
+  if quic_varint_width(40) != 1 do return 140; fi
+  if quic_varint_width(41) != 1 do return 141; fi
+  if quic_varint_width(42) != 1 do return 142; fi
+  if quic_varint_width(43) != 1 do return 143; fi
+  if quic_varint_width(44) != 1 do return 144; fi
+  if quic_varint_width(45) != 1 do return 145; fi
+  if quic_varint_width(46) != 1 do return 146; fi
+  if quic_varint_width(47) != 1 do return 147; fi
+  if quic_varint_width(48) != 1 do return 148; fi
+  if quic_varint_width(49) != 1 do return 149; fi
+  if quic_varint_width(50) != 1 do return 150; fi
+  if quic_varint_width(51) != 1 do return 151; fi
+  if quic_varint_width(52) != 1 do return 152; fi
+  if quic_varint_width(53) != 1 do return 153; fi
+  if quic_varint_width(54) != 1 do return 154; fi
+  if quic_varint_width(55) != 1 do return 155; fi
+  if quic_varint_width(56) != 1 do return 156; fi
+  if quic_varint_width(57) != 1 do return 157; fi
+  if quic_varint_width(58) != 1 do return 158; fi
+  if quic_varint_width(59) != 1 do return 159; fi
+  if quic_varint_width(60) != 1 do return 160; fi
+  if quic_varint_width(61) != 1 do return 161; fi
+  if quic_varint_width(62) != 1 do return 162; fi
+  if quic_varint_width(63) != 1 do return 163; fi
+  return 0;
+}
+
+fnc check_width_2(): int {
+  if quic_varint_width(64) != 2 do return 164; fi
+  if quic_varint_width(65) != 2 do return 165; fi
+  if quic_varint_width(66) != 2 do return 166; fi
+  if quic_varint_width(67) != 2 do return 167; fi
+  if quic_varint_width(68) != 2 do return 168; fi
+  if quic_varint_width(69) != 2 do return 169; fi
+  if quic_varint_width(70) != 2 do return 170; fi
+  if quic_varint_width(71) != 2 do return 171; fi
+  if quic_varint_width(72) != 2 do return 172; fi
+  if quic_varint_width(73) != 2 do return 173; fi
+  if quic_varint_width(74) != 2 do return 174; fi
+  if quic_varint_width(75) != 2 do return 175; fi
+  if quic_varint_width(76) != 2 do return 176; fi
+  if quic_varint_width(77) != 2 do return 177; fi
+  if quic_varint_width(78) != 2 do return 178; fi
+  if quic_varint_width(79) != 2 do return 179; fi
+  if quic_varint_width(80) != 2 do return 180; fi
+  if quic_varint_width(81) != 2 do return 181; fi
+  if quic_varint_width(82) != 2 do return 182; fi
+  if quic_varint_width(83) != 2 do return 183; fi
+  if quic_varint_width(84) != 2 do return 184; fi
+  if quic_varint_width(85) != 2 do return 185; fi
+  if quic_varint_width(86) != 2 do return 186; fi
+  if quic_varint_width(87) != 2 do return 187; fi
+  if quic_varint_width(88) != 2 do return 188; fi
+  if quic_varint_width(89) != 2 do return 189; fi
+  if quic_varint_width(90) != 2 do return 190; fi
+  if quic_varint_width(91) != 2 do return 191; fi
+  if quic_varint_width(92) != 2 do return 192; fi
+  if quic_varint_width(93) != 2 do return 193; fi
+  if quic_varint_width(94) != 2 do return 194; fi
+  if quic_varint_width(95) != 2 do return 195; fi
+  if quic_varint_width(96) != 2 do return 196; fi
+  if quic_varint_width(97) != 2 do return 197; fi
+  if quic_varint_width(98) != 2 do return 198; fi
+  if quic_varint_width(99) != 2 do return 199; fi
+  if quic_varint_width(100) != 2 do return 200; fi
+  if quic_varint_width(101) != 2 do return 201; fi
+  if quic_varint_width(102) != 2 do return 202; fi
+  if quic_varint_width(103) != 2 do return 203; fi
+  if quic_varint_width(104) != 2 do return 204; fi
+  if quic_varint_width(105) != 2 do return 205; fi
+  if quic_varint_width(106) != 2 do return 206; fi
+  if quic_varint_width(107) != 2 do return 207; fi
+  if quic_varint_width(108) != 2 do return 208; fi
+  if quic_varint_width(109) != 2 do return 209; fi
+  if quic_varint_width(110) != 2 do return 210; fi
+  if quic_varint_width(111) != 2 do return 211; fi
+  if quic_varint_width(112) != 2 do return 212; fi
+  if quic_varint_width(113) != 2 do return 213; fi
+  if quic_varint_width(114) != 2 do return 214; fi
+  if quic_varint_width(115) != 2 do return 215; fi
+  if quic_varint_width(116) != 2 do return 216; fi
+  if quic_varint_width(117) != 2 do return 217; fi
+  if quic_varint_width(118) != 2 do return 218; fi
+  if quic_varint_width(119) != 2 do return 219; fi
+  if quic_varint_width(120) != 2 do return 220; fi
+  if quic_varint_width(121) != 2 do return 221; fi
+  if quic_varint_width(122) != 2 do return 222; fi
+  if quic_varint_width(123) != 2 do return 223; fi
+  if quic_varint_width(124) != 2 do return 224; fi
+  if quic_varint_width(125) != 2 do return 225; fi
+  if quic_varint_width(126) != 2 do return 226; fi
+  if quic_varint_width(127) != 2 do return 227; fi
+  return 0;
+}
+
+fnc check_width_4(): int {
+  if quic_varint_width(128) != 4 do return 228; fi
+  if quic_varint_width(129) != 4 do return 229; fi
+  if quic_varint_width(130) != 4 do return 230; fi
+  if quic_varint_width(131) != 4 do return 231; fi
+  if quic_varint_width(132) != 4 do return 232; fi
+  if quic_varint_width(133) != 4 do return 233; fi
+  if quic_varint_width(134) != 4 do return 234; fi
+  if quic_varint_width(135) != 4 do return 235; fi
+  if quic_varint_width(136) != 4 do return 236; fi
+  if quic_varint_width(137) != 4 do return 237; fi
+  if quic_varint_width(138) != 4 do return 238; fi
+  if quic_varint_width(139) != 4 do return 239; fi
+  if quic_varint_width(140) != 4 do return 240; fi
+  if quic_varint_width(141) != 4 do return 241; fi
+  if quic_varint_width(142) != 4 do return 242; fi
+  if quic_varint_width(143) != 4 do return 243; fi
+  if quic_varint_width(144) != 4 do return 244; fi
+  if quic_varint_width(145) != 4 do return 245; fi
+  if quic_varint_width(146) != 4 do return 246; fi
+  if quic_varint_width(147) != 4 do return 247; fi
+  if quic_varint_width(148) != 4 do return 248; fi
+  if quic_varint_width(149) != 4 do return 249; fi
+  if quic_varint_width(150) != 4 do return 250; fi
+  if quic_varint_width(151) != 4 do return 251; fi
+  if quic_varint_width(152) != 4 do return 252; fi
+  if quic_varint_width(153) != 4 do return 253; fi
+  if quic_varint_width(154) != 4 do return 254; fi
+  if quic_varint_width(155) != 4 do return 255; fi
+  if quic_varint_width(156) != 4 do return 256; fi
+  if quic_varint_width(157) != 4 do return 257; fi
+  if quic_varint_width(158) != 4 do return 258; fi
+  if quic_varint_width(159) != 4 do return 259; fi
+  if quic_varint_width(160) != 4 do return 260; fi
+  if quic_varint_width(161) != 4 do return 261; fi
+  if quic_varint_width(162) != 4 do return 262; fi
+  if quic_varint_width(163) != 4 do return 263; fi
+  if quic_varint_width(164) != 4 do return 264; fi
+  if quic_varint_width(165) != 4 do return 265; fi
+  if quic_varint_width(166) != 4 do return 266; fi
+  if quic_varint_width(167) != 4 do return 267; fi
+  if quic_varint_width(168) != 4 do return 268; fi
+  if quic_varint_width(169) != 4 do return 269; fi
+  if quic_varint_width(170) != 4 do return 270; fi
+  if quic_varint_width(171) != 4 do return 271; fi
+  if quic_varint_width(172) != 4 do return 272; fi
+  if quic_varint_width(173) != 4 do return 273; fi
+  if quic_varint_width(174) != 4 do return 274; fi
+  if quic_varint_width(175) != 4 do return 275; fi
+  if quic_varint_width(176) != 4 do return 276; fi
+  if quic_varint_width(177) != 4 do return 277; fi
+  if quic_varint_width(178) != 4 do return 278; fi
+  if quic_varint_width(179) != 4 do return 279; fi
+  if quic_varint_width(180) != 4 do return 280; fi
+  if quic_varint_width(181) != 4 do return 281; fi
+  if quic_varint_width(182) != 4 do return 282; fi
+  if quic_varint_width(183) != 4 do return 283; fi
+  if quic_varint_width(184) != 4 do return 284; fi
+  if quic_varint_width(185) != 4 do return 285; fi
+  if quic_varint_width(186) != 4 do return 286; fi
+  if quic_varint_width(187) != 4 do return 287; fi
+  if quic_varint_width(188) != 4 do return 288; fi
+  if quic_varint_width(189) != 4 do return 289; fi
+  if quic_varint_width(190) != 4 do return 290; fi
+  if quic_varint_width(191) != 4 do return 291; fi
+  return 0;
+}
+
+fnc check_width_8(): int {
+  if quic_varint_width(192) != 8 do return 292; fi
+  if quic_varint_width(193) != 8 do return 293; fi
+  if quic_varint_width(194) != 8 do return 294; fi
+  if quic_varint_width(195) != 8 do return 295; fi
+  if quic_varint_width(196) != 8 do return 296; fi
+  if quic_varint_width(197) != 8 do return 297; fi
+  if quic_varint_width(198) != 8 do return 298; fi
+  if quic_varint_width(199) != 8 do return 299; fi
+  if quic_varint_width(200) != 8 do return 300; fi
+  if quic_varint_width(201) != 8 do return 301; fi
+  if quic_varint_width(202) != 8 do return 302; fi
+  if quic_varint_width(203) != 8 do return 303; fi
+  if quic_varint_width(204) != 8 do return 304; fi
+  if quic_varint_width(205) != 8 do return 305; fi
+  if quic_varint_width(206) != 8 do return 306; fi
+  if quic_varint_width(207) != 8 do return 307; fi
+  if quic_varint_width(208) != 8 do return 308; fi
+  if quic_varint_width(209) != 8 do return 309; fi
+  if quic_varint_width(210) != 8 do return 310; fi
+  if quic_varint_width(211) != 8 do return 311; fi
+  if quic_varint_width(212) != 8 do return 312; fi
+  if quic_varint_width(213) != 8 do return 313; fi
+  if quic_varint_width(214) != 8 do return 314; fi
+  if quic_varint_width(215) != 8 do return 315; fi
+  if quic_varint_width(216) != 8 do return 316; fi
+  if quic_varint_width(217) != 8 do return 317; fi
+  if quic_varint_width(218) != 8 do return 318; fi
+  if quic_varint_width(219) != 8 do return 319; fi
+  if quic_varint_width(220) != 8 do return 320; fi
+  if quic_varint_width(221) != 8 do return 321; fi
+  if quic_varint_width(222) != 8 do return 322; fi
+  if quic_varint_width(223) != 8 do return 323; fi
+  if quic_varint_width(224) != 8 do return 324; fi
+  if quic_varint_width(225) != 8 do return 325; fi
+  if quic_varint_width(226) != 8 do return 326; fi
+  if quic_varint_width(227) != 8 do return 327; fi
+  if quic_varint_width(228) != 8 do return 328; fi
+  if quic_varint_width(229) != 8 do return 329; fi
+  if quic_varint_width(230) != 8 do return 330; fi
+  if quic_varint_width(231) != 8 do return 331; fi
+  if quic_varint_width(232) != 8 do return 332; fi
+  if quic_varint_width(233) != 8 do return 333; fi
+  if quic_varint_width(234) != 8 do return 334; fi
+  if quic_varint_width(235) != 8 do return 335; fi
+  if quic_varint_width(236) != 8 do return 336; fi
+  if quic_varint_width(237) != 8 do return 337; fi
+  if quic_varint_width(238) != 8 do return 338; fi
+  if quic_varint_width(239) != 8 do return 339; fi
+  if quic_varint_width(240) != 8 do return 340; fi
+  if quic_varint_width(241) != 8 do return 341; fi
+  if quic_varint_width(242) != 8 do return 342; fi
+  if quic_varint_width(243) != 8 do return 343; fi
+  if quic_varint_width(244) != 8 do return 344; fi
+  if quic_varint_width(245) != 8 do return 345; fi
+  if quic_varint_width(246) != 8 do return 346; fi
+  if quic_varint_width(247) != 8 do return 347; fi
+  if quic_varint_width(248) != 8 do return 348; fi
+  if quic_varint_width(249) != 8 do return 349; fi
+  if quic_varint_width(250) != 8 do return 350; fi
+  if quic_varint_width(251) != 8 do return 351; fi
+  if quic_varint_width(252) != 8 do return 352; fi
+  if quic_varint_width(253) != 8 do return 353; fi
+  if quic_varint_width(254) != 8 do return 354; fi
+  if quic_varint_width(255) != 8 do return 355; fi
+  return 0;
+}
+
+pub fnc main(): int {
+  let int result0 = check_width_1();
+  if result0 != 0 do return 1; fi
+  let int result1 = check_width_2();
+  if result1 != 0 do return 2; fi
+  let int result2 = check_width_4();
+  if result2 != 0 do return 3; fi
+  let int result3 = check_width_8();
+  if result3 != 0 do return 4; fi
+  if quic_varint_min_width(-1) != 0 do return 356; fi
+  if quic_varint_min_width(256) != 2 do return 357; fi
+  if quic_varint_min_width(999) != 2 do return 358; fi
+  if quic_varint_min_width(0) != 1 do return 359; fi
+  if quic_varint_min_width(63) != 1 do return 360; fi
+  if quic_varint_min_width(64) != 2 do return 361; fi
+  if quic_varint_min_width(16383) != 2 do return 362; fi
+  if quic_varint_min_width(16384) != 4 do return 363; fi
+  if quic_varint_min_width(1073741823) != 4 do return 364; fi
+  if quic_varint_min_width(1073741824) != 8 do return 365; fi
+  if quic_varint_min_width(4611686018427387903) != 8 do return 366; fi
+  if quic_varint_min_width(4611686018427387904) != 0 do return 367; fi
+  if quic_valid_octet(-1) != false do return 368; fi
+  if quic_valid_octet(0) != true do return 369; fi
+  if quic_valid_octet(255) != true do return 370; fi
+  if quic_valid_octet(256) != false do return 371; fi
+  if quic_varint_width(-1) != 0 do return 372; fi
+  if quic_varint_width(256) != 0 do return 373; fi
+  if quic_varint_decode_1(0) != 0 do return 374; fi
+  if quic_varint_decode_1(63) != 63 do return 375; fi
+  if quic_varint_decode_1(64) != -1 do return 376; fi
+  if quic_varint_decode_1(-1) != -1 do return 377; fi
+  if quic_varint_decode_2(64,0) != 0 do return 378; fi
+  if quic_varint_decode_2(64,37) != 37 do return 379; fi
+  if quic_varint_decode_2(127,255) != 16383 do return 380; fi
+  if quic_varint_decode_2(63,255) != -1 do return 381; fi
+  if quic_varint_decode_2(64,256) != -1 do return 382; fi
+  if quic_varint_decode_2(64,-1) != -1 do return 383; fi
+  if quic_varint_decode_4(128,0,0,0) != 0 do return 384; fi
+  if quic_varint_decode_4(128,0,0,37) != 37 do return 385; fi
+  if quic_varint_decode_4(191,255,255,255) != 1073741823 do return 386; fi
+  if quic_varint_decode_4(128,-1,0,0) != -1 do return 387; fi
+  if quic_varint_decode_4(128,0,256,0) != -1 do return 388; fi
+  if quic_varint_decode_4(128,0,0,256) != -1 do return 389; fi
+  if quic_varint_decode_4(64,0,0,0) != -1 do return 390; fi
+  if quic_varint_decode_8(192,0,0,0,0,0,0,0) != 0 do return 391; fi
+  if quic_varint_decode_8(192,0,0,0,0,0,0,37) != 37 do return 392; fi
+  if quic_varint_decode_8(255,255,255,255,255,255,255,255) != 4611686018427387903 do return 393; fi
+  if quic_varint_decode_8(192,0,0,0,0,0,0,256) != -1 do return 394; fi
+  if quic_varint_decode_8(192,0,0,-1,0,0,0,0) != -1 do return 395; fi
+  if quic_varint_decode_8(192,0,0,0,256,0,0,0) != -1 do return 396; fi
+  if quic_varint_decode_8(191,0,0,0,0,0,0,0) != -1 do return 397; fi
+  if quic_varint_can_read(0,0) != false do return 398; fi
+  if quic_varint_can_read(0,1) != true do return 399; fi
+  if quic_varint_can_read(64,1) != false do return 400; fi
+  if quic_varint_can_read(64,2) != true do return 401; fi
+  if quic_varint_can_read(128,3) != false do return 402; fi
+  if quic_varint_can_read(128,4) != true do return 403; fi
+  if quic_varint_can_read(192,7) != false do return 404; fi
+  if quic_varint_can_read(192,8) != true do return 405; fi
+  if quic_varint_can_read(192,-1) != false do return 406; fi
+  if quic_varint_can_read(-1,100) != false do return 407; fi
+  return 42;
+}
