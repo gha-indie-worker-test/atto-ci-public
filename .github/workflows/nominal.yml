@@ -1,0 +1,51 @@
+name: LLVM nominal compiler
+on:
+  push:
+    branches: ["mirror/llvm-nominal"]
+permissions:
+  contents: read
+jobs:
+  nominal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 551ab8b216f92c717e083e9f4bbc3ec8b9d422ae, persist-credentials: false }
+      - run: |
+          test "$(git rev-parse HEAD)" = 551ab8b216f92c717e083e9f4bbc3ec8b9d422ae
+          python3 frontend/nominal_shared/tools/check_upstream_delta.py
+          python3 tests/test_nominal_upstream_delta.py
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          sudo apt-get update && sudo apt-get install -y clang
+      - run: cargo +1.97.0 test --locked --manifest-path frontend/nominal_shared/Cargo.toml
+      - run: |
+          cargo +1.97.0 build --locked --manifest-path nominal-compiler/Cargo.toml --bins
+          cargo +1.97.0 test --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm --test nominal_inverted --test nominal_function_values
+      - run: python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm
+  shared-library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 551ab8b216f92c717e083e9f4bbc3ec8b9d422ae, persist-credentials: false }
+      - name: Run the shared library's guest programs and compare with the recorded results
+        env:
+          COMMON_COMMIT: 56bf32b8e33abef572692afa68262f217c5f7c6f
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/common"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/common" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git "$COMMON_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/common" rev-parse FETCH_HEAD)" = "$COMMON_COMMIT"
+          git -C "$RUNNER_TEMP/common" checkout -q FETCH_HEAD
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          clang --version | head -1
+          cargo +1.97.0 build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/scripts/compile-nominal-aot.sh $PWD/nominal-compiler/target/release/atto-llvm"
+          cd "$RUNNER_TEMP/common"
+          cargo +1.97.0 build --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          guests="$RUNNER_TEMP/guests/release/atto-guests"
+          "$guests" run --backend cranelift --compiler "$compiler" --revision 551ab8b216f92c717e083e9f4bbc3ec8b9d422ae --jobs 4 --timeout 120 --out "$RUNNER_TEMP/llvm-nominal.tsv"
+          "$guests" gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results "$RUNNER_TEMP/llvm-nominal.tsv"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: results, path: "${{ runner.temp }}/llvm-nominal.tsv", retention-days: 3 }
