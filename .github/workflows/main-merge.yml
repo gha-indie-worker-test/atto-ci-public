@@ -1,10 +1,10 @@
-name: exception-control on main 522ed91ac e2c3d4d35
+name: exception-control on main 089bdc798 c7ef6e918
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: 522ed91ac18e48f61529e0d5762ed64c9f39f579
-  LL_SHA: e2c3d4d3562924c68d33d4fd478b2a74d3d76309
+  CL_SHA: 089bdc7985f3bf08f7e39708c2a1967168ec2ad8
+  LL_SHA: c7ef6e918d32724d5dc5e95f94bc839614fc8464
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
@@ -18,9 +18,9 @@ jobs:
         part: [exc-cranelift, exc-llvm, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, runtime]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 522ed91ac18e48f61529e0d5762ed64c9f39f579, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 089bdc7985f3bf08f7e39708c2a1967168ec2ad8, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: e2c3d4d3562924c68d33d4fd478b2a74d3d76309, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: c7ef6e918d32724d5dc5e95f94bc839614fc8464, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -51,23 +51,24 @@ jobs:
       matrix: { part: [actors, language, library] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "e2c3d4d3562924c68d33d4fd478b2a74d3d76309", persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: "c7ef6e918d32724d5dc5e95f94bc839614fc8464", persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "522ed91ac18e48f61529e0d5762ed64c9f39f579", path: _cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: "089bdc7985f3bf08f7e39708c2a1967168ec2ad8", path: _cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, ref: "bb1db5dae02b37a1f02fcd45ee1e609fc8522679", path: _common, persist-credentials: false }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev zlib1g-dev
       - name: Build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "e2c3d4d3562924c68d33d4fd478b2a74d3d76309"
+          test "$(git rev-parse HEAD)" = "c7ef6e918d32724d5dc5e95f94bc839614fc8464"
           cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bins
           L=$(find nominal-compiler/target target -name atto-llvm -path "*debug/atto-llvm" 2>/dev/null | head -1 || true); test -x "$L"
           echo "ATTO_LLVM=$(realpath "$L")" >> "$GITHUB_ENV"
           mkdir -p xt/src xt/tests/support
           cp _cranelift/tests/support/nominal_guest.rs xt/tests/support/
           cp _cranelift/tests/nominal_*.rs xt/tests/
-          rm xt/tests/nominal_index.rs xt/tests/nominal_coverage.rs xt/tests/nominal_profile.rs # LLVM has no index command, coverage or call counts
+          mkdir xt/tests/fixtures; cp -r _cranelift/tests/fixtures/inverted-v1 xt/tests/fixtures/
+          rm xt/tests/nominal_function_values.rs xt/tests/nominal_held_calls.rs xt/tests/nominal_actor_coverage.rs xt/tests/nominal_index.rs xt/tests/nominal_coverage.rs xt/tests/nominal_profile.rs # LLVM has its own copies of the first two and no index command, coverage or call counts
           cat > xt/Cargo.toml <<'T'
           [package]
           name = "xt"
@@ -113,7 +114,7 @@ jobs:
           for s in 0 1; do ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/rt$s" node tests/general_actor_upgrade_v1.mjs --compiler "$ATTO_LLVM" --sanitize $s; done
       - name: Cranelift's language tests on LLVM
         if: matrix.part == 'language'
-        run: cargo test --manifest-path xt/Cargo.toml --no-fail-fast
+        run: cargo test --manifest-path xt/Cargo.toml --no-fail-fast && cargo test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml --test nominal_inverted --test nominal_function_values --test nominal_held_calls
       - name: Shared library programs on LLVM
         if: matrix.part == 'library'
         run: |
@@ -130,7 +131,7 @@ jobs:
       matrix: { shard: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: e2c3d4d3562924c68d33d4fd478b2a74d3d76309, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: c7ef6e918d32724d5dc5e95f94bc839614fc8464, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 ninja-build
       - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > /dev/null && cmake --build build --parallel 4 -- -k 0 | tail -3
       - run: |
