@@ -1,0 +1,39 @@
+name: java-loop bf5effc0
+on: {push: {branches: ["mirror/java-loop-bf5effc0"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.java", SHA: "bf5effc0f4680199f5cb1089ff4f8e4e47dec10a"}
+jobs:
+  loop:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [66c4f0181a29649f3a1bdcab58a046e4f2b20070, bf5effc0f4680199f5cb1089ff4f8e4e47dec10a]
+        test: [dev.oreslang.runtime.ActorInstanceMailTest, dev.oreslang.IsolatedActorTaskCarrierGuestTest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "${{ matrix.ref }}" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {distribution: temurin, java-version: '25'}
+      - name: Repeat one test class on a busy machine
+        run: |
+          mvn -B -q -DskipTests test-compile
+          mvn -B -q dependency:build-classpath -Dmdep.outputFile=cp.txt -Dmdep.includeScope=test
+          mvn -B -q dependency:copy -Dartifact=org.junit.platform:junit-platform-launcher:1.11.4 -DoutputDirectory=lib
+          mkdir -p loop; cat > loop/LoopTest.java <<'J'
+          import org.junit.platform.launcher.core.*; import org.junit.platform.launcher.listeners.*; import static org.junit.platform.engine.discovery.DiscoverySelectors.*;
+          public class LoopTest { public static void main(String[] a) { int n=Integer.parseInt(a[1]), bad=0; long end=System.nanoTime()+Long.parseLong(a[2])*1000000000L; int i=0;
+           for(;i<n && System.nanoTime()<end;i++){ var l=new SummaryGeneratingListener(); var b=LauncherDiscoveryRequestBuilder.request(); b.selectors(a[0].contains("#")?selectMethod(a[0]):selectClass(a[0]));
+            LauncherFactory.create().execute(b.build(), l); var s=l.getSummary(); if(s.getTestsFoundCount()==0) throw new Error("no tests"); if(s.getTotalFailureCount()>0){bad++; s.getFailures().forEach(f->System.out.println("FAIL "+f.getTestIdentifier().getDisplayName()+" "+f.getException()));}}
+           System.out.println("LOOP "+a[0]+" rounds="+i+" bad="+bad); System.exit(0);} }
+          J
+          CP="loop:target/classes:target/test-classes:lib/junit-platform-launcher-1.11.4.jar:$(cat cp.txt)"
+          javac -d loop -cp "$CP" loop/LoopTest.java
+          for i in 1 2 3 4 5 6 7 8; do yes > /dev/null & done
+          for k in 1 2; do timeout 560 java --enable-native-access=ALL-UNNAMED -cp "$CP" LoopTest ${{ matrix.test }} 100000 480 > out$k 2>&1 & p="$p $!"; done; wait $p || true
+          grep -ahE "^(LOOP|FAIL)" out1 out2 | cut -c1-260 | sort | uniq -c | sort -rn | sed 's/^/RESULT /'
+          grep -q LOOP out1 && grep -q LOOP out2
