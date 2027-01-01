@@ -1,0 +1,46 @@
+name: .NET owned stdio capacity (host-only)
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/BufferedStdioAdmission.cs'
+      - 'verification/BufferedStdioAdmissionProbe/**'
+      - '.github/workflows/stdio-owned-admission-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: stdio-owned-admission-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head and source tree
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          git hash-object runtime/Ores.Net.Runtime/BufferedStdioAdmission.cs verification/BufferedStdioAdmissionProbe/Program.cs
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute managed and NativeAOT host corpus
+        run: |
+          set -euo pipefail
+          project=verification/BufferedStdioAdmissionProbe/BufferedStdioAdmissionProbe.csproj
+          dotnet --version
+          dotnet run --project "$project" -c Release | tee "$RUNNER_TEMP/managed.log"
+          grep '^NET_STDIO_OWNED_CAPACITY_PASS histories=8232 probes=24696 ' "$RUNNER_TEMP/managed.log"
+          dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          "$RUNNER_TEMP/native/BufferedStdioAdmissionProbe" | tee "$RUNNER_TEMP/native.log"
+          grep '^NET_STDIO_OWNED_CAPACITY_PASS histories=8232 probes=24696 ' "$RUNNER_TEMP/native.log"
+          diff <(grep '^NET_STDIO_OWNED_CAPACITY_PASS ' "$RUNNER_TEMP/managed.log") <(grep '^NET_STDIO_OWNED_CAPACITY_PASS ' "$RUNNER_TEMP/native.log")

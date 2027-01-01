@@ -1,0 +1,34 @@
+name: Weighted checkpoint reference parity
+on:
+  pull_request:
+    paths:
+      - 'verification/weighted-checkpoint-certificate-v1/Program.cs'
+      - 'verification/weighted-checkpoint-certificate-v1/Weighted.csproj'
+      - '.github/workflows/weighted-checkpoint-reference-parity.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: weighted-checkpoint-reference-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require local repository head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute weighted reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          dotnet run -c Release --project verification/weighted-checkpoint-certificate-v1/Weighted.csproj

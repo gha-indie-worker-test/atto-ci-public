@@ -1,0 +1,112 @@
+name: Bounded typed rethrow native qualification
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'host/**'
+      - 'scripts/publish-linux.sh'
+      - '.github/workflows/bounded-typed-rethrow.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: bounded-typed-rethrow-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Execute unchanged native guest corpus and rejection controls
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          fixture="$RUNNER_TEMP/recovery-corpus"
+          git init -q "$fixture"
+          git -C "$fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$fixture" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$fixture" rev-parse HEAD)" = 9b092f4281961405e9e1a872f73b35101ca471c8
+          test "$(git -C "$fixture" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          git -C "$fixture" fsck --full
+          dir="$fixture/fixtures/nested-typed-recovery/v3"
+          test "$(git hash-object "$dir/expected.tsv")" = 83ee26c95723a519f9d4a1a2e6c7cd779624da8d
+          count=0
+          while IFS=$'\t' read -r label category expected; do
+            if [[ "$label" == case ]]; then continue; fi
+            out="artifacts/bounded-rethrow-$label"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$dir/$label.atto" "$out" --structured
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            rc=0
+            timeout 30 "$app" > "$RUNNER_TEMP/guest.out" 2> "$RUNNER_TEMP/guest.err" || rc=$?
+            if [[ "$category" == ok ]]; then
+              test "$rc" = 0
+              test ! -s "$RUNNER_TEMP/guest.err"
+              printf '%s\n' "$expected" | diff - "$RUNNER_TEMP/guest.out"
+            else
+              test "$category" = divide-zero
+              test "$rc" = 70
+              test ! -s "$RUNNER_TEMP/guest.out"
+              printf '%s\n' 'Oreslang division by zero' | diff - "$RUNNER_TEMP/guest.err"
+            fi
+            echo "NET_NESTED_V3_PASS $label status=$rc"
+            count=$((count+1))
+          done < "$dir/expected.tsv"
+          test "$count" = 10
+          compiler="$PWD/artifacts/compiler/linux-x64/oresnet"
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s\n' 'pub fnc main():int{try{return 9223372036854775807+1;}catch(e){if e is type ArithmeticOverflowError{return 73;}else{return 99;}fi}finally{}}' > "$work/unmatched.atto"
+          printf '%s\n' 'pub fnc main():int{try{return 9223372036854775807+1;}catch(e){if e is type ArithmeticOverflowError{return 73;}else{throw other;}}finally{}}' > "$work/wrong-binding.atto"
+          printf '%s\n' 'pub fnc main():int{try{return 9223372036854775807+1;}catch(e){if e is type Error{return 73;}else{throw e;}}finally{}}' > "$work/general-error.atto"
+          printf '%s\n' 'pub fnc main():int{try{return 9223372036854775807+1;}catch(e){if e is type ArithmeticOverflowError{return -(-7);}else{throw e;}}finally{}}' > "$work/arbitrary-handler.atto"
+          for label in unmatched wrong-binding general-error arbitrary-handler; do
+            rc=0
+            "$compiler" compile-structured "$work/$label.atto" --out "$work/OresGenerated.dll" > "$work/out" 2> "$work/err" || rc=$?
+            test "$rc" = 1
+            test ! -e "$work/OresGenerated.dll"
+            test -s "$work/err"
+            cat "$work/err"
+            case "$label" in
+              unmatched) grep -Fi 'throw' "$work/err" ;;
+              wrong-binding) grep -F 'Error mismatch must rethrow the caught binding' "$work/err" ;;
+              general-error) grep -F 'supports only ArithmeticOverflowError' "$work/err" ;;
+              arbitrary-handler) grep -F 'Error type-match return must be integer literal' "$work/err" ;;
+            esac
+            echo "NET_RETHROW_DENIED $label"
+          done
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'NET_BOUNDED_RETHROW_PASS native_cases=10 negative_cases=4'
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute managed compiler regression suite
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release
+          git diff --exit-code HEAD --

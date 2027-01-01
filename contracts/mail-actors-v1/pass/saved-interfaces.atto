@@ -1,0 +1,78 @@
+// Interface values that a receive keeps across waits: alone, changed after a
+// wait, and inside other values.
+define pub interface Named as
+  name(): String;
+end
+define pub interface Counter extends Named as
+  add(mut self)(int by): void;
+  total(): int;
+end
+define pub interface Source<T> as
+  get(): T;
+end
+define class Plain implements Counter as
+  pub let int count;
+  pub mtd name(): String { return "plain"; }
+  pub mtd add(mut self)(int by): void { self.count = self.count + by; }
+  pub mtd total(): int { return self.count; }
+end
+define class Labelled implements Counter as
+  pub val String label;
+  pub let int count;
+  pub val Option<int> limit;
+  pub mtd name(): String { return self.label; }
+  pub mtd add(mut self)(int by): void { self.count = self.count + by * 2; }
+  pub mtd total(): int { return self.count; }
+end
+define class Fixed implements Source<int>, Named as
+  pub val int number;
+  pub mtd get(): int { return self.number; }
+  pub mtd name(): String { return "fixed"; }
+end
+// A value of this interface can be of a generic class, so it stays where it is.
+define pub interface Held as
+  size(): int;
+end
+define pub interface Packed<T> extends Held as
+  item_of(): T;
+end
+define class Box<T> implements Packed<T> as
+  pub val T item;
+  pub mtd size(): int { return 1; }
+  pub mtd item_of(): T { return copy! self.item; }
+end
+define class Job as
+  pub val int number;
+  pub val Named owner;
+end
+fnc counter(int n): Counter {
+  if (n eq 1) { return new Plain(n); }
+  return new Labelled("é" + to_string(n), n, Some(n));
+}
+fnc named(int n): Named {
+  if (n eq 1) { return new Fixed(n); }
+  return new Labelled("sub" + to_string(n), n, None);
+}
+define serial actor Worker as
+  susp receive(ActorMail<int> mail): void {
+    val int n = mail.value;
+    let mut Counter one = counter(n);
+    val Named other = named(n);
+    val Source<int> source = new Fixed(n * 7);
+    val Held held = new Box<String>("x");
+    val Option<Named> maybe = Some(named(n));
+    val Job job = new Job(n, named(n));
+    one.add(1);
+    await process.sleep_async(1);
+    one.add(10);
+    await process.sleep_async(1);
+    stdio.println(one.name() + " " + to_string(one.total()) + other.name() + to_string(source.get()) + to_string(held.size()));
+    await process.sleep_async(1);
+    stdio.println(to_string(maybe.is_some()) + job.owner.name());
+  }
+end
+pub susp fnc main(): int {
+  val worker = spawn Worker();
+  worker.send(1); worker.send(2);
+  return 0;
+}

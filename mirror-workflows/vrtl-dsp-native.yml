@@ -1,0 +1,50 @@
+name: Exact Atto DSP Native AOT guest
+on:
+  pull_request:
+    paths:
+      - 'contracts/atto-parity-v1/vrtl_dsp.atto'
+      - 'contracts/atto-parity-v1/vrtl_dsp_const_set.atto'
+      - 'contracts/atto-parity-v1/vrtl_dsp_complete_main.atto'
+      - 'scripts/test_vrtl_dsp_native.sh'
+      - '.github/workflows/vrtl-dsp-native.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: vrtl-dsp-native-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and both fixture identities
+        id: identity
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test "$(git hash-object --no-filters contracts/atto-parity-v1/vrtl_dsp.atto)" = "db4f9b451b28dfe5bfb3383febd05d37999dc0db"
+          test "$(git hash-object --no-filters contracts/atto-parity-v1/vrtl_dsp_const_set.atto)" = "82383c52ee509a95df805c33d498d3dc2f4b6a7c"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Native AOT build dependencies
+        id: dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev binutils
+          dotnet --version
+      - name: Execute canonical const-set DSP and quotient matrix
+        run: bash scripts/test_vrtl_dsp_native.sh canonical
+      - name: Execute historical DSP independently
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.dependencies.outcome == 'success' }}
+        run: bash scripts/test_vrtl_dsp_native.sh historical

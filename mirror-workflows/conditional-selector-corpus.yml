@@ -1,0 +1,86 @@
+name: Shared signed conditional selector CIL and NativeAOT parity
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler.Core/**'
+      - 'verification/ConditionalReturn/SelectorCorpus/**'
+      - 'verification/IfnotNativeAot/Emitter/**'
+      - '.github/workflows/conditional-selector-corpus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: conditional-selector-corpus-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  managed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact-head managed CIL corpus
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+          root=verification/ConditionalReturn/SelectorCorpus
+          test "$(git hash-object "$root/conditional-return-selector-corpus.mjs")" = f65c58970c2e23335c03660e8fe96a0bf2b94b58
+          test "$(git hash-object "$root/conditional-return-selector-corpus.test.mjs")" = e297d03f3c71e6ede5f64e1f1d69fe65dcaf1b70
+          node --test "$root/conditional-return-selector-corpus.test.mjs"
+          node "$root/prepare.mjs" "$RUNNER_TEMP/selector"
+          dotnet run -c Release --project "$root/Managed/Managed.csproj" -- "$RUNNER_TEMP/selector/cases.json"
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [length-1-probe-0, length-2-probe-1, length-64-probe-3, length-64-probe-4]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+      - name: Emit real CIL, statically link and execute full-width return
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          CASE_ID: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+          root=verification/ConditionalReturn/SelectorCorpus
+          test "$(git hash-object "$root/conditional-return-selector-corpus.mjs")" = f65c58970c2e23335c03660e8fe96a0bf2b94b58
+          node "$root/prepare.mjs" "$RUNNER_TEMP/selector" "$CASE_ID"
+          output="$PWD/verification/IfnotNativeAot/generated/OresGenerated.dll"
+          dotnet run -c Release --project verification/IfnotNativeAot/Emitter/Emitter.csproj -- "$RUNNER_TEMP/selector/case.atto" "$output" --conditional-return
+          test -s "$output"
+          dotnet publish "$root/Native/Native.csproj" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          sha256sum "$output" "$RUNNER_TEMP/native/Native"
+          timeout --signal=TERM --kill-after=1s 5s "$RUNNER_TEMP/native/Native" > "$RUNNER_TEMP/actual.txt"
+          diff -u "$RUNNER_TEMP/selector/expected.txt" "$RUNNER_TEMP/actual.txt"
+          echo "NATIVE_SELECTOR_GUEST_EXECUTED case=$CASE_ID return=$(cat "$RUNNER_TEMP/actual.txt")"
