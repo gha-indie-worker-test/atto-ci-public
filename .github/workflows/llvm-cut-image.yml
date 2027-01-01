@@ -1,0 +1,67 @@
+name: llvm cut-short images
+on:
+  push:
+    branches: ["mirror/llvm-cut-image"]
+permissions:
+  contents: read
+env:
+  SHA: 1768b8ab58b13a945c37d58b7169f777f8885b34
+  NO_CHECK: 's/static inline int atto_elf_is_cut_short_v1\(.*?\n\}\n/static inline int atto_elf_is_cut_short_v1(const uint8_t* f, size_t n) { (void)f; (void)n; return 0; }\n/s'
+jobs:
+  tenant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 1768b8ab58b13a945c37d58b7169f777f8885b34, persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SHA"
+          R=src/main/cpp; L=$R/oreslang/runtime/TenantVmGuestLoader.cpp; W="-Wall -Wextra -Wpedantic -Werror -I$R"
+          for cc in gcc clang; do x=${cc/gcc/g++}; x=${x/clang/clang++}
+            $cc -std=c11 $W -shared -fPIC tests/tenant-vm/artifact_key_guest.c -o $RUNNER_TEMP/g.so
+            $x -std=c++17 $W -fsanitize=address,undefined tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/san && $RUNNER_TEMP/san $RUNNER_TEMP/g.so
+            $x -std=c++17 $W tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/k && $RUNNER_TEMP/k $RUNNER_TEMP/g.so
+          done
+          perl -0pi -e "$NO_CHECK" $R/oreslang/runtime/AttoElfWholeV1.h
+          git diff --stat | grep -q AttoElfWholeV1
+          g++ -std=c++17 $W tests/tenant-vm/artifact_key_test.cpp $L -ldl -o $RUNNER_TEMP/old
+          rc=0; $RUNNER_TEMP/old $RUNNER_TEMP/g.so || rc=$?; echo "WITHOUT_CHECK exit=$rc (135 = SIGBUS)"; test $rc -ne 0
+  tenant-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 1768b8ab58b13a945c37d58b7169f777f8885b34, persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y -qq clang cmake ninja-build libssl-dev
+          CC=clang CXX=clang++ cmake -G Ninja -S tests/tenant-vm -B b && cmake --build b && ctest --test-dir b --output-on-failure -j2
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 1768b8ab58b13a945c37d58b7169f777f8885b34, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SHA"
+          sudo apt-get update -qq; sudo apt-get install -y -qq clang llvm-dev cmake ninja-build
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+      - name: Hot deploy and migration gates
+        run: |
+          set -euo pipefail
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/_common"
+          for f in receive on_message; do for o in 0 2; do ( ATTO_GATE_FORM=$f ATTO_GATE_OPTS=$o scripts/test-atto-actor-hot-deploy-v1.sh > g-$f-$o.log 2>&1; echo $? > g-$f-$o.rc ) & done; done
+          scripts/test-atto-actor-migration-v1.sh > g-mig.log 2>&1 && echo 0 > g-mig.rc || echo 1 > g-mig.rc
+          wait; for r in g-*.rc; do echo "$r $(cat $r)"; tail -2 ${r%.rc}.log; done; grep -h ATTO_IMAGE_DIGEST g-*.log
+          test "$(cat g-*.rc | sort -u)" = 0
+      - name: The same test without the check
+        run: |
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang
+          perl -0pi -e "$NO_CHECK" src/main/cpp/oreslang/runtime/AttoElfWholeV1.h
+          rc=0; ATTO_GATE_FORM=receive ATTO_GATE_OPTS=0 scripts/test-atto-actor-hot-deploy-v1.sh > old.log 2>&1 || rc=$?; tail -25 old.log; echo "WITHOUT_CHECK exit=$rc"; test $rc -ne 0
