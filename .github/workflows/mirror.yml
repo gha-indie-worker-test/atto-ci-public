@@ -1,0 +1,18 @@
+name: replay of atto-source.rs workflows
+on: [push]
+permissions: {contents: read}
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3, 4, 5, 6, 7]}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - run: |
+          git clone -q --no-tags --depth 1 https://github.com/atto-lang/atto-source.rs.git /home/runner/src
+          cd /home/runner/src && git fetch -q --depth 1 origin 142add10a71ce4cd54073c1f9ee20faa37e6fbd3 && git checkout -qf 142add10a71ce4cd54073c1f9ee20faa37e6fbd3
+          node "$GITHUB_WORKSPACE/run.mjs" "$GITHUB_WORKSPACE/plan.json" /home/runner/src ${{ matrix.shard }} 8 
+        env: {SRC_SHA: 142add10a71ce4cd54073c1f9ee20faa37e6fbd3, BUDGET_MIN: 120}
