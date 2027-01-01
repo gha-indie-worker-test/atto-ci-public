@@ -1,0 +1,24 @@
+// Check the range before storing a wide integer in 32 bits. An unchecked store would change its value.
+// Expect 2147483647. Try replacing `extra = 0` with `extra = 1` to get -1.
+// Numbers • checked narrowing
+fnc to_i32(int value): Option<int> {
+  if value < -2147483648 || value > 2147483647 do return None; fi
+  return Some(value);
+}
+
+// This is what keeping only the low 32 bits would produce.
+fnc wrapped(int value): int {
+  val low = value & 4294967295;
+  if low > 2147483647 do return low - 4294967296; fi
+  return low;
+}
+
+pub fnc main(): int {
+  val extra = 0;
+  val wide = 2147483647 + extra;
+  stdio.println(wrapped(wide));
+  match to_i32(wide) over
+    on Some(value) -> { return value; }
+    on None -> { return -1; }
+  end
+}

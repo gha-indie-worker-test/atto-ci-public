@@ -1,0 +1,15 @@
+// PREVIEW ONLY: << writes, >> reads. Both operations can suspend and fail.
+// Check admission before reading. A closed channel can return Ok(None).
+// See atto-platform-conformance fixtures/io-unary/pass.
+pub susp fnc exchange(Channel<int> c): Result<Option<int>, IoError> using io, suspend {
+  match c << 42 over
+    on Ok() -> { return (c >>); }
+    on Err(error) -> { return Err(error); }
+  end
+}
+pub susp fnc main(): Result<Option<int>, IoError> using io, suspend {
+  match new Channel<int>(2) over
+    on Ok(ch) -> { return exchange(ch); }
+    on Err(error) -> { return Err(error); }
+  end
+}

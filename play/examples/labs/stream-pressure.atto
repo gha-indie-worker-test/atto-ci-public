@@ -1,0 +1,44 @@
+// Track queued bytes as a mutable value. Guards distinguish pausing from resuming.
+// Expect 4. Try replacing `queued - 4` with `queued - 5` to get 3.
+// atto-common-source@18dfa911 stdlib/std/stream_watermarks.atto
+// Shared AttoLang std source: stdlib/std/stream_watermarks.atto (atto-common-source).
+// Compilers pin and vendor it via vendor/atto-stdlib/lock.json; see docs/SHARED_STDLIB.md.
+// Hosted std backpressure decisions. The runtime enforces admission.
+pub fnc stream_should_pause(int queued_bytes, int high_watermark): bool {
+  if queued_bytes < 0 do return true; fi
+  if high_watermark <= 0 do return true; fi
+  return queued_bytes >= high_watermark;
+}
+
+pub fnc stream_may_resume(int queued_bytes, int low_watermark, int high_watermark): bool {
+  if queued_bytes < 0 do return false; fi
+  if low_watermark < 0 do return false; fi
+  if high_watermark <= 0 do return false; fi
+  if low_watermark >= high_watermark do return false; fi
+  return queued_bytes <= low_watermark;
+}
+
+pub fnc stream_can_accept(int queued_bytes, int incoming_bytes, int hard_limit): bool {
+  if queued_bytes < 0 do return false; fi
+  if incoming_bytes < 0 do return false; fi
+  if hard_limit < 0 do return false; fi
+  if queued_bytes > hard_limit do return false; fi
+  return incoming_bytes <= hard_limit - queued_bytes;
+}
+
+pub fnc main(): int {
+  val low = 4;
+  val high = 12;
+  val limit = 16;
+  let queued = 9;
+  guard stream_can_accept(queued, 5, limit) { return -1; }
+  set queued <- queued + 5;
+  guard stream_should_pause(queued, high) { return -2; }
+  guard !stream_can_accept(queued, 3, limit) { return -3; }
+  // Draining below the high watermark alone must not restart the producer.
+  set queued <- queued - 6;
+  guard !stream_may_resume(queued, low, high) { return -4; }
+  set queued <- queued - 4;
+  guard stream_may_resume(queued, low, high) { return -5; }
+  return queued;
+}

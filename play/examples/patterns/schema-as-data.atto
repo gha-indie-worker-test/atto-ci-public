@@ -1,0 +1,36 @@
+// DESIGN PATTERN — pinned browser guest
+// Schema as data / data contracts — Check form fields against rules stored as records. One validator handles every field and names the broken rule.
+// A new field needs a new rule and no new checking code.
+// Expect 2. Try replacing `check("age", age, 130, 35)` with `check("age", age, 40, 35)` to get 3.
+
+define record Rule as
+  int minimum;
+  int maximum;
+end
+
+fnc validate(int minimum, int maximum, int input): Result<int, string> {
+  if input < minimum do return Err("too small"); fi
+  if input > maximum do return Err("too large"); fi
+  return Ok(input);
+}
+fnc report(string field, string outcome, int valid): int {
+  stdio.println(field + ": " + outcome);
+  return valid;
+}
+fnc judge(string field, Result<int, string> outcome): int {
+  return match outcome over
+    on Ok(value) -> report(field, "ok", 1),
+    on Err(problem) -> report(field, problem, 0),
+  end;
+}
+// Returns how many of the two inputs satisfy the rule.
+fnc check(string field, Rule rule, int first, int second): int {
+  return judge(field, validate(rule.minimum, rule.maximum, first))
+    + judge(field, validate(rule.minimum, rule.maximum, second));
+}
+
+pub fnc main(): int {
+  val age = Rule{ minimum: 18, maximum: 120 };
+  val seats = Rule{ minimum: 1, maximum: 8 };
+  return check("age", age, 130, 35) + check("seats", seats, 0, 8);
+}

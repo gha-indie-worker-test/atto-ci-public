@@ -1,0 +1,42 @@
+// DESIGN PATTERN — pinned browser guest
+// Decorator — Stack price rules around an order. Each layer returns another order, so the next layer cannot tell the difference.
+// The order of the layers matters. A price cap inside the gift wrap ignores the wrapping fee.
+// Expect 3050. Try replacing `PriceCap(1500)` with `PriceCap(1000)` to get 2300.
+
+define class Order as
+  pub final string label;
+  pub final int cents;
+  constructor(string label, int cents) { self.label = label; self.cents = cents; }
+end
+define interface Layer as
+  mtd wrap(Order inner): Order;
+end
+define class GiftWrap implements Layer as
+  final int fee;
+  constructor(int fee) { self.fee = fee; }
+  pub wrap(Order inner): Order {
+    return new Order("wrapped(" + inner.label + ")", inner.cents + self.fee);
+  }
+end
+define class PriceCap implements Layer as
+  final int limit;
+  constructor(int limit) { self.limit = limit; }
+  pub wrap(Order inner): Order {
+    if inner.cents > self.limit do return new Order("capped(" + inner.label + ")", self.limit); fi
+    return new Order("capped(" + inner.label + ")", inner.cents);
+  }
+end
+
+fnc charge(Order order): int {
+  stdio.print(order.label + " costs ");
+  stdio.println(order.cents);
+  return order.cents;
+}
+
+pub fnc main(): int {
+  val gift = new GiftWrap(300);
+  val cap = new PriceCap(1500);
+  val outside = cap.wrap(gift.wrap(new Order("book", 1250)));
+  val inside = gift.wrap(cap.wrap(new Order("book", 1250)));
+  return charge(outside) + charge(inside);
+}

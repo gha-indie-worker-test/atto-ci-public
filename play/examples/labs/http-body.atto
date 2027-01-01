@@ -1,0 +1,39 @@
+// Check success separately from body eligibility. A successful response can still forbid a body.
+// Expect 206. Try replacing `partial = 206` with `partial = 204` to get -5.
+// atto-common-source@18dfa911 stdlib/std/http_response_policy.atto
+// Atto hosted std HTTP response decisions: portable pure policy only.
+// This module performs NO DNS, TLS, socket I/O, redirects or host admission.
+// The transport must authenticate the response and enforce permissions.
+pub fnc http_status_valid(int status): bool {
+  if status < 100 do return false; fi
+  if status > 599 do return false; fi
+  return true;
+}
+
+pub fnc http_status_success(int status): bool {
+  if status < 200 do return false; fi
+  return status <= 299;
+}
+
+// For GET only: a final response may carry a body except these status codes.
+// Actual response framing and body size still require the HTTP transport.
+pub fnc http_get_status_may_have_body(int status): bool {
+  if http_status_valid(status) == false do return false; fi
+  if status < 200 do return false; fi
+  if status == 204 do return false; fi
+  if status == 205 do return false; fi
+  if status == 304 do return false; fi
+  return true;
+}
+
+// Success alone cannot tell a reader whether to expect a body.
+pub fnc main(): int {
+  guard http_status_success(204) { return -1; }
+  guard !http_get_status_may_have_body(204) { return -2; }
+  guard !http_get_status_may_have_body(304) { return -3; }
+  guard !http_get_status_may_have_body(600) { return -4; }
+  val partial = 206;
+  guard http_status_success(partial) { return -5; }
+  guard http_get_status_may_have_body(partial) { return -5; }
+  return partial;
+}

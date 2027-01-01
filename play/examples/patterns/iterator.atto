@@ -1,0 +1,51 @@
+// DESIGN PATTERN — pinned browser guest
+// Iterator — Read orders from a paged source as one sequence. A total reads every page, and a search stops at the first match.
+// The cursor hides the page boundaries. Pages after the match are never fetched.
+// Expect 120. Try replacing `first_over(100,` with `first_over(500,` to get -1.
+
+fnc stored(int page, int row): int {
+  return match page * 2 + row over
+    on 0 -> 40,
+    on 1 -> 75,
+    on 2 -> 120,
+    on 3 -> 60,
+    on 4 -> 310,
+    on _ -> 25,
+  end;
+}
+
+define class Cursor as
+  final int page;
+  final int row;
+  constructor(int page, int row) { self.page = page; self.row = row; }
+  pub finished(): bool { return self.page eq 3; }
+  pub value(): int {
+    if self.row eq 0 do
+      stdio.print("fetch page ");
+      stdio.println(self.page + 1);
+    fi
+    return stored(self.page, self.row);
+  }
+  pub advance(): Cursor {
+    if self.row eq 1 do return new Cursor(self.page + 1, 0); fi
+    return new Cursor(self.page, self.row + 1);
+  }
+end
+
+fnc total(Cursor orders): int {
+  if orders.finished() do return 0; fi
+  return orders.value() + total(orders.advance());
+}
+fnc first_over(int limit, Cursor orders): int {
+  if orders.finished() do return -1; fi
+  val cents = orders.value();
+  if cents > limit do return cents; fi
+  return first_over(limit, orders.advance());
+}
+
+pub fnc main(): int {
+  stdio.println("total");
+  guard total(new Cursor(0, 0)) eq 630 { return -2; }
+  stdio.println("search");
+  return first_over(100, new Cursor(0, 0));
+}

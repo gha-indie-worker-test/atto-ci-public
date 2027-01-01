@@ -1,0 +1,46 @@
+// DESIGN PATTERN — pinned browser guest
+// Struct of arrays (SoA) — Find what a warehouse must reorder and what it costs. Each pass reads only the columns it needs.
+// Keep fields in separate columns when a pass reads one or two fields of every element.
+// Expect 245. Try replacing `val target = 30` with `val target = 20` to get 85.
+
+define struct Item {
+  sku: int;
+  stock: int;
+  price: int;
+}
+
+pub fnc main(): int {
+  val target = 30;
+  let items: Array<Item, layout=soa> = [
+    Item{sku: 101, stock: 42, price: 9},
+    Item{sku: 102, stock: 12, price: 5},
+    Item{sku: 103, stock: 30, price: 20},
+    Item{sku: 104, stock: 5, price: 3},
+    Item{sku: 105, stock: 26, price: 20}
+  ];
+
+  // This pass touches one column and skips the other two.
+  let units = 0;
+  for (let i = 0; i < items.length; i++) {
+    set units <- units + items.columns.stock[i];
+  }
+  stdio.print("units in stock ");
+  stdio.println(units);
+
+  let cost = 0;
+  for (let i = 0; i < items.length; i++) {
+    if items.columns.stock[i] < target do
+      val missing = target - items.columns.stock[i];
+      set cost <- cost + missing * items.columns.price[i];
+      // A row write and a column read reach the same cell.
+      items[i].stock += missing;
+      stdio.print("reorder ");
+      stdio.print(missing);
+      stdio.print(" of ");
+      stdio.println(items.columns.sku[i]);
+    fi
+  }
+  stdio.print("cost ");
+  stdio.println(cost);
+  return cost;
+}

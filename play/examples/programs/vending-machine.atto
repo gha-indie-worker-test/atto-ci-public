@@ -1,0 +1,34 @@
+// An enum names each state. The transition function is pure, so the whole machine is easy to test.
+// Expect 25. Try replacing `price = 125` with `price = 100` to get 0.
+// State machines • vending machine
+define enum Machine as
+  Idle
+  Paying
+  Vending
+end
+
+fnc after_coin(int paid, int price): Machine {
+  if paid >= price do return Machine.Vending; fi
+  return Machine.Paying;
+}
+
+fnc label(Machine state): string {
+  return match state over
+    on Machine.Idle -> "idle",
+    on Machine.Paying -> "paying",
+    on Machine.Vending -> "vending",
+  end;
+}
+
+// Insert 50 cents at a time until the machine vends, then return the change.
+fnc serve(Machine state, int paid, int price): int {
+  stdio.println(label(state));
+  if state eq Machine.Vending do return paid - price; fi
+  val total = paid + 50;
+  return serve(after_coin(total, price), total, price);
+}
+
+pub fnc main(): int {
+  val price = 125;
+  return serve(Machine.Idle, 0, price);
+}

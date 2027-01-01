@@ -1,0 +1,48 @@
+// DESIGN PATTERN — pinned browser guest
+// Array of structs (AoS) — Move balls through a corridor and bounce them off both walls. Each step reads and writes every field of one ball.
+// Keep records whole when the work uses most fields of one element at a time.
+// Expect 5. Try replacing `val wall = 20` with `val wall = 12` to get 8.
+
+define struct Ball {
+  position: int;
+  velocity: int;
+  bounces: int;
+}
+
+pub fnc main(): int {
+  val wall = 20;
+  let balls: Array<Ball, layout=aos> = [
+    Ball{position: 2, velocity: 3, bounces: 0},
+    Ball{position: 15, velocity: 4, bounces: 0},
+    Ball{position: 9, velocity: -5, bounces: 0}
+  ];
+
+  for (let step = 0; step < 8; step++) {
+    for (let i = 0; i < balls.length; i++) {
+      balls[i].position += balls[i].velocity;
+      // Reflect the part of the move that went through a wall.
+      if balls[i].position > wall do
+        balls[i].position = 2 * wall - balls[i].position;
+        balls[i].velocity = 0 - balls[i].velocity;
+        balls[i].bounces += 1;
+      fi
+      if balls[i].position < 0 do
+        balls[i].position = 0 - balls[i].position;
+        balls[i].velocity = 0 - balls[i].velocity;
+        balls[i].bounces += 1;
+      fi
+    }
+  }
+
+  let total = 0;
+  for (let i = 0; i < balls.length; i++) {
+    stdio.print("ball ");
+    stdio.print(i);
+    stdio.print(" at ");
+    stdio.print(balls[i].position);
+    stdio.print(", bounces ");
+    stdio.println(balls[i].bounces);
+    set total <- total + balls[i].bounces;
+  }
+  return total;
+}

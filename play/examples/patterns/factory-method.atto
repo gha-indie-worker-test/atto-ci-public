@@ -1,0 +1,43 @@
+// DESIGN PATTERN — pinned browser guest
+// Factory Method — Ship parcels through depots that each make their own kind of label. The shipping steps stay the same.
+// `dispatch` never names a carrier. It asks `create_label` and uses whatever comes back.
+// Expect 21. Try replacing `Depot(Service.Sea)` with `Depot(Service.Road)` to get 14.
+
+define enum Service as
+  Air
+  Road
+  Sea
+end
+define class Label as
+  final string carrier;
+  final int transit;
+  constructor(string carrier, int transit) { self.carrier = carrier; self.transit = transit; }
+  pub arrival(int day): int { return day + self.transit; }
+  pub text(string parcel): string { return parcel + " by " + self.carrier; }
+end
+define class Depot as
+  final Service service;
+  constructor(Service service) { self.service = service; }
+  pub create_label(): Label {
+    return match self.service over
+      on Service.Air -> new Label("air", 1),
+      on Service.Road -> new Label("road", 3),
+      on Service.Sea -> new Label("sea", 10),
+    end;
+  }
+  pub dispatch(string parcel, int day): int {
+    val label = self.create_label();
+    val arrival = label.arrival(day);
+    stdio.print(label.text(parcel) + ", arrives on day ");
+    stdio.println(arrival);
+    return arrival;
+  }
+end
+
+pub fnc main(): int {
+  val urgent = new Depot(Service.Air);
+  val bulk = new Depot(Service.Sea);
+  return urgent.dispatch("passport", 2)
+    + urgent.dispatch("medicine", 4)
+    + bulk.dispatch("piano", 3);
+}

@@ -1,0 +1,39 @@
+// DESIGN PATTERN — pinned browser guest
+// Transaction aspect — Move money between two accounts so that either both balances change or neither does.
+// A transfer works on proposed balances. It returns them only after every check, or else the old ones.
+// Expect 55. Try replacing `transfer(start, 25)` with `transfer(start, 70)` to get 10.
+
+define class Bank as
+  pub final int savings;
+  pub final int current;
+  constructor(int savings, int current) {
+    self.savings = savings;
+    self.current = current;
+  }
+end
+
+fnc transfer(Bank bank, int amount): Bank {
+  val savings = bank.savings - amount;
+  val current = bank.current + amount;
+  stdio.print("transfer ");
+  stdio.print(amount);
+  if amount <= 0 || savings < 0 do
+    stdio.println(": rolled back");
+    return new Bank(bank.savings, bank.current);
+  fi
+  stdio.println(": committed");
+  return new Bank(savings, current);
+}
+
+pub fnc main(): int {
+  val start = new Bank(80, 10);
+  val paid = transfer(start, 25);
+  val refused = transfer(paid, 900);
+  stdio.print("savings ");
+  stdio.print(refused.savings);
+  stdio.print(", current ");
+  stdio.println(refused.current);
+  // Money moves, but none appears or disappears.
+  guard refused.savings + refused.current eq 90 { return -1; }
+  return refused.savings;
+}

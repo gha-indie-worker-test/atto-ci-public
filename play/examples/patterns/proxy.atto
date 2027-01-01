@@ -1,0 +1,42 @@
+// DESIGN PATTERN — pinned browser guest
+// Proxy — Put access checks in front of a document store. Denied requests are logged and never reach the store.
+// The proxy offers the same read method as the store and adds a rule for each role.
+// Expect 2. Try replacing `Role.Editor, "salaries"` with `Role.Owner, "salaries"` to get 3.
+
+define enum Role as
+  Guest
+  Editor
+  Owner
+end
+define class Store as
+  pub read(string name): int {
+    stdio.println("  store reads " + name);
+    return 1;
+  }
+end
+define class SecureStore as
+  pub allowed(Role role, string name): bool {
+    return match role over
+      on Role.Guest -> name eq "handbook",
+      on Role.Editor -> name neq "salaries",
+      on Role.Owner -> true,
+    end;
+  }
+  pub read(Role role, string name): int {
+    if !self.allowed(role, name) do
+      stdio.println("denied: " + name);
+      return 0;
+    fi
+    stdio.println("granted: " + name);
+    val store = new Store();
+    return store.read(name);
+  }
+end
+
+pub fnc main(): int {
+  val files = new SecureStore();
+  return files.read(Role.Guest, "handbook")
+    + files.read(Role.Guest, "roadmap")
+    + files.read(Role.Editor, "roadmap")
+    + files.read(Role.Editor, "salaries");
+}

@@ -1,0 +1,43 @@
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// Inlined from atto-common-source@8f4bc92b, stdlib/core/u32_endian.atto.
+// Pure, freestanding u32 byte-lane helpers. No buffer allocation or I/O.
+// Inputs to pack_* are masked to their low eight bits. The public
+// ByteBuffer API must separately reject out-of-range values and offsets.
+// Packing adds masked lanes instead of using `|`: the lanes occupy disjoint
+// bits, so + equals OR, and `|` is not in the subset every backend parses.
+pub fnc u32_low8(int value) -> int {
+  return value & 255;
+}
+
+pub fnc u32_lane1(int value) -> int {
+  return (value >>> 8) & 255;
+}
+
+pub fnc u32_lane2(int value) -> int {
+  return (value >>> 16) & 255;
+}
+
+pub fnc u32_lane3(int value) -> int {
+  return (value >>> 24) & 255;
+}
+
+pub fnc u32_pack_le(int b0, int b1, int b2, int b3) -> int {
+  return (b0 & 255) + ((b1 & 255) <<< 8) + ((b2 & 255) <<< 16) + ((b3 & 255) <<< 24);
+}
+
+pub fnc u32_pack_be(int b0, int b1, int b2, int b3) -> int {
+  return ((b0 & 255) <<< 24) + ((b1 & 255) <<< 16) + ((b2 & 255) <<< 8) + (b3 & 255);
+}
+
+pub fnc main(): int {
+  // Read the bytes of 0x12345678 in increasing address order.
+  val header = 305419896;
+  val a = u32_low8(header);
+  val b = u32_lane1(header);
+  val c = u32_lane2(header);
+  val d = u32_lane3(header);
+  guard u32_pack_le(a, b, c, d) eq header { return -1; }
+  // Reverse the byte order to get 0x78563412.
+  return u32_pack_be(a, b, c, d);
+}

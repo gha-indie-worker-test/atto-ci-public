@@ -1,0 +1,36 @@
+// DESIGN PATTERN — pinned browser guest
+// Ports and adapters — Apply one reorder rule to stock from two systems. One counts full crates, the other counts broken items too.
+// Each adapter turns its own records into usable units. The rule in the middle sees only units.
+// Expect 13. Try replacing `CrateStore(2, 12)` with `CrateStore(3, 12)` to get 7.
+
+define interface Stock as
+  mtd usable(): int;
+end
+define class CrateStore implements Stock as
+  final int crates;
+  final int per_crate;
+  constructor(int crates, int per_crate) { self.crates = crates; self.per_crate = per_crate; }
+  pub usable(): int { return self.crates * self.per_crate; }
+end
+define class ShelfStore implements Stock as
+  final int counted;
+  final int broken;
+  constructor(int counted, int broken) { self.counted = counted; self.broken = broken; }
+  pub usable(): int { return self.counted - self.broken; }
+end
+
+fnc reorder(string item, int usable): int {
+  val target = 30;
+  stdio.print(item + ": ");
+  stdio.print(usable);
+  if usable >= target do stdio.println(" in stock, enough"); return 0; fi
+  stdio.print(" in stock, order ");
+  stdio.println(target - usable);
+  return target - usable;
+}
+
+pub fnc main(): int {
+  val warehouse = new CrateStore(2, 12);
+  val shop = new ShelfStore(27, 4);
+  return reorder("tea", warehouse.usable()) + reorder("mugs", shop.usable());
+}

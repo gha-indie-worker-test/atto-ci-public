@@ -1,0 +1,37 @@
+// DESIGN PATTERN — pinned browser guest
+// Bounded retry — Retry a busy server with doubling delays up to a limit. An invalid request fails at once because waiting cannot fix it.
+// The outcome decides whether another attempt makes sense. This model adds up the delays and starts no timer.
+// Expect 70. Try replacing `send(1, 5, 10, 0)` with `send(1, 3, 10, 0)` to get -1.
+
+define enum Outcome as
+  Accepted
+  Busy
+  Invalid
+end
+// The server is busy for the first three attempts.
+fnc deliver(int attempt): Outcome {
+  if attempt <= 3 do return Outcome.Busy; fi
+  return Outcome.Accepted;
+}
+
+fnc finish(string message, int result): int {
+  stdio.println(message);
+  return result;
+}
+// Returns the total delay, or -1 when the request was not delivered.
+fnc decide(Outcome outcome, int attempt, int limit, int delay, int waited): int {
+  if outcome eq Outcome.Accepted do return finish("accepted", waited); fi
+  if outcome eq Outcome.Invalid do return finish("invalid request, no retry", -1); fi
+  if attempt >= limit do return finish("still busy, giving up", -1); fi
+  stdio.print("busy, wait ");
+  stdio.println(delay);
+  return send(attempt + 1, limit, delay * 2, waited + delay);
+}
+fnc send(int attempt, int limit, int delay, int waited): int {
+  return decide(deliver(attempt), attempt, limit, delay, waited);
+}
+
+pub fnc main(): int {
+  guard decide(Outcome.Invalid, 1, 5, 10, 0) eq -1 { return -2; }
+  return send(1, 5, 10, 0);
+}

@@ -1,0 +1,32 @@
+// DESIGN PATTERN — pinned browser guest
+// Dependency injection — Hand a shop its clock, so opening hours can be checked at any time of day without waiting.
+// The caller chooses the clock. The rule under test never asks the system for the time.
+// Expect 2. Try replacing `new FixedClock(18)` with `new FixedClock(17)` to get 3.
+
+define interface Clock as
+  mtd hour(): int;
+end
+define class FixedClock implements Clock as
+  final int now;
+  constructor(int now) { self.now = now; }
+  pub hour(): int { return self.now; }
+end
+
+// The live compiler has no interface parameters yet, so this names the class.
+fnc is_open(FixedClock clock): int {
+  val hour = clock.hour();
+  stdio.print("hour ");
+  stdio.print(hour);
+  if hour < 9 do stdio.println(": opens later"); return 0; fi
+  if hour >= 18 do stdio.println(": closed for today"); return 0; fi
+  stdio.println(": open");
+  return 1;
+}
+
+pub fnc main(): int {
+  // Both edges matter: the shop opens at 9 and is already closed at 18.
+  return is_open(new FixedClock(8))
+    + is_open(new FixedClock(9))
+    + is_open(new FixedClock(12))
+    + is_open(new FixedClock(18));
+}

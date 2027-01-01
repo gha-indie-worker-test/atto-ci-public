@@ -1,0 +1,31 @@
+// DESIGN PATTERN — pinned browser guest
+// Memento — Save a drawing before a risky edit and restore it when the result is invalid. A valid edit is kept.
+// The snapshot copies every field. The caller can hold it but does not need to read it.
+// Expect 60. Try replacing `resize(6, -4)` with `resize(6, 4)` to get 24.
+
+define class Canvas as
+  pub final int width;
+  pub final int height;
+  constructor(int width, int height) { self.width = width; self.height = height; }
+  pub save(): Canvas { return new Canvas(self.width, self.height); }
+  pub resize(int width, int height): Canvas { return new Canvas(width, height); }
+  pub valid(): bool { return self.width > 0 && self.height > 0; }
+  pub area(): int { return self.width * self.height; }
+end
+
+fnc settle(string step, Canvas edited, Canvas snapshot): Canvas {
+  if edited.valid() do
+    stdio.println(step + ": kept");
+    return edited.save();
+  fi
+  stdio.println(step + ": invalid, restored");
+  return snapshot.save();
+}
+
+pub fnc main(): int {
+  val start = new Canvas(8, 5);
+  val wider = settle("widen", start.resize(12, 5), start.save());
+  val final_canvas = settle("flip", wider.resize(6, -4), wider.save());
+  stdio.println(final_canvas.area());
+  return final_canvas.area();
+}

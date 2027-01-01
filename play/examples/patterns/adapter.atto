@@ -1,0 +1,51 @@
+// DESIGN PATTERN — pinned browser guest
+// Adapter — Let a checkout that counts in cents use an old card terminal that wants dollars and cents and answers in codes.
+// The adapter converts the amount on the way in and the answer code on the way out.
+// Expect 4599. Try replacing `25000` with `15050` to get 19649.
+
+// The old terminal: 0 means paid, 1 means over the limit, 2 means a bad amount.
+define class OldTerminal as
+  pub charge(int dollars, int cents): int {
+    stdio.print("  terminal got ");
+    stdio.print(dollars);
+    stdio.print(" dollars, cents ");
+    stdio.println(cents);
+    if dollars >= 200 do return 1; fi
+    if dollars + cents <= 0 do return 2; fi
+    return 0;
+  }
+end
+
+define interface Payment as
+  mtd pay(int total): Option<int>;
+end
+define class TerminalAdapter implements Payment as
+  pub pay(int total): Option<int> {
+    let dollars = 0;
+    let cents = total;
+    while cents >= 100 do
+      set cents <- cents - 100;
+      set dollars <- dollars + 1;
+    done
+    val terminal = new OldTerminal();
+    val code = terminal.charge(dollars, cents);
+    if code eq 1 do stdio.println("over the limit"); return None; fi
+    if code eq 2 do stdio.println("nothing to pay"); return None; fi
+    stdio.println("paid");
+    return Some(total);
+  }
+end
+
+fnc collected(Option<int> payment): int {
+  match payment over
+    on Some(amount) -> { return amount; }
+    on None -> { return 0; }
+  end
+}
+
+pub fnc main(): int {
+  val payment = new TerminalAdapter();
+  return collected(payment.pay(4599))
+    + collected(payment.pay(25000))
+    + collected(payment.pay(0));
+}

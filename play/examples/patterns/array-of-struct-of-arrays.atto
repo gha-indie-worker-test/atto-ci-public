@@ -1,0 +1,51 @@
+// DESIGN PATTERN — pinned browser guest
+// Array of structures of arrays (AoSoA) — Mix two audio tracks in blocks of four samples. The last block is only half full.
+// Each block keeps four values of a field side by side, the shape a four-lane processor loads at once.
+// Expect 96. Try replacing `val gain = 2` with `val gain = 3` to get 117.
+
+define struct Sample {
+  left: int;
+  right: int;
+  mixed: int;
+}
+
+pub fnc main(): int {
+  val lanes = 4;
+  val gain = 2;
+  let track: Array<Sample, layout=aosoa(4)> = [
+    Sample{left: 1, right: 9, mixed: 0},
+    Sample{left: 2, right: 8, mixed: 0},
+    Sample{left: 3, right: 7, mixed: 0},
+    Sample{left: 4, right: 6, mixed: 0},
+    Sample{left: 5, right: 10, mixed: 0},
+    Sample{left: 6, right: 14, mixed: 0}
+  ];
+
+  let total = 0;
+  for (let start = 0; start < track.length; set start <- start + lanes) {
+    let sum = 0;
+    let used = 0;
+    for (let lane = 0; lane < lanes; lane++) {
+      val i = start + lane;
+      // The last block has empty lanes. They are not samples.
+      if i < track.length do
+        track[i].mixed = track[i].left * gain + track[i].right;
+        set sum <- sum + track.columns.mixed[i];
+        set used <- used + 1;
+      fi
+    }
+    stdio.print("block of ");
+    stdio.print(used);
+    stdio.print(" sums to ");
+    stdio.println(sum);
+    set total <- total + sum;
+  }
+
+  // An empty lane exists in memory, but reading it is an error.
+  try {
+    stdio.println(track[track.length].mixed);
+  } catch (Error err) {
+    stdio.println(err.message);
+  }
+  return total;
+}

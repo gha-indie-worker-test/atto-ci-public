@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>AttoLang Quiz</title>
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="stylesheet" href="quiz.css">
+  <script defer src="quiz.js"></script>
+</head>
+<body>
+  <header class="nav wrap"><a href="../">AttoLang home</a><a href="../play/">Playground</a>
+  </header>
+  <main class="wrap quiz">
+    <section id="welcome">
+    <p class="eyebrow">Learn the language</p>
+    <h1>How well do you know Atto?</h1>
+    <p>237 questions about Atto and its proposed features. Try predicting the missing steps in each hint, then check your answer to see the completed diagram. Some designs are still experimental.</p>
+      <button id="start" type="button">Start quiz</button>
+    </section>
+    <section id="game" hidden>
+      <p id="progress"></p>
+      <p id="difficulty"></p>
+      <progress id="bar" aria-label="Questions graded" max="237" value="0"></progress>
+      <h2 id="question" tabindex="-1"></h2>
+      <p id="hint"></p>
+      <details id="hint-box">
+        <summary>Show hint</summary>
+        <p id="clue"></p>
+        <ul class="paths" id="hint-diagram" aria-label="Predict each outcome"></ul>
+        <pre id="hint-code" tabindex="0" aria-label="Illustrative Atto code" hidden><code></code></pre>
+      </details>
+      <fieldset id="options"><legend>Choose your answer</legend>
+      </fieldset>
+      <button id="check" type="button">Check answer</button> <button id="edit" type="button" hidden>Edit answer</button>
+      <p id="feedback" role="status"></p>
+      <details id="explanation-box" hidden>
+        <summary>Explain the answer</summary>
+        <p id="explanation"></p>
+        <ul class="paths" id="text-diagram" aria-label="Completed paths"></ul>
+        <figure id="tenant-process" class="concept-map" hidden>
+          <figcaption>One operating-system process</figcaption>
+          <div class="orders-node"><strong>One OresVM</strong></div>
+          <div class="actor-pair">
+            <div><strong>TenantVM A</strong><small>Store A can read only A’s orders</small></div>
+            <div><strong>TenantVM B</strong><small>Store B can read only B’s orders</small></div>
+          </div>
+        </figure>
+        <figure id="guest-host-map" class="concept-map" hidden>
+         <figcaption>One checkout server, three threads</figcaption>
+         <div class="orders-node"><strong>One OS process</strong><small>Example with single-threaded guest execution</small></div>
+         <div class="flow-line request"><strong>Thread 1 · Guest worker thread</strong>The checkout actor sends a payment request and suspends. The same worker thread can now run the inventory actor. Only one of these handlers executes at a time.</div>
+         <div class="flow-line failure"><strong>Thread 2 · Host network I/O</strong>The NIO reactor detects that the payment reply is ready while the inventory actor is running.</div>
+         <div class="flow-line failure"><strong>Thread 3 · Host mailbox I/O</strong>A Mailman can deliver a new order to a mailbox. The order handler waits for the guest worker thread.</div>
+         <p><strong>When does checkout resume?</strong> Once the reply is available and the scheduler gives checkout another turn on the guest worker thread. Detecting the reply and processing the payment are separate jobs.</p>
+         <p>Atto normally targets multiple guest threads. This example uses one so you can see how host work can still run in parallel. A single-threaded host would also have to take turns handling its runtime work. Actual thread counts depend on the backend.</p>
+        </figure>
+        <figure id="native-app-map" class="concept-map" hidden>
+         <figcaption>One Atto codebase, separate native builds</figcaption>
+         <div class="orders-node"><strong>Shared Atto logic</strong><small>Cart actors, pricing and validation</small></div>
+         <div class="flow-line request"><strong>Android · LLVM AOT</strong>Link the compiled code with the native runtime using the Android NDK. JNI connects the native library to the Kotlin app and Android Views.</div>
+         <div class="flow-line request"><strong>iOS · LLVM AOT</strong>Link the device build into the signed app. A C interface connects compiled Atto code to Swift and UIKit.</div>
+         <div class="flow-line request"><strong>Desktop · Windows, macOS and Linux</strong>Build for the selected OS and CPU. The desktop design explores LLVM, .NET Native AOT and GraalVM Native Image through a common host interface.</div>
+         <div class="flow-line failure"><strong>Where do the other compilers fit?</strong>Cranelift prioritizes fast builds. Forge and <code>atto-source.rust</code> are independent native engines. The similarly named <code>atto-source.rs</code> focuses on portable WebAssembly output.</div>
+         <p>These are design paths. Emitting ARM64 instructions alone proves little about whether the app links, launches, handles backgrounding and resumes correctly. Each platform needs its own tests.</p>
+        </figure>
+        <figure id="infra-map" class="concept-map" hidden>
+         <figcaption>From a requirement to a working photo app</figcaption>
+         <ol>
+          <li><strong>Declare the resources</strong>The upload actor needs a private bucket for originals and a durable queue for resize jobs. The resize actor needs to read originals and write thumbnails.</li>
+          <li><strong>Check the deployment</strong>The planner checks available storage, queue capacity and permissions. If the resize actor cannot read originals, deployment should flag the missing grant before the first upload.</li>
+          <li><strong>Connect the app</strong>A reconciler can bind existing resources or provision approved ones. Each actor receives only the access it needs.</li>
+         </ol>
+         <p>The same declaration could use local storage during development and a managed bucket in production if both meet the contract. Declaring a need never grants permission by itself. This is an illustrative Atto design.</p>
+        </figure>
+        <figure id="memory-map" class="concept-map" hidden>
+         <figcaption>Where the model lives during inference</figcaption>
+         <ol>
+          <li><strong>SSD · 1 TiB free</strong>Stores model files and checkpoints. Loading them takes time and consumes storage bandwidth.</li>
+          <li><strong>RAM · 64 GiB free</strong>Holds host data and staging buffers. A transfer may temporarily require copies in both RAM and VRAM.</li>
+          <li><strong>VRAM · 8 GiB free</strong>Holds the weights, inputs and temporary GPU buffers needed together. A 12 GiB local allocation falls short by 4 GiB.</li>
+         </ol>
+         <div class="flow-line failure"><strong>What could the planner change?</strong>Use a larger GPU, split the model across devices or stream smaller chunks if the computation permits. Offloading can save VRAM at the cost of extra transfers. A smaller batch helps only if it reduces the peak enough.</div>
+         <p>This example assumes a discrete GPU. On unified-memory hardware, account for the underlying shared capacity once and still check device-specific limits.</p>
+        </figure>
+        <figure id="state-map" class="concept-map" hidden>
+         <figcaption>Can an unpaid order ever ship?</figcaption>
+         <div class="order-state"><span>Unpaid</span><b>→</b><span>Paid</span><b>→</b><span>Shipped</span></div>
+         <div class="flow-line request"><strong>Correctness by construction</strong>
+         <p>In this example, only a confirmed payment can produce a <code>PaidOrder</code>. The shipping function requires that type. Passing an <code>UnpaidOrder</code> fails at compile time.</p>
+         <p>That is typestate. The type tells you which operations are legal now. An enum alone would still let a careless setter jump straight to Shipped.</p></div>
+         <div class="flow-line failure"><strong>Formal methods</strong>
+         <p>Ask a model checker whether every shipment has a prior confirmed payment. Include failed payments, retries and cancellations in the model.</p>
+         <p>Suppose a retry accidentally marks an order paid after a timeout. The checker can show a counterexample, even though the shipping function received the expected type.</p>
+         <small>Example failure path · timeout → retry marks order paid → shipment without confirmation</small></div>
+         <p>The result depends on the model and its assumptions. The implementation must follow those same rules.</p>
+        </figure>
+        <figure id="loading-map" class="concept-map" hidden>
+         <figcaption>A report actor joins a running service</figcaption>
+         <ol>
+          <li><strong>Build ahead of time</strong>The compiler turns the report actor’s source into an artifact containing compiled handlers for the target platform.</li>
+          <li><strong>Check and load</strong>On a supported host, OresVM checks the artifact’s origin, target compatibility, message protocol and requested permissions. If admitted, the loader makes the code available and connects it to approved runtime services.</li>
+          <li><strong>Start the actor</strong>An authorized supervisor starts an instance with its own state and mailbox. It becomes ready only after initialization succeeds.</li>
+          <li><strong>Handle a message</strong>A report request arrives. The scheduler assigns a worker thread to call the compiled handler. The worker thread runs instructions that already exist. It never needs to translate the actor’s source or compile the handler on first use.</li>
+         </ol>
+         <div class="flow-line failure"><strong>What if a report actor is already running?</strong>Loading a second version leaves the first one running. A live upgrade is a separate operation. It must let old invocations finish, preserve or migrate state safely and switch versions together. An incompatible artifact can be rejected while the existing actor keeps serving requests.</div>
+         <p>This is Atto’s target design. Each backend must qualify its own loading and upgrade support.</p>
+        </figure>
+        <figure id="spawn-map" class="concept-map" hidden>
+ <figcaption>Who supervises whom?</figcaption>
+ <div class="orders-node"><strong>Orders supervisor</strong><small>Applies the restart policy for both actors</small></div>
+ <div class="actor-pair">
+  <div><strong>Checkout</strong><small>Requests the spawn</small></div>
+  <div><strong>Payment</strong><small>New actor</small></div>
+ </div>
+ <p class="siblings">Both actors report to Orders.</p>
+ <div class="flow-line request"><small>Spawn request</small><strong>Checkout → Orders</strong><span>Checkout asks Orders to create Payment.</span></div>
+ <div class="flow-line failure"><small>If Payment crashes</small><strong>Runtime → Orders</strong><span>Orders receives the failure notice and decides how to respond.</span></div>
+</figure>
+<figure id="pillar-map" class="concept-map" hidden>
+ <figcaption>Five ways to protect one order</figcaption>
+ <div class="order-state"><span>Unpaid</span><b aria-hidden="true">→</b><span>Paid</span><b aria-hidden="true">→</b><span>Shipped</span></div>
+ <ol>
+  <li><strong>Representation</strong><small>Which states can exist?</small>Use one order status so an order cannot be both unpaid and shipped.</li>
+  <li><strong>Construction</strong><small>How does an order begin?</small>Create the order as unpaid, with a valid ID and at least one item.</li>
+  <li><strong>Transition</strong><small>Which changes are legal?</small>Allow shipment only from the paid state. Reject a jump from unpaid to shipped.</li>
+  <li><strong>Capability</strong><small>Who can make the change?</small>Require the caller to hold shipping authority for this order.</li>
+  <li><strong>Verification</strong><small>How do we check the rules?</small>Test that an unpaid order stays unpaid even when an authorized caller tries to ship it.</li>
+ </ol>
+</figure>
+<figure id="tenant-security-diagram" hidden><img src="tenant-security.svg" alt="Shared and isolated trusted actors have private heaps; untrusted actors require a TenantVM with validated execution, memory confinement and capability enforcement." width="640" height="530"><figcaption>Actor ownership isolation and thread-pool isolation are distinct from TenantVM security confinement. Target design, not implementation certification.</figcaption></figure>
+        <figure id="actor-diagram" hidden><img src="actor-execution.svg" alt="Four actor execution modes showing independent messages on thread timelines" width="660" height="760"><figcaption>Each color identifies one distinct message invocation. Repeated colors indicate resumption after suspension. Only this actor’s work is shown.</figcaption>
+        </figure>
+        <figure id="rebind-diagram" hidden><img src="rebind.svg" alt="Java reference copy, Atto borrowed view, and explicit local rebinding" width="640" height="480"><figcaption>Semantic binding relationships, not guaranteed machine-level pointer operations.</figcaption>
+        </figure>
+      </details>
+      <div class="quiz-navigation"><button id="back" type="button" disabled>Back</button><button id="next" type="button" hidden>Next question</button>
+      </div>
+    </section>
+    <section id="result" hidden>
+      <h2 id="score" tabindex="-1"></h2>
+      <button id="retry" type="button">Try again</button>
+    </section>
+    <noscript>JavaScript is required to take this quiz.</noscript>
+  </main>
+</body>
+</html>

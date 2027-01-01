@@ -1,0 +1,60 @@
+// DESIGN PATTERN — pinned browser guest
+// Abstract Factory — Build a list screen from a matched family of parts. A touch toolbar never ends up above compact rows.
+// The layout code asks one factory for every part, so the parts always fit together.
+// Expect 9. Try replacing `Kit.Touch, 160` with `Kit.Touch, 400` to get 16.
+
+define enum Kit as
+  Compact
+  Touch
+end
+define class Toolbar as
+  pub final int height;
+  constructor(int height) { self.height = height; }
+end
+define class Row as
+  pub final int height;
+  constructor(int height) { self.height = height; }
+end
+define class Widgets as
+  final Kit kit;
+  constructor(Kit kit) { self.kit = kit; }
+  pub name(): string {
+    return match self.kit over
+      on Kit.Compact -> "compact",
+      on Kit.Touch -> "touch",
+    end;
+  }
+  pub toolbar(): Toolbar {
+    return match self.kit over
+      on Kit.Compact -> new Toolbar(24),
+      on Kit.Touch -> new Toolbar(40),
+    end;
+  }
+  pub row(): Row {
+    return match self.kit over
+      on Kit.Compact -> new Row(20),
+      on Kit.Touch -> new Row(36),
+    end;
+  }
+end
+
+fnc rows_that_fit(Kit kit, int screen): int {
+  val widgets = new Widgets(kit);
+  val bar = widgets.toolbar();
+  val row = widgets.row();
+  let used = bar.height;
+  let rows = 0;
+  while used + row.height <= screen do
+    set used <- used + row.height;
+    set rows <- rows + 1;
+  done
+  stdio.print(widgets.name() + " rows: ");
+  stdio.print(rows);
+  stdio.print(", unused pixels: ");
+  stdio.println(screen - used);
+  return rows;
+}
+
+pub fnc main(): int {
+  return rows_that_fit(Kit.Compact, 160) + rows_that_fit(Kit.Touch, 160);
+}

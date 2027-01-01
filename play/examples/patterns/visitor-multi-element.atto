@@ -1,0 +1,56 @@
+// DESIGN PATTERN — pinned browser guest
+// Visitor — multiple element types — Mark a quiz with three kinds of question. Each question sends itself to the method that can mark it.
+// Questions hold answers and the marker holds the rules, so a stricter marker leaves the questions alone.
+// Expect 6. Try replacing `new Estimate(52, 50)` with `new Estimate(58, 50)` to get 4.
+
+define class Marker as
+  final int tolerance;
+  constructor(int tolerance) { self.tolerance = tolerance; }
+  pub visit_choice(string given, string correct): int {
+    if given eq correct do stdio.println("choice: right"); return 1; fi
+    stdio.println("choice: wrong");
+    return 0;
+  }
+  pub visit_estimate(int given, int correct): int {
+    let gap = given - correct;
+    if gap < 0 do set gap <- 0 - gap; fi
+    if gap > self.tolerance do stdio.println("estimate: too far off"); return 0; fi
+    stdio.println("estimate: close enough");
+    return 2;
+  }
+  pub visit_essay(int words): int {
+    if words < 100 do stdio.println("essay: too short"); return 0; fi
+    stdio.println("essay: long enough");
+    return 3;
+  }
+end
+
+define class Choice as
+  final string given;
+  final string correct;
+  constructor(string given, string correct) { self.given = given; self.correct = correct; }
+  pub accept(Marker marker): int { return marker.visit_choice(self.given, self.correct); }
+end
+define class Estimate as
+  final int given;
+  final int correct;
+  constructor(int given, int correct) { self.given = given; self.correct = correct; }
+  pub accept(Marker marker): int { return marker.visit_estimate(self.given, self.correct); }
+end
+define class Essay as
+  final int words;
+  constructor(int words) { self.words = words; }
+  pub accept(Marker marker): int { return marker.visit_essay(self.words); }
+end
+
+pub fnc main(): int {
+  val marker = new Marker(5);
+  val capital = new Choice("Oslo", "Oslo");
+  val height = new Estimate(52, 50);
+  val essay = new Essay(140);
+  val river = new Choice("Nile", "Amazon");
+  return capital.accept(copy!! marker)
+    + height.accept(copy!! marker)
+    + essay.accept(copy!! marker)
+    + river.accept(marker);
+}

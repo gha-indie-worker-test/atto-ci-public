@@ -1,0 +1,43 @@
+// DESIGN PATTERN — pinned browser guest
+// Prototype — Prepare two print jobs by copying a configured template instead of filling in every setting again.
+// copy!! gives each job its own state, so changing a job never changes the template.
+// Expect 62. Try replacing `poster.copies = 50` with `poster.copies = 5` to get 17.
+
+define class PrintJob as
+  pub let int copies = 1;
+  pub let int margin = 10;
+  pub let bool colour = false;
+end
+
+fnc show(string name, int copies, int margin, bool colour): void {
+  stdio.print(name + ": copies ");
+  stdio.print(copies);
+  stdio.print(", margin ");
+  stdio.print(margin);
+  stdio.println(colour ? ", colour" : ", grey");
+  return;
+}
+
+pub fnc main(): int {
+  let mut template = new PrintJob();
+  block {
+    val setup = borrow! mut template;
+    setup.copies = 2;
+    setup.margin = 15;
+  }
+  let mut handout = copy!! template;
+  let mut flyer = copy!! template;
+  block {
+    val leaflet = borrow! mut handout;
+    leaflet.copies = 10;
+  }
+  block {
+    val poster = borrow! mut flyer;
+    poster.copies = 50;
+    poster.colour = true;
+  }
+  show("handout", handout.copies, handout.margin, handout.colour);
+  show("flyer", flyer.copies, flyer.margin, flyer.colour);
+  show("template", template.copies, template.margin, template.colour);
+  return handout.copies + flyer.copies + template.copies;
+}

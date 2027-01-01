@@ -1,0 +1,22 @@
+// Validate the largest free span before subtracting it from total free space.
+// Expect 24. Try replacing `largest = 40` with `largest = 32` to get 32.
+// atto-common-source@18dfa911 stdlib/alloc/stats.atto
+// Reject inconsistent free-space measurements before subtracting.
+pub fnc fragmented_free_bytes(int free_bytes,
+                              int largest_free_extent): int {
+  if free_bytes < 0 || largest_free_extent < 0 ||
+     largest_free_extent > free_bytes do
+    return -1;
+  fi
+  return free_bytes - largest_free_extent;
+}
+
+// Three free spans of 16, 40 and 8 bytes are separated by live objects.
+// A single 48-byte request cannot fit even though 64 bytes are free.
+pub fnc main(): int {
+  val total = 16 + 40 + 8;
+  val largest = 40;
+  guard fragmented_free_bytes(total, total) == 0 { return -2; }
+  guard fragmented_free_bytes(total, total + 1) == -1 { return -3; }
+  return fragmented_free_bytes(total, largest);
+}

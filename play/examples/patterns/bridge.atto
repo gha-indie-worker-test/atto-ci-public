@@ -1,0 +1,45 @@
+// DESIGN PATTERN — pinned browser guest
+// Bridge — Combine two kinds of message with two ways to send them. Four combinations need no extra classes.
+// Messages decide what to say and channels decide how it travels. Either side can grow alone.
+// Expect 7. Try replacing `new Alarm(Channel.Sms)` with `new Alarm(Channel.Email)` to get 4.
+
+define enum Channel as
+  Sms
+  Email
+end
+// The sending side knows names and costs, whatever the message says.
+fnc deliver(Channel channel, string text, int copies): int {
+  val name = channel_name(channel);
+  stdio.println(name + ": " + text);
+  return copies * cost(channel);
+}
+fnc channel_name(Channel channel): string {
+  return match channel over
+    on Channel.Sms -> "sms",
+    on Channel.Email -> "email",
+  end;
+}
+fnc cost(Channel channel): int {
+  return match channel over
+    on Channel.Sms -> 2,
+    on Channel.Email -> 1,
+  end;
+}
+
+define class Reminder as
+  final Channel channel;
+  constructor(Channel channel) { self.channel = channel; }
+  pub send(string chore): int { return deliver(self.channel, "remember to " + chore, 1); }
+end
+// An alarm is always sent three times.
+define class Alarm as
+  final Channel channel;
+  constructor(Channel channel) { self.channel = channel; }
+  pub send(string problem): int { return deliver(self.channel, "ALARM " + problem, 3); }
+end
+
+pub fnc main(): int {
+  val reminder = new Reminder(Channel.Email);
+  val alarm = new Alarm(Channel.Sms);
+  return reminder.send("water the plants") + alarm.send("water on the floor");
+}

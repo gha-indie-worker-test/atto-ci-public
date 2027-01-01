@@ -1,0 +1,55 @@
+// DESIGN PATTERN — pinned browser guest
+// Event Sourcing — Rebuild an account balance from its event log. Resuming from a snapshot must give the same answer as a full replay.
+// The log is the only source of truth. Every balance is a replay of part of it.
+// Expect 85. Try replacing `on 3 -> 25,` with `on 3 -> 40,` to get 100.
+
+define enum Kind as
+  Deposited
+  Withdrawn
+end
+fnc kind(int entry): Kind {
+  return match entry over
+    on 1 -> Kind.Withdrawn,
+    on 2 -> Kind.Withdrawn,
+    on _ -> Kind.Deposited,
+  end;
+}
+fnc amount(int entry): int {
+  return match entry over
+    on 0 -> 100,
+    on 1 -> 30,
+    on 2 -> 10,
+    on 3 -> 25,
+    on _ -> 0,
+  end;
+}
+
+fnc apply(int balance, int entry): int {
+  return match kind(entry) over
+    on Kind.Deposited -> balance + amount(entry),
+    on Kind.Withdrawn -> balance - amount(entry),
+  end;
+}
+fnc replay(int balance, int first, int count): int {
+  let int current = balance;
+  for (let entry = first; entry < first + count; entry++) do
+    set current <- apply(current, entry);
+  done
+  return current;
+}
+fnc show(string label, int balance): void {
+  stdio.print(label);
+  stdio.println(balance);
+}
+
+pub fnc main(): int {
+  val snapshot = replay(0, 0, 2);
+  show("after two events ", snapshot);
+  val resumed = replay(snapshot, 2, 2);
+  val full = replay(0, 0, 4);
+  show("resumed ", resumed);
+  show("full replay ", full);
+  // A snapshot is only a shortcut. It must never change the answer.
+  guard resumed eq full { return -1; }
+  return full;
+}

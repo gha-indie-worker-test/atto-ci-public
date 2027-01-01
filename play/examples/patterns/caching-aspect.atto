@@ -1,0 +1,47 @@
+// DESIGN PATTERN — pinned browser guest
+// Caching aspect — Look up shipping quotes through a one-entry cache and count the slow lookups it could not avoid.
+// The cache decides whether to call the slow lookup. The lookup knows nothing about caching.
+// Expect 2. Try replacing `quote(second, 9)` with `quote(second, 4)` to get 1.
+
+fnc fetch(int zone): int {
+  stdio.print("  slow lookup for zone ");
+  stdio.println(zone);
+  return zone * 10;
+}
+
+define class Cache as
+  pub final int zone;
+  pub final int price;
+  pub final int misses;
+  constructor(int zone, int price, int misses) {
+    self.zone = zone;
+    self.price = price;
+    self.misses = misses;
+  }
+end
+
+fnc show(int zone, int price): void {
+  stdio.print("zone ");
+  stdio.print(zone);
+  stdio.print(" costs ");
+  stdio.println(price);
+  return;
+}
+// Answers from the cache if it can, and returns the cache to use next.
+fnc quote(Cache cache, int zone): Cache {
+  if cache.zone eq zone do
+    show(zone, cache.price);
+    return new Cache(zone, cache.price, cache.misses);
+  fi
+  val price = fetch(zone);
+  show(zone, price);
+  return new Cache(zone, price, cache.misses + 1);
+}
+
+pub fnc main(): int {
+  val empty = new Cache(-1, 0, 0);
+  val first = quote(empty, 4);
+  val second = quote(first, 4);
+  val third = quote(second, 9);
+  return third.misses;
+}
