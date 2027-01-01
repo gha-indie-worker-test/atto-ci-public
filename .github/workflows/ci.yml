@@ -1,0 +1,31 @@
+name: isolate-stdio
+on: { push: { branches: ['mirror/isolate-stdio-2'] } }
+permissions: { contents: read }
+jobs:
+  isolate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 8f1967212fb2b924947d8ef74b753566196fe528, persist-credentials: false }
+      - name: Install GraalVM 25.3
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "GRAALVM_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - name: Show the cause inside the isolate
+        run: |
+          set -euo pipefail
+          perl -0pi -e 's/(if \(outputFailure != null\) \{\n)/$1            outputFailure.printStackTrace(System.err); System.err.flush();\n/' src/main/java/dev/oreslang/runtime/OresContext.java
+          perl -pi -e 's/^(\s*)\} catch \(Throwable writeFailure\) \{/$&\n writeFailure.printStackTrace(System.err);/' src/main/java/dev/oreslang/runtime/AsyncStdioLogs.java
+          git diff
+      - run: mvn -B -ntp -q -Pnative-isolate -DskipTests package
+      - name: Run
+        run: |
+          lib=$PWD/$(find target -maxdepth 1 -type f \( -name oresvm.so -o -name liboresvm.so \) | head -n1)
+          for p in together together together native-core-library strict-root-await; do
+            echo "=== $p"; timeout 180s mvn -B -ntp -q -Dpolyglot.engine.IsolateLibrary=$lib -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux examples/$p.ores" 2>&1 | grep -v WARNING | tail -60; echo "exit ${PIPESTATUS[0]}"
+          done
