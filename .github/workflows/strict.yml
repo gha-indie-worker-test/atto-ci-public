@@ -1,0 +1,60 @@
+name: strict and refinement division programs 6344cea76b8bca3ba0dccf522b7b2ac1d8b05236
+on:
+  push:
+    branches: ["mirror/conf-div-java-6344cea7"]
+permissions:
+  contents: read
+jobs:
+  strict:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: java, side: base, repo: atto-source.java, ref: bc1b484f9a78e24ae3b6ed9e6fe9f1ac334f852a }
+          - { target: java, side: head, repo: atto-source.java, ref: c1f1d1bda6b226facdbd5a37193974a65bfcb60f }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: "atto-lang/${{ matrix.repo }}", ref: "${{ matrix.ref }}", path: compiler, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-platform-conformance, ref: 6344cea76b8bca3ba0dccf522b7b2ac1d8b05236, path: conf, persist-credentials: false }
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
+        if: matrix.target == 'java'
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.target == 'net'
+        with: { dotnet-version: "8.0.x\n10.0.x" }
+      - name: Build the compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd compiler
+          case "${{ matrix.target }}" in
+            rs) cargo build --bin attoc 2>&1 | tail -3; cp target/debug/attoc ../cc-bin ;;
+            cranelift) cargo build --bin attoc-cranelift 2>&1 | tail -3; cp target/debug/attoc-cranelift ../cc-bin ;;
+            llvm) sudo apt-get update -qq; sudo apt-get install -y -qq build-essential cmake clang llvm-dev >/dev/null; cmake -S . -B build -DCMAKE_BUILD_TYPE=Release >/dev/null; cmake --build build --parallel 4 --target oreslang-llvmc 2>&1 | tail -2; cp build/oreslang-llvmc ../cc-bin ;;
+            java) ln -s "$PWD" ../cc-bin; mkdir -p ../jb; printf "#!/bin/sh\nexec %s/bin/java --sun-misc-unsafe-memory-access=allow \"\$@\"\n" "$JAVA_HOME" > ../jb/java; chmod +x ../jb/java; cat ../jb/java ;;
+            net) ln -s "$PWD" ../cc-bin; sudo apt-get install -y -qq clang zlib1g-dev >/dev/null ;;
+          esac
+      - name: Programs
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          [ ${{ matrix.target }} = java ] && export PATH="$PWD/jb:$PATH"
+          t=${{ matrix.target }}; rc=0; cd conf; export ATTO_VERIFIED_CORE_PROFILE=verified-core-refinements-v1
+          one(){  n=$1; shift; "$@" > ../$n.log 2>&1; r=$?; echo "$n rc=$r PASS $(grep -c '^PASS' ../$n.log)"; tail -3 ../$n.log | cut -c1-500; [ $r = 0 ] || rc=1; }
+          if [ $t != net ]; then
+            one strict node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin all
+            one guarded node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin guarded-contracts
+          fi
+          case $t in
+            java|llvm) one refine node bin/verify-verified-core-quantities-native.mjs $t ../cc-bin ;;
+            net) one refine node bin/verify-verified-core-quantities-net.mjs ../cc-bin ;;
+            cranelift) one refine node bin/verify-native-quantity-proof-profiles.mjs cranelift ../cc-bin; ATTO_I32_CARRIER_GATE=1 one carriers node bin/verify-native-quantity-proof-profiles.mjs cranelift ../cc-bin; ATTO_STRICT_LOOP_GATE=1 one loops node bin/verify-native-quantity-proof-profiles.mjs cranelift ../cc-bin ;;
+          esac
+          if [ $t = java ] && [ ${{ matrix.side }} = head ]; then cd ../compiler; one javatests mvn -B -ntp -DfailIfNoTests=true "-Dtest=CheckedI32*Test,IntDivisionTest,StrictI64ArithmeticProofTest" test; grep -aE "Tests run|ERROR" ../javatests.log | tail -8; fi
+          exit $rc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: "strict-${{ matrix.target }}-${{ matrix.side }}", path: "*.log", retention-days: 3 }
