@@ -1,0 +1,72 @@
+name: actor-messages
+on:
+  push:
+    branches: ["mirror/actor-messages-2"]
+permissions: { contents: read }
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: eb5f55a5cccfc94ae02b9a5326ed2722aa5e13b4, persist-credentials: false }
+      - run: sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+      - run: |
+          set -o pipefail
+          cargo test --locked --bin orescranelift --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)" > log || { grep -vE "\.\.\. ok$" log | tail -150; exit 1; }
+          grep -E "messages|^test result|^warning|-->" log
+          test "$(grep -cE 'messages.*(every_way_to_a_send|a_broadcast_can_reach|types_are_told_apart).* ok$' log)" = 3
+      - if: always()
+        run: cargo fmt --check
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: eb5f55a5cccfc94ae02b9a5326ed2722aa5e13b4, persist-credentials: false, path: crane }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 4877024af1307e20bbbf20ea6ba95c6e52816083, persist-credentials: false, path: deploy }
+      - run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo build --locked --workspace --manifest-path deploy/Cargo.toml 2>&1 | tail -3
+          cargo build --locked --manifest-path crane/Cargo.toml --bin attoc-cranelift 2>&1 | tail -40
+      - run: |
+          set -eo pipefail
+          cat > old.atto <<'ATTO'
+          define enum Order { Pay { amount: int } }
+          define actor Payment as
+            receive(ActorMail<Order> mail): void {
+              do match mail.value over
+                on Pay { amount } -> { stdio.println(amount); }
+              end
+            }
+          end
+          define actor Cart as
+            receive(ActorMail<int> mail): void {
+              val payment = spawn Payment();
+              payment.send(Order.Pay { amount: mail.value });
+            }
+          end
+          pub susp fnc main(): int {
+            val cart = spawn Cart();
+            cart.send(2);
+            return 0;
+          }
+          ATTO
+          sed -e 's|{ Pay { amount: int } }|{ Pay { amount: int }, Refund { amount: int } }|' \
+              -e 's|^\( *\)on Pay .*|&\n\1on Refund { amount } -> { stdio.println(0 - amount); }|' \
+              -e 's|payment.send(.*|& payment.send(Order.Refund { amount: 1 });|' old.atto > new.atto
+          # main sends a String, which the running main never does
+          sed -e 's/receive(ActorMail<int> mail): void {/receive(ActorMail<String> mail): void {/' -e 's|amount: mail.value|amount: 1|' -e 's/cart.send(2)/cart.send("two")/' old.atto > other.atto
+          export ATTO_CRANELIFT=$PWD/crane/target/debug/attoc-cranelift
+          for f in old new other; do echo "== $f"; $ATTO_CRANELIFT print-actor-code-v1 $f.atto; done
+          plan() { deploy/target/debug/atto-deploy plan --compiler atto-cranelift --from $1.atto --source $2.atto; }
+          echo "== there"; plan old new | tee there
+          echo "== back"; plan new old | tee back
+          echo "== same"; plan old old | tee same
+          echo "== no order"; rc=0; plan old other > none || rc=$?; cat none; test $rc = 1
+          test "$(grep ^step there | tr '\n' ' ')" = "$(printf 'step\tPayment step\tCart ')"
+          test "$(grep ^step back | tr '\n' ' ')" = "$(printf 'step\tCart step\tPayment ')"
+          ! grep ^step same
+          grep "code outside the actors" none
