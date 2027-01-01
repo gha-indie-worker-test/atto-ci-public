@@ -1,0 +1,26 @@
+name: Exact shared temporal rank4 guest (.NET Native AOT)
+on:
+  pull_request:
+    paths: ['tests/fixtures/time-index-rank4-v1/**','tests/run-time-index-rank4-v1.sh','.github/workflows/time-index-rank4-v1.yml','compiler/**','host/**','scripts/publish-linux.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: time-index-rank4-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev binutils jq
+      - run: bash tests/run-time-index-rank4-v1.sh

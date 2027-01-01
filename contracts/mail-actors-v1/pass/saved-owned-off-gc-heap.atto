@@ -1,0 +1,29 @@
+// 40 suspended receives each keep an array of 12,500 numbers and a class with
+// a String of 30,000 characters. The verifier checks that the .NET heap stays
+// small while they wait.
+define class Page as
+  pub let mut int number;
+  pub val String text;
+end
+define actor Worker receives int as
+  susp receive(ActorMail<int> mail): void {
+    let mut Array<int> numbers = new Array<int>();
+    for (let i = 0; i < 12500; i++) { numbers.add(i * mail.value); }
+    let String text = "é23";
+    for (let i = 0; i < 4; i++) { text = text + text + text + text + text + text + text + text + text + text; }
+    let mut Page page = new Page(mail.value, text);
+    text = "";
+    await process.sleep_async(1500);
+    set page.number <- page.number + numbers.get(12499);
+    if (page.text eq "") { stdio.println("lost"); }
+    stdio.println(page.number);
+    return;
+  }
+end
+pub fnc main(): int {
+  for (let w = 0; w < 10; w++) {
+    val worker = spawn Worker();
+    for (let i = 1; i < 5; i++) { worker.send(i); }
+  }
+  return 0;
+}
