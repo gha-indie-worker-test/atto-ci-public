@@ -1,0 +1,53 @@
+name: gt3 10620011
+on: {push: {branches: ["mirror/gt3-10620011"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.graal", SHA: "10620011a5fe45a5e29ff4aecc67d38b1d1b8f06"}
+jobs:
+  actors:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], jit: ['true', 'false'], part: [runtime, language]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "$SHA" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - name: GraalVM 25.3.4.1, checked by hash
+        run: |
+          if [ $(uname -m) = x86_64 ]; then a=x64; sum=b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7; else a=aarch64; sum=7e8a3fbc2e4c28566107039a298cef690d86a37599a8e50536fc5a65b7f1bd56; fi
+          curl -fsSL -o $RUNNER_TEMP/graal.tgz https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/graalvm-community-jdk-25i3-25.0.4.1_linux-${a}_bin.tar.gz
+          echo "$sum  $RUNNER_TEMP/graal.tgz" | sha256sum -c; mkdir $RUNNER_TEMP/graal && tar -xzf $RUNNER_TEMP/graal.tgz -C $RUNNER_TEMP/graal --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graal" >> $GITHUB_ENV; echo "$RUNNER_TEMP/graal/bin" >> $GITHUB_PATH
+      - name: Thread, actor, task and pool tests
+        run: |
+          if [ ${{ matrix.part }} = runtime ]; then TESTS='*Capture*,*Moved*,*Borrow*,*Deploy*,*Thread*,*Loop*,*Ownership*,*Match*,*Trap*,*Actor*,*Task*,*Pool*,*Carrier*,*Budget*,*Keyed*,*Scheduler*,*Shutdown*,*CancelledAwait*,*SourceCode*'; else TESTS='*Arrow*,*Default*,*Enum*,*Named*,*Record*,*Receiver*,*Import*,*Static*,*CrossFile*,*Rethrow*,*Value*,*Nominal*,*Durable*,*Isolate*,*Libraries*,*Incremental*,*Inferred*,*Stdio*,*Timer*,*Ast*,*Restart*,*Hardening*,*Parity*'; fi
+          nproc; java -version
+          mvn -B -q -DskipTests test-compile
+          mvn -B test -DargLine="${{ matrix.jit == 'true' && '-Datto.jit=on' || '-Dtruffle.UseFallbackRuntime=true' }}" -Dtest="$TESTS" > log 2>&1 && s=0 || s=$?
+          grep -aE "ERROR|Tests run:.*(Failures: [1-9]|Errors: [1-9])|BUILD|^\[[A-Z]+\] Tests run: [0-9]+, F[^T]*$" log | cut -c1-300 | head -80 || true
+          echo "fallback warnings: "          grep -a -A4 '<<< (ERROR|FAILURE)!$' log | grep -a 'Exception|Error:' | sort | uniq -c | sort -rn | head -10 | cut -c1-400 || true
+          if [ ${{ matrix.jit }} = true ] && grep -aq "fallback runtime" log; then echo "the JIT was not available"; exit 1; fi
+          exit $s
+  isolate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "$SHA" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - name: GraalVM 25.3, checked by hash
+        run: |
+          set -euo pipefail; cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "GRAALVM_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - run: mvn -B -ntp -Pnative-isolate -DskipTests package
+      - name: Run programs in a strict isolate
+        run: |
+          set -euo pipefail
+          lib="$PWD/$(find target -maxdepth 1 -type f \( -name oresvm.so -o -name liboresvm.so \) | head -1)"; test -f "$lib"
+          go() { timeout 180s mvn -B -ntp -q -Dpolyglot.engine.IsolateLibrary="$lib" -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux $1" 2>&1 | tee out; }
+          go examples/together.ores; go examples/native-core-library.ores
+          for i in 1 2 3; do go examples/strict-root-await.ores; grep -x 42 out; go examples/strict-timer.atto; grep -x 5 out; done
