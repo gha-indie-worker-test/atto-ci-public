@@ -1,0 +1,50 @@
+name: tenant-upgrade-hosts
+on: { push: { branches: ['mirror/tenant-deploy-hosts-1'] } }
+permissions: { contents: read }
+jobs:
+  hosts:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 5f743adf7b6018f7bc2c7767e9673087cc7c5bb1, path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: 6612bddeff0a7f0fdb86c60c5c43adb58fc13e81, path: rs, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: c63e0e84d13ff7a5a895b2a553957c7e76b00598, path: cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: ce2c805a2494810fbeaac430a7cc613155584a2e, path: net, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 72977fedc38ab44e3fdb50470ca6ed54b4311f6c, path: java, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang wabt cmake python3 libssl-dev
+      - name: Build the core and the guests
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --manifest-path rs/nominal/wasm/Cargo.toml
+          cmake -S llvm/tests/tenant-vm -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_TYPED_COMPILER="$PWD/rs/nominal/wasm/target/release/atto-nominal-wasm" -DTENANT_VM_REQUIRE_TLS=ON
+          cmake --build build -j 4 --target tenantvm tenant_vm_lowered_guests
+      - name: Rust
+        if: always()
+        run: |
+          set -euo pipefail
+          export TENANT_VM_LIB_DIR=$PWD/build/libtenantvm
+          cd cranelift/verification/tenant-vm-hostile-suite
+          for suite in deploy deploy deploy upgrade http files; do cargo run -q --locked --release --bin $suite-suite -- $GITHUB_WORKSPACE/build/lowered; done
+      - name: .NET
+        if: always()
+        run: |
+          set -euo pipefail
+          cd net/verification/Atto.Net.TenantVmHostileSuite
+          for suite in deploy deploy deploy upgrade http files; do dotnet run -c Release -- $suite $GITHUB_WORKSPACE/build/libtenantvm/libtenantvm.so $GITHUB_WORKSPACE/build/lowered; done
+      - name: Java
+        if: always()
+        run: |
+          set -euo pipefail
+          JAVA_HOME=$(printenv JAVA_HOME_25_X64 || printenv JAVA_HOME_25_ARM64 || printenv JAVA_HOME_25_arm64); $JAVA_HOME/bin/java -version
+          cd java/verification/tenant-vm-hostile-suite
+          $JAVA_HOME/bin/javac -d classes ../../src/main/java/dev/atto/tenancy/*.java UpgradeSuite.java HttpSuite.java FilesSuite.java DeploySuite.java
+          for suite in Deploy Deploy Deploy Upgrade Http Files; do $JAVA_HOME/bin/java --enable-native-access=ALL-UNNAMED -cp classes ${suite}Suite $GITHUB_WORKSPACE/build/libtenantvm/libtenantvm.so $GITHUB_WORKSPACE/build/lowered; done
