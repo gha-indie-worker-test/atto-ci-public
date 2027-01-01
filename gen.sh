@@ -13,7 +13,7 @@ jobs:
       - run: sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
       - run: |
           set -o pipefail
-          if [ \${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | head -40; fi
+          if [ \${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | sed -n '1,40p'; fi
           cargo test --locked --manifest-path \$m --bin \${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -150
   deploy:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
@@ -29,7 +29,7 @@ jobs:
       - run: |
           set -eo pipefail
           sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
-          q() { grep -E "^(error|warning)|-->|Finished" -A7 | head -80; }
+          q() { grep -E "^(error|warning)|-->|Finished" -A7 | sed -n '1,80p'; }
           cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "\$RUNNER_TEMP/deploy" 2>&1 | q
           cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | q
           cargo build --locked --manifest-path _crane/Cargo.toml --bin attoc-cranelift 2>&1 | q
