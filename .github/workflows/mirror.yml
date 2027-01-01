@@ -1,0 +1,51 @@
+name: combined Java pull request check, sample
+on: [push]
+permissions: {contents: read}
+jobs:
+  part:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: {part: [0, 1, 2]}
+    env:
+      BASE: 79c7cb42128dd5816ffc5c8ef4932a15d6ae2348
+      HEAD: 0cac6d156e1d54f206d8ceb230756cda22416517
+      REPOSITORY: atto-lang/atto-source.java
+      REPOSITORY_URL: https://github.com/atto-lang/atto-source.java.git
+      TOOL_COMMIT: f602d0396d0919513e8d30357e2927eb0c7761f0
+      PART: ${{ matrix.part }}
+    steps:
+      - {id: t21, uses: actions/setup-java@v4, with: {distribution: temurin, java-version: '21'}}
+      - {id: t25, uses: actions/setup-java@v4, with: {distribution: temurin, java-version: '25'}}
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with: {distribution: graalvm, java-version: '25'}
+      - shell: bash
+        run: echo "GRAAL_PLAIN=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with: {distribution: graalvm, java-version: '25', version: '25.3'}
+      - shell: bash
+        run: |
+          echo "GRAAL_253=$JAVA_HOME" >> "$GITHUB_ENV"
+          cat "$GRAAL_PLAIN/release" "$JAVA_HOME/release" | grep VERSION
+      - shell: bash
+        run: |
+          git init -q "$RUNNER_TEMP/tool" && cd "$RUNNER_TEMP/tool"
+          git fetch -q --depth 1 https://github.com/atto-lang/atto-automated-jobs.git "$TOOL_COMMIT"
+          git checkout -q FETCH_HEAD
+          cd tools/workflow-replay && cargo test --locked && cargo build --release --locked
+          cp target/release/workflow-replay "$RUNNER_TEMP/workflow-replay"
+      - shell: bash
+        run: |
+          source="$RUNNER_TEMP/${REPOSITORY#*/}"
+          git init -q "$source" && cd "$source"
+          git remote add origin "$REPOSITORY_URL"
+          git fetch -q --depth 1 origin "$HEAD" && git checkout -q FETCH_HEAD
+          git init -q --bare "$RUNNER_TEMP/history"
+          git -C "$RUNNER_TEMP/history" fetch -q --filter=blob:none "$REPOSITORY_URL" "$BASE" "$HEAD"
+          git -C "$RUNNER_TEMP/history" diff --name-only "$BASE...$HEAD" > "$RUNNER_TEMP/changed.txt"
+          "$RUNNER_TEMP/workflow-replay" plan --source . --changed-files "$RUNNER_TEMP/changed.txt" --base main --out "$RUNNER_TEMP/plan.json" | grep -v '^not started'
+          "$RUNNER_TEMP/workflow-replay" run --plan "$RUNNER_TEMP/plan.json" --source . --repository "$REPOSITORY" --sha "$HEAD" \
+            --shard "$PART/8" --strict --fresh-target --step-minutes 30 --budget-minutes 50 --summary "$GITHUB_STEP_SUMMARY" \
+            --jdk "temurin-21=${{ steps.t21.outputs.path }}" --jdk "temurin-25=${{ steps.t25.outputs.path }}" \
+            --jdk "graalvm-25=$GRAAL_PLAIN" --jdk "graalvm-25.3-25=$GRAAL_253"
