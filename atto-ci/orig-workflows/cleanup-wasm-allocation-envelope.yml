@@ -1,0 +1,43 @@
+name: Cleanup Wasm allocation envelope
+on:
+  pull_request:
+    paths:
+      - 'tests/cleanup-wasm-allocation-envelope.mjs'
+      - 'tests/cleanup-reachable-wasm-check.mjs'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/cleanup-wasm-allocation-envelope.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: cleanup-wasm-allocation-envelope-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compiled-guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compile and execute real guests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          test "$(git hash-object tests/cleanup-wasm-allocation-envelope.mjs)" = "ba4a8a7002866b4b83c65583af8159d8d99abcd3"
+          test "$(git hash-object tests/cleanup-reachable-wasm-check.mjs)" = "da13ed88d4cb1a1913e4220b548c2a230e3e95bb"
+          rustc --version
+          cargo --version
+          node --version
+          cargo build --locked --bin attoc
+          ATTOC="$PWD/target/debug/attoc" node tests/cleanup-wasm-allocation-envelope.mjs | tee "$RUNNER_TEMP/cleanup-envelope.log"
+          grep -E '^CLEANUP_WASM_REACHABLE_PROOF ' "$RUNNER_TEMP/cleanup-envelope.log"
+          grep -Fx 'CLEANUP_WASM_ENVELOPE_PASS scalar_calls=128 recovery_calls=128 allocation_control=1' "$RUNNER_TEMP/cleanup-envelope.log"
+          git diff --exit-code HEAD --
