@@ -1,0 +1,40 @@
+name: shared library gate
+on:
+  push:
+    branches: ["mirror/cranelift-gate"]
+permissions:
+  contents: read
+jobs:
+  shared-library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 47a438facb5a835ceee86b42f13f241a7410a6df
+          persist-credentials: false
+      - name: Run the shared library's guest programs and compare with the recorded results
+        env:
+          # Commits of atto-common-source and atto-source.llvm. Move COMMON_COMMIT when
+          # contracts/stdlib-guests-v1/results/cranelift.tsv is recorded again.
+          COMMON_COMMIT: fe7f6aa06b37949c39bda6f5a1d90b2a1a026f7c
+          RUNTIME_COMMIT: ef9b338f2e0297901941f5fec1314d771c3fa651
+        run: |
+          set -euo pipefail
+          fetch() {
+            git init -q "$RUNNER_TEMP/$1"
+            GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/$1" -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/$2.git" "$3"
+            test "$(git -C "$RUNNER_TEMP/$1" rev-parse FETCH_HEAD)" = "$3"
+          }
+          fetch common atto-common-source "$COMMON_COMMIT"
+          git -C "$RUNNER_TEMP/common" checkout -q FETCH_HEAD
+          fetch native atto-source.llvm "$RUNTIME_COMMIT"
+          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD -- src/main/cpp/oreslang/runtime
+          cargo build --locked --bin orescranelift
+          compiler="env ATTO_NATIVE_RUNTIME=$RUNNER_TEMP/native/src/main/cpp/oreslang/runtime sh $PWD/scripts/compile-nominal-aot.sh $PWD/target/debug/orescranelift"
+          cd "$RUNNER_TEMP/common"
+          cargo build --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          guests="$RUNNER_TEMP/guests/release/atto-guests"
+          "$guests" run --backend cranelift --compiler "$compiler" --revision "$GITHUB_SHA" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/cranelift.tsv"
+          "$guests" gate --baseline contracts/stdlib-guests-v1/results/cranelift.tsv --results "$RUNNER_TEMP/cranelift.tsv"
