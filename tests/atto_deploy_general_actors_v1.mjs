@@ -1,0 +1,459 @@
+#!/usr/bin/env node
+// Deploys to the live actors of a compiled program with the atto-deploy command.
+//
+//   node tests/atto_deploy_general_actors_v1.mjs --deploy PATH --compiler PATH [--emit MODE]
+//        [--sanitize 1] [--carriers 1,8] [--rounds 2] [--only TEXT]
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { connect } from 'node:net';
+import { join, resolve } from 'node:path';
+import { change, clang, forImages, image, option, program, root, run, Running, sanitize, work } from './general_actor_harness_v1.mjs';
+
+const client = resolve(option('deploy'));
+const crew = readFileSync(join(root, 'tests/fixtures/general-actor-upgrade-v1/crew.atto'), 'utf8');
+// The command builds images with the compiler that this test uses for them.
+Object.assign(process.env, { CLANG: clang, ATTO_LLVM: forImages.compiler, ATTO_CRANELIFT: forImages.compiler });
+const fromSource = (name) => ['--source', join(work, `${name}.atto`), '--compiler', forImages.emit ? 'atto-cranelift' : 'atto-llvm'];
+const pause = (ms) => new Promise((next) => setTimeout(next, ms));
+const sockets = mkdtempSync('/tmp/atto-crew.'); // a socket path may have 103 bytes
+
+// A program with its endpoint, and the operator's commands for it.
+class Crew extends Running {
+  constructor(binary, carriers, { directory, options = [] } = {}) {
+    directory ??= mkdtempSync(join(sockets, 'p'));
+    const socket = join(directory, 'ctl');
+    super(binary, carriers, options, ['--actor-control-socket', socket]);
+    Object.assign(this, { directory, socket, jobs: 0 });
+  }
+  // The reply of one command, whose exit status must be `code`.
+  async deploy(code, ...args) {
+    const result = await run(client, [args[0], '--socket', this.socket, ...args.slice(1)], { encoding: 'utf8' })
+      .then((ok) => ({ ...ok, code: 0 }), (error) => error);
+    assert.equal(result.code, code, `${args.join(' ')}\n${result.stdout}\n${result.stderr}\n${this.errors}`);
+    return result.stdout + result.stderr;
+  }
+  async worker(code, verb, ...args) { return this.deploy(code, verb, '--cohort', 'Worker', ...args); }
+  stage(code, { path, sha256 }, cohort = 'Worker') { return this.deploy(code, 'stage', '--cohort', cohort, '--image', path, '--sha256', sha256); }
+  async inspect(cohort = 'Worker') {
+    const fields = {};
+    let found = '';
+    for (const line of (await this.deploy(0, 'inspect')).trim().split('\n')) {
+      const [key, value] = line.split('\t');
+      if (key === 'cohort') found = value;
+      else if (found === cohort || key === 'images') fields[key] = value;
+    }
+    return fields;
+  }
+  async until_(what, ready) {
+    for (const limit = Date.now() + 60000; ;) {
+      const value = await ready();
+      if (value) return value;
+      assert(Date.now() < limit, `${what}\n${this.lines.slice(-20).join('\n')}\n${this.errors}`);
+      await pause(10);
+    }
+  }
+  // One job for each of the eight workers. Returns the version that did each.
+  async work() {
+    this.send('all');
+    const job = ++this.jobs;
+    const done = await this.until_(`job ${job} is not done`, () => {
+      const found = this.lines.map((line) => /^(\w+) worker (\d) job (\d+)$/.exec(line)).filter((match) => match && Number(match[3]) === job);
+      return found.length >= 8 && found;
+    });
+    assert.deepEqual(done.map((match) => match[2]).sort(), ['0', '1', '2', '3', '4', '5', '6', '7'], 'every worker did its job once and kept its count');
+    return done.map((match) => match[1]);
+  }
+  // Messages whose answers do not matter.
+  async push(line) { this.send(line); ++this.jobs; }
+  async raw(text, { end = false } = {}) {
+    const socket = connect(this.socket);
+    let reply = '';
+    socket.setEncoding('utf8').on('data', (more) => { reply += more; });
+    const closed = new Promise((next) => socket.on('close', next).on('error', next));
+    socket.write(text);
+    if (end) socket.end();
+    await closed;
+    return reply;
+  }
+  async kill() { this.child.kill('SIGKILL'); await this.exit; }
+}
+const all = (version) => Array(8).fill(version);
+const count = (versions, version) => versions.filter((each) => each === version).length;
+const digest = (name) => images[name].sha256;
+
+const images = {}, binaries = {};
+const scenarios = {
+  async 'a version is staged, tried, taken back and promoted'(app) {
+    const before = await app.inspect();
+    assert.deepEqual([before.actor_type, before.members, before.on_candidate, before.stable, before.candidate, before.images], ['Worker', '8', '0', 'host', 'none', '0']);
+    assert.deepEqual(await app.work(), all('v1'));
+    await app.stage(0, images.v2);
+    assert.equal((await app.inspect()).candidate, digest('v2'));
+    assert.deepEqual(await app.work(), all('v1'), 'staging moves nobody');
+    await app.worker(1, 'promote');
+    await app.stage(1, images.v3);
+    await app.worker(0, 'traffic', '--percent', '50');
+    const half = await app.inspect();
+    assert.equal(half.candidate_bps, '5000');
+    assert.equal(count(await app.work(), 'v2'), Number(half.on_candidate));
+    await app.worker(0, 'rollback');
+    assert.deepEqual(await app.work(), all('v1'));
+    await app.worker(0, 'traffic', '--percent', '100');
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.worker(1, 'abort');
+    await app.worker(0, 'promote');
+    const after = await app.inspect();
+    assert.deepEqual([after.stable, after.candidate, after.on_candidate, after.stable_unhealthy], [digest('v2'), 'none', '0', '0']);
+    assert.deepEqual(await app.work(), all('v2'));
+    app.send('new'); await app.line('v2 worker 8 job 1');
+    // The next version replaces it, and nothing keeps the old one loaded.
+    await app.stage(0, images.v3);
+    await app.worker(0, 'traffic', '--percent', '100');
+    await app.worker(0, 'promote');
+    assert.deepEqual(await app.work(), all('v3'));
+    await app.until_('the old version stays loaded', async () => (await app.inspect()).images === '1');
+    await app.finish();
+  },
+  async 'a version is built from its source'(app) {
+    writeFileSync(join(work, 'broken.atto'), 'define module crew as\n');
+    await app.worker(2, 'stage', ...fromSource('broken'));
+    await app.worker(1, 'stage', ...fromSource('otherState'));
+    assert.deepEqual([(await app.inspect()).candidate, (await app.inspect()).images], ['none', '0']);
+    await app.worker(0, 'stage', ...fromSource('v2'));
+    await app.worker(0, 'traffic', '--percent', '100');
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.worker(0, 'promote');
+    let over = false;
+    const ended = app.worker(0, 'canary', ...fromSource('v3'), '--steps', '50,100', '--samples', '4', '--step-timeout', '60').finally(() => { over = true; });
+    ended.catch(() => {});
+    while (!over) await app.work();
+    await ended;
+    assert.deepEqual(await app.work(), all('v3'));
+    await app.finish();
+  },
+  async 'types are deployed one by one'(app) {
+    await app.stage(0, images.v2, 'Late');
+    await app.deploy(0, 'traffic', '--cohort', 'Late', '--percent', '100');
+    await app.deploy(0, 'promote', '--cohort', 'Late');
+    assert.equal((await app.inspect('Late')).stable, digest('v2'), 'no actor of this type exists yet');
+    await pause(50); // the endpoint unloads what nobody uses
+    app.send('late'); await app.line('v2 late 8');
+    assert.deepEqual(await app.work(), all('v1'));
+    assert.equal((await app.inspect()).stable, 'host');
+    await app.finish();
+  },
+  async 'state moves with the version and back'(app) {
+    await app.work();
+    await app.stage(0, images.state);
+    await app.worker(0, 'traffic', '--percent', '100');
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.worker(0, 'rollback');
+    assert.deepEqual(await app.work(), all('v1'));
+    await app.worker(0, 'abort');
+    await app.stage(0, images.oneWay);
+    await app.worker(1, 'traffic', '--percent', '50');
+    await app.worker(0, 'traffic', '--percent', '100');
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.worker(1, 'rollback');
+    await app.worker(0, 'promote');
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.finish();
+  },
+  async 'a canary promotes a good version'(app) {
+    await app.work();
+    await app.stage(0, images.v2);
+    const ended = app.worker(0, 'canary', '--steps', '50,100', '--samples', '4', '--step-timeout', '60').then(() => true);
+    let over = false;
+    void ended.then(() => { over = true; }, () => { over = true; });
+    while (!over) await app.work();
+    await ended;
+    const after = await app.inspect();
+    assert.deepEqual([after.stable, after.candidate, after.canary, after.canary_failures], [digest('v2'), 'none', 'promoted', '0']);
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.finish();
+  },
+  async 'a canary takes a bad version back'(app) {
+    await app.work();
+    await app.stage(0, images.panics);
+    const ended = app.worker(1, 'canary', '--steps', '100', '--samples', '1000', '--step-timeout', '60');
+    await app.until_('the canary has not started', async () => (await app.inspect()).canary === 'running');
+    await app.worker(1, 'traffic', '--percent', '0', '--epoch', '1');
+    app.send('all');
+    await ended;
+    const after = await app.inspect();
+    assert.deepEqual([after.stable, after.candidate, after.canary, after.candidate_bps], ['host', 'none', 'rolled-back', '0']);
+    app.send('new'); await app.line('v1 worker 8 job 1');
+    await app.until_('the bad version stays loaded', async () => (await app.inspect()).images === '0');
+    // The next version starts from a clean record, and a stopped canary drops it.
+    await app.stage(0, images.v2);
+    await app.worker(0, 'canary', '--steps', '100', '--samples', '1000', '--step-timeout', '60', '--wait', '0');
+    await app.worker(0, 'rollback');
+    assert.equal((await app.inspect()).candidate, 'none');
+    await app.worker(0, 'canary', '--steps', '100', '--samples', '1', '--step-timeout', '1').catch(() => {});
+    await app.finish();
+  },
+  async 'faulty actors are reported'(app) {
+    await app.work();
+    await app.stage(0, images.fails);
+    await app.worker(0, 'traffic', '--percent', '100');
+    await app.until_('no failed migration is reported', async () => (await app.inspect()).candidate_unhealthy === '8');
+    assert.deepEqual(await app.work(), all('v1'), 'they keep their old code');
+    await app.worker(0, 'rollback');
+    await app.worker(0, 'abort');
+    assert.equal((await app.inspect()).stable_unhealthy, '0');
+    await app.finish();
+  },
+  async 'what cannot be done is refused'(app) {
+    await app.stage(1, { ...images.v2, sha256: digest('v3') });
+    await app.stage(1, images.otherState);
+    await app.worker(1, 'promote');
+    await app.worker(1, 'abort');
+    await app.worker(1, 'traffic', '--percent', '10');
+    await app.stage(1, images.noLate, 'Late');
+    await app.stage(0, images.v2);
+    await app.worker(1, 'traffic', '--percent', '10', '--epoch', '7');
+    const after = await app.inspect();
+    assert.deepEqual([after.stable, after.candidate_bps, after.epoch], ['host', '0', '1']);
+    assert.equal(after.images, '1', 'refused versions are not kept');
+    assert.deepEqual(await app.work(), all('v1'));
+    await app.finish();
+  },
+  async 'an operation runs once'(app) {
+    await app.stage(0, images.v2);
+    const ask = (...fields) => app.raw(`atto-deploy-control/1\t${fields.join('\t')}\n`);
+    const [, space, sequence] = /^operation\t(\d+):(\d+)$/m.exec(await ask('issue', 'Worker'));
+    const id = [space, sequence];
+    assert.match(await ask('receipt', 'Worker', ...id), /OUTCOME_UNKNOWN/);
+    // This reply is lost: nobody reads it.
+    const deaf = connect(app.socket);
+    deaf.on('error', () => {}).write(`atto-deploy-control/1\ttraffic\tWorker\t${id.join('\t')}\t1\t10000\n`);
+    await app.until_('the change has not run', async () => (await ask('receipt', 'Worker', ...id)).includes('\tOK\n'));
+    deaf.destroy();
+    const again = await ask('traffic', 'Worker', ...id, 1, 10000);
+    assert.match(again, /\nran\t1\nreplayed\t1\n/);
+    assert.match(again, /\nmoved_to_candidate\t8\n/);
+    assert.match(await ask('traffic', 'Worker', ...id, 1, 0), /OPERATION_CONFLICT/);
+    assert.match(await ask('traffic', 'Worker', space, 999, 1, 0), /INVALID_ARGUMENT/);
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.finish();
+  },
+  // A client that says nothing holds up neither the program nor its exit.
+  async 'a silent client holds nothing up'(app) {
+    const silent = connect(app.socket);
+    silent.on('error', () => {}).write('atto-deploy-control/1\tinsp');
+    await pause(100);
+    const began = Date.now();
+    for (let i = 0; i < 20; ++i) await app.work();
+    assert.equal((await app.inspect()).members, '8', 'the next client is served when the first has had its time');
+    assert(Date.now() - began < 30000);
+    for (const bad of ['\n', 'GET / HTTP/1.1\r\n\r\n', 'atto-deploy-control/1\tinspect\nx\n', 'atto-deploy-control/1\tins\0pect\n', randomBytes(5000).toString('latin1')])
+      assert(!(await app.raw(bad, { end: true })).includes('\tOK\n'), JSON.stringify(bad.slice(0, 40)));
+    const last = connect(app.socket);
+    last.on('error', () => {}).write('atto');
+    await pause(100);
+    await app.finish();
+    silent.destroy(); last.destroy();
+    assert(!existsSync(app.socket));
+  },
+};
+
+// One command for several processes. `busy` are the ones that get messages.
+function together(apps, busy, ...args) {
+  const child = spawn(client, [args[0], '--cohort', 'Worker', ...apps.flatMap((app) => ['--socket', app.socket]), ...args.slice(1)]);
+  const ended = { child, text: '' };
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (more) => { ended.text += more; });
+  ended.load = (async () => { while (ended.code === undefined) { for (const app of busy) await app.work(); await pause(5); } })();
+  ended.exit = new Promise((done) => child.on('close', async (code, signal) => { ended.code = code ?? signal; await ended.load; done(ended.code); }));
+  return ended;
+}
+const stageAll = async (apps, version) => { for (const app of apps) await app.stage(0, version); };
+const canary = (...more) => ['canary', '--steps', '50,100', '--samples', '4', '--step-timeout', '60', ...more];
+
+// These run the program several times, some on one store.
+const restarts = {
+  async 'a canary in several processes promotes in all of them'(start) {
+    const apps = [await start(binaries.crew), await start(binaries.crew), await start(binaries.crew)];
+    const ended = together(apps, apps, ...canary(...fromSource('v2')));
+    assert.equal(await ended.exit, 0, ended.text);
+    assert.equal(ended.text.match(/^outcome\tpromoted$/gm).length, 3, ended.text);
+    for (const app of apps) { assert.deepEqual(await app.work(), all('v2')); await app.finish(); }
+  },
+  async 'one bad process takes the version back from all of them'(start) {
+    const apps = [await start(binaries.crew), await start(binaries.crew), await start(binaries.crew)];
+    await apps[2].work(); // the version fails only in actors that have worked before
+    await stageAll(apps, images.panics);
+    // Messages only until the first failure: afterwards each actor has worked.
+    const ended = together(apps, [], ...canary());
+    await apps[0].until_('the canary has not started', async () => (await Promise.all(apps.map((app) => app.inspect()))).every((each) => each.canary === 'running'));
+    await apps[2].push('all');
+    assert.equal(await ended.exit, 1, ended.text);
+    assert.match(ended.text, /taking the new version back everywhere/);
+    assert.equal(ended.text.match(/^outcome\trolled-back$/gm).length, 3, ended.text);
+    for (const app of apps) {
+      const after = await app.inspect();
+      assert.deepEqual([after.stable, after.candidate, after.candidate_bps], ['host', 'none', '0']);
+      await app.finish();
+    }
+  },
+  async 'without the command every process goes back'(start) {
+    const apps = [await start(binaries.crew), await start(binaries.crew)];
+    await stageAll(apps, images.v2);
+    const ended = together(apps, [apps[0]], 'canary', '--steps', '50,100', '--samples', '4', '--step-timeout', '3');
+    await apps[0].until_('the first process does not wait', async () => (await apps[0].inspect()).canary_waiting === '1');
+    const [waits, other] = [await apps[0].inspect(), await apps[1].inspect()];
+    assert.deepEqual([waits.canary_step, other.canary_step, other.canary_waiting], ['1/2', '1/2', '0'], 'the other process has not passed the step');
+    ended.child.kill('SIGKILL');
+    await ended.exit;
+    for (const app of apps) {
+      await app.until_('the version stays', async () => (await app.inspect()).canary === 'rolled-back');
+      assert.deepEqual(await app.work(), all('v1'));
+    }
+    // What they refuse together changes nothing in any of them.
+    await apps[0].stage(0, images.v2);
+    const refused = together(apps, [], ...canary());
+    assert.equal(await refused.exit, 2, refused.text);
+    assert.equal((await apps[0].inspect()).candidate_bps, '0');
+    for (const app of apps) await app.finish();
+  },
+  async 'promoted versions survive a restart'(start, directory) {
+    const store = join(directory, 'store');
+    mkdirSync(store, { mode: 0o700 });
+    const options = ['--actor-store', store, '--actor-confirm-ms', '50'];
+    let app = await start(binaries.crew, options);
+    for (const [cohort, version] of [['Worker', images.state], ['Late', images.v2]]) {
+      await app.stage(0, version, cohort);
+      await app.deploy(0, 'traffic', '--cohort', cohort, '--percent', '100');
+      await app.deploy(0, 'promote', '--cohort', cohort);
+    }
+    await app.stage(0, images.v3); // never promoted
+    await app.worker(0, 'traffic', '--percent', '100');
+    await app.kill();
+    // No actor of Late exists for a while, and its version stays all the same.
+    app = await start(binaries.crew, options);
+    assert.deepEqual(await app.work(), all('v2'));
+    await app.until_('the start is not confirmed', async () => !(await app.inspect('Late')).unconfirmed_starts);
+    const late = await app.inspect('Late');
+    assert.deepEqual([late.members, late.stable, late.after_restart], ['0', digest('v2'), digest('v2')]);
+    assert.equal((await app.inspect()).stable, digest('state'));
+    await pause(200);
+    app.send('late'); await app.line('v2 late 8');
+    app.send('new'); await app.line('v2 worker 8 job 1');
+    // Another version on top of the stored one.
+    await app.stage(0, images.v2onState);
+    await app.worker(0, 'traffic', '--percent', '100');
+    await app.worker(0, 'promote');
+    assert.deepEqual(await app.work(), all('v4'));
+    await app.finish();
+    for (let i = 0; i < 5; ++i) {
+      app = await start(binaries.crew, options);
+      assert.deepEqual(await app.work(), all('v4'), 'a program that returns has started well');
+      await app.finish();
+    }
+    // An ordinary release replaces what was deployed to the one before it.
+    app = await start(binaries.release, options);
+    assert.deepEqual(await app.work(), all('v9'));
+    assert.equal((await app.inspect()).after_restart, 'host');
+    await app.finish();
+    app = await start(binaries.crew, options);
+    assert.deepEqual(await app.work(), all('v1'));
+    await app.finish();
+  },
+  async 'a version that never starts well is given up'(start, directory) {
+    const store = join(directory, 'store');
+    mkdirSync(store, { mode: 0o700 });
+    const options = ['--actor-store', store, '--actor-confirm-ms', '600000'];
+    let app = await start(binaries.crew, options);
+    await app.stage(0, images.v2);
+    await app.worker(0, 'traffic', '--percent', '100');
+    await app.worker(0, 'promote');
+    await app.kill();
+    for (const expected of ['v2', 'v2', 'v2', 'v1']) {
+      app = await start(binaries.crew, options);
+      assert.deepEqual(await app.work(), all(expected));
+      await app.kill();
+    }
+    // A damaged copy is reported and never run.
+    app = await start(binaries.crew, options);
+    await app.stage(0, images.v2);
+    await app.worker(0, 'traffic', '--percent', '100');
+    await app.worker(0, 'promote');
+    await app.kill();
+    for (const name of readdirSync(store).filter((each) => each.endsWith('.image'))) { chmodSync(join(store, name), 0o600); writeFileSync(join(store, name), 'damaged'); }
+    app = await start(binaries.crew, options);
+    assert.deepEqual(await app.work(), all('v1'));
+    assert.match(app.errors, /^actor Worker starts on the program's own version: its stored version is not usable$/m);
+    // One process for each store and each socket.
+    for (const [args, words] of [
+      [['--actor-control-socket', join(directory, 'other'), '--actor-store', store], /another process uses the --actor-store directory/],
+      [['--actor-control-socket', app.socket], /--actor-control-socket needs/],
+      [['--actor-control-socket', 'relative'], /--actor-control-socket needs/],
+      [['--actor-control-socket', join(directory, 'other'), '--actor-store', join(directory, 'missing')], /--actor-store needs an absolute directory/],
+      [['--actor-store', store], /--actor-store needs --actor-control-socket/],
+      [['--actor-control-socket', join(directory, 'other'), '--actor-control-fd', '3'], /use either/],
+      [['--actor-control-socket', join(directory, 'other'), '--actor-confirm-ms', '0'], /invalid --actor-confirm-ms/],
+    ]) {
+      const other = new Running(binaries.crew, '1', [], args);
+      assert.notEqual(await other.exit, 0, args.join(' '));
+      assert.match(other.errors, words);
+    }
+    await app.finish();
+  },
+};
+
+try {
+  binaries.crew = await program('crew', crew); // also compiles the runtime that the other shares
+  binaries.release = await program('release', change(crew, ['"v1 worker', '"v9 worker']));
+  const jobs = (version, blocks) => change(crew, ['"v1 worker', `"${version} worker`], ['let int jobs = 0;', 'let int done = 0;'], ['s.jobs', 's.done'],
+    ['let int done = 0;', `let int done = 0;\n  ${blocks}`]);
+  const up = 'upgrade from (int jobs) as |old, s| -> { s.done = old.jobs; }', down = 'downgrade to (int jobs) as |cur, s| -> { s.jobs = cur.done; }';
+  await Promise.all(Object.entries({
+    v2: change(crew, ['"v1 ', '"v2 ']),
+    v3: change(crew, ['"v1 ', '"v3 ']),
+    state: jobs('v2', `${up}\n  ${down}`),
+    oneWay: jobs('v2', up),
+    v2onState: change(jobs('v4', ''), ['"v1 late', '"v4 late']),
+    fails: jobs('v2', `upgrade from (int jobs) as |old, s| -> { s.done = Integer.div_trunc(old.jobs, old.jobs - old.jobs); }\n  ${down}`),
+    panics: change(crew, ['stdio.println("v1 worker " + to_string(mail.value) + " job " + to_string(jobs));', 'if jobs > 0 do panic! new Error("asked to fail"); fi']),
+    otherState: change(crew, ['let int jobs = 0;', 'let String jobs = "";'], ['{ set s.jobs <- s.jobs + 1; return s.jobs; }', '{ set s.jobs <- "x"; return 1; }']),
+    noLate: change(crew, ['define actor Late', 'define actor Later'], ['spawn Late()', 'spawn Later()']),
+  }).map(async ([name, source]) => { images[name] = await image(name, source); }));
+  const carriers = option('carriers', '1,2,8').split(','), rounds = Number(option('rounds', '2')), only = option('only', '');
+  const names = [...Object.keys(scenarios), ...Object.keys(restarts)].filter((name) => name.includes(only));
+  const cases = carriers.flatMap((each) => Array.from({ length: rounds }, () => names.map((name) => [name, each])).flat());
+  const total = cases.length, failed = [];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let next; (next = cases.shift());) {
+      const [name, each] = next;
+      let app;
+      const started = [];
+      const start = async (binary, options = [], directory = undefined) => {
+        app = new Crew(binary, each, { directory, options });
+        started.push(app);
+        await app.line('ready');
+        return app;
+      };
+      try {
+        if (scenarios[name]) await scenarios[name](await start(binaries.crew));
+        else {
+          const directory = mkdtempSync(join(sockets, 'r'));
+          await restarts[name]((binary, options) => start(binary, options, options && directory), directory);
+        }
+      } catch (error) {
+        for (const each of started) each.child.kill('SIGKILL');
+        failed.push(`${name} on ${each} carriers: ${error.message}\n${app?.lines.slice(-20).join('\n')}\n${app?.errors}`);
+      }
+    }
+  }));
+  if (failed.length) throw new Error(failed.join('\n\n'));
+  console.log(`ATTO_DEPLOY_GENERAL_ACTORS_PASS runs=${total} scenarios=${names.length} carriers=${carriers} sanitized=${sanitize}`);
+} catch (error) {
+  console.error(error.stderr?.toString() || error.stack);
+  process.exitCode = 1;
+} finally {
+  rmSync(sockets, { recursive: true });
+  if (option('keep')) console.error(`kept ${work}`);
+  else rmSync(work, { recursive: true });
+}
+process.exit();
