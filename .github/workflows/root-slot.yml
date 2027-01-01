@@ -1,0 +1,22 @@
+name: root slot test on main and branch
+on: { push: { branches: ["mirror/java-root-slot-12e28976"] } }
+permissions: { contents: read }
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { side: [head], part: [1, 2, 3], include: [ { side: head, ref: 12e289761ed7a3c062ca2e1098a247557dd1d641 } ] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: graalvm, java-version: '25' }
+      - shell: bash
+        run: |
+          set +e
+          for n in 1 2 3; do mvn -B -ntp -q test-compile 2>&1 | tail -20; [ ${PIPESTATUS[0]} = 0 ] && break; sleep 10; done
+          p=0; f=0
+          for i in $(seq 1 25); do mvn -B -ntp -Dstyle.color=never -Dtest=ActorSupervisorControlV2Test surefire:test > l 2>&1; if [ $? = 0 ] && grep -q 'Failures: 0, Errors: 0' l; then p=$((p+1)); else f=$((f+1)); grep -a 'ERROR.*ActorSupervisor' l | head -2; fi; done
+          echo "ROOTSLOT ${{ matrix.side }} PASS $p FAIL $f"
