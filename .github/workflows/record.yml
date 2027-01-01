@@ -1,0 +1,46 @@
+name: record shared library guests
+on:
+  push:
+    branches: ["mirror/record-guests"]
+permissions:
+  contents: read
+env:
+  COMMON: 43050be97fe442a673ccb1a737f677c319f54d32
+  LLVM: 6fd11b12beb2fdf5fd9fcdc3de271fd012e81774
+  CRANELIFT: 28ebc115950ace5666c099e71ea8b361b69a62f8
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [llvm-nominal, cranelift]
+    steps:
+      - name: Fetch the public sources and run every guest
+        run: |
+          set -euo pipefail
+          fetch() { git init -q "$RUNNER_TEMP/$1"; git -C "$RUNNER_TEMP/$1" fetch -q --depth=1 --no-tags "https://github.com/atto-lang/$2.git" "$3"; git -C "$RUNNER_TEMP/$1" checkout -q FETCH_HEAD; }
+          fetch common atto-common-source "$COMMON"
+          fetch llvm atto-source.llvm "$LLVM"
+          if [ "${{ matrix.backend }}" = llvm-nominal ]; then
+            rev=$LLVM; cd "$RUNNER_TEMP/llvm"
+            cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+            compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/scripts/compile-nominal-aot.sh $PWD/nominal-compiler/target/release/atto-llvm"
+          else
+            rev=$CRANELIFT; fetch cl atto-source.cranelift "$CRANELIFT"; cd "$RUNNER_TEMP/cl"
+            cargo build --locked --bin orescranelift
+            compiler="env ATTO_NATIVE_RUNTIME=$RUNNER_TEMP/llvm/src/main/cpp/oreslang/runtime sh $PWD/scripts/compile-nominal-aot.sh $PWD/target/debug/orescranelift"
+          fi
+          cd "$RUNNER_TEMP/common"
+          cargo build --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          out="$GITHUB_WORKSPACE/${{ matrix.backend }}.tsv"
+          "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "$compiler" --revision "$rev" --jobs 4 --timeout 120 --out "$out"
+          grep -v "	pass	" "$out" || true
+          "$RUNNER_TEMP/guests/release/atto-guests" gate --baseline "contracts/stdlib-guests-v1/results/${{ matrix.backend }}.tsv" --results "$out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ matrix.backend }}
+          path: '*.tsv'
+          retention-days: 3
