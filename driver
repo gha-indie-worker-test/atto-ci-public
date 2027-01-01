@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_PROCESSOR_COUNT=${DOTNET_PROCESSOR_COUNT:-2}
+project="$here/native-deps"
+dll="$project/bin/Release/net10.0/Emitter.dll"
+if [ ! -f "$dll" ] || [ "$project/Emitter.cs" -nt "$dll" ] || [ "$project/Emitter.csproj" -nt "$dll" ]; then
+    dotnet build "$project/Emitter.csproj" -c Release --nologo -v:q >&2
+fi
+exec dotnet "$dll" "$@"

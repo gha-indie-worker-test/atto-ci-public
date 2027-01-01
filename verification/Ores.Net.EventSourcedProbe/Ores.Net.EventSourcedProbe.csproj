@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ci/test-event-sourced-actors.sh builds this once without an actor, and then once for
+       each actor: its C# is Actor.g.cs in ActorDirectory, and ActorName is its class.
+       Those builds run at the same time, so they write only to their own directory. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot Condition="'$(PublishAot)' == ''">true</PublishAot>
+    <RuntimeFrameworkVersion Condition="'$(PublishAot)' == 'true'">10.0.15</RuntimeFrameworkVersion>
+    <IlcPackageVersion>10.0.15</IlcPackageVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ActorDirectory)' != ''">
+    <IntermediateOutputPath>$(ActorDirectory)/obj/</IntermediateOutputPath>
+    <OutputPath>$(ActorDirectory)/build/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ActorDirectory)' == ''">
+    <Compile Include="NoActor.cs" />
+    <ProjectReference Include="../../runtime/Ores.Net.Runtime/Ores.Net.Runtime.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ActorDirectory)' != ''">
+    <Compile Include="Program.cs" />
+    <Compile Include="$(ActorDirectory)/Actor.g.cs" Link="Actor.g.cs" />
+    <Using Include="Atto.Generated.$(ActorName)" Alias="Actor" />
+    <Reference Include="Ores.Net.Runtime" HintPath="$(RuntimeLibrary)" />
+  </ItemGroup>
+</Project>

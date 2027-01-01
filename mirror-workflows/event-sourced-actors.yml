@@ -1,0 +1,84 @@
+name: Event-sourced durable actors
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler.Core/EventSourcedActor*.cs'
+      - 'compiler/Ores.Net.Compiler/Program.cs'
+      - 'native/actor-image/**'
+      - 'runtime/Ores.Net.Runtime/EventSourcing/**'
+      - 'scripts/build-event-sourced-*.sh'
+      - 'scripts/native-image-tools.sh'
+      - 'ci/test-event-sourced-actors.sh'
+      - 'verification/Ores.Net.EventSourcedProbe/**'
+      - 'verification/fixtures/event-sourced-actor-v1/**'
+      - '.github/workflows/event-sourced-actors.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: event-sourced-actors-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  actors:
+    name: ${{ matrix.part }} (${{ matrix.sanitize || 'no sanitizer' }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: storage, sanitize: "address,undefined", os: ubuntu-24.04}
+          - {part: storage, sanitize: "address,undefined", os: ubuntu-24.04-arm}
+          - {part: syntax, sanitize: "", os: ubuntu-24.04}
+          - {part: service, sanitize: "address,undefined", os: ubuntu-24.04}
+          - {part: service, sanitize: thread, os: ubuntu-24.04}
+          - {part: host, sanitize: "", os: ubuntu-24.04}
+          - {part: native, sanitize: "", os: ubuntu-24.04}
+          - {part: native, sanitize: "", os: ubuntu-24.04-arm}
+          - {part: compare, sanitize: "", os: ubuntu-24.04}
+          - {part: power, sanitize: "", os: ubuntu-24.04}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: llvm
+        run: echo "commit=$(cat verification/fixtures/event-sourced-actor-v1/SOURCE)" >> "$GITHUB_OUTPUT"
+      # The C++ runtime and its tests are shared with this repository.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: ${{ steps.llvm.outputs.commit }}
+          path: llvm
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      # The tests read the SQLite files with node:sqlite.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev zlib1g-dev
+          dotnet restore verification/Ores.Net.ActorImageProbe -r "linux-$([[ $(uname -m) == aarch64 ]] && echo arm64 || echo x64)"
+          dotnet build compiler/Ores.Net.Compiler -c Release -o "$RUNNER_TEMP/compiler" --nologo -v q
+          echo "ORESNET=$RUNNER_TEMP/compiler/oresnet.dll" >> "$GITHUB_ENV"
+      - name: Build the compiler to compare with
+        if: matrix.part == 'compare'
+        run: |
+          cargo build --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+          echo "ATTO_LLVM=$PWD/llvm/nominal-compiler/target/debug/atto-llvm" >> "$GITHUB_ENV"
+      - name: Run
+        env:
+          ES_SANITIZE: ${{ matrix.sanitize }}
+          ES_STEPS: 20000
+        run: |
+          set -euo pipefail
+          run=(bash)
+          # Only root can cut the power of a disk.
+          [[ "${{ matrix.part }}" != power ]] || run=(sudo "--preserve-env=ORESNET,PATH,HOME,DOTNET_ROOT,ES_SANITIZE" bash)
+          "${run[@]}" ci/test-event-sourced-actors.sh llvm ${{ matrix.part }}
