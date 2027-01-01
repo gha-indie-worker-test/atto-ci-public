@@ -1,0 +1,35 @@
+name: Theatre transaction binding .NET NativeAOT host
+on:
+  pull_request:
+    paths:
+      - 'tests/host/TheatreTransactionBinding/**'
+      - '.github/workflows/theatre-transaction-binding.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: theatre-transaction-binding-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run exact source through Linux NativeAOT
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          dotnet publish tests/host/TheatreTransactionBinding/TheatreTransactionBinding.csproj -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -o "$RUNNER_TEMP/tx-native"
+          file "$RUNNER_TEMP/tx-native/TheatreTransactionBinding" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/tx-native/TheatreTransactionBinding" | tee "$RUNNER_TEMP/tx.log"
+          grep -Fx 'THEATRE_TX_BINDING_HOST_PASS a9dc0d8a7463981817c6c1a8a82dd9c0f3640c02d3ab33fe6aa8c83f6534ecb2 prepare_subsets=40 guest_atto=0' "$RUNNER_TEMP/tx.log"

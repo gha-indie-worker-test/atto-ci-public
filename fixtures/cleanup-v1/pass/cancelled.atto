@@ -1,0 +1,38 @@
+// flags: --carriers 1
+// flags: --carriers 4
+// order: closing | closed | printed | finally | gone | 300
+// says: cleanup after cancellation failed: bad
+// never: late
+// Cleanup of cancelled code may wait and print. An error in it is reported and
+// does not undo the cancellation, and the rest of the cleanup still runs.
+fnc bad(): void { throw! new Error("bad"); }
+susp fnc work(): void {
+  try {
+    defer { bad(); };
+    defer { stdio.println("printed"); };
+    susp defer { stdio.println("closing"); await process.sleep_async(30); stdio.println("closed"); };
+    await process.sleep_async(600000);
+    stdio.println("late");
+  } catch (e) { stdio.println("late"); }
+  finally { await process.sleep_async(1); stdio.println("finally"); }
+}
+pub susp fnc main(): int {
+  val t = task<void> { await work(); stdio.println("late"); };
+  await process.sleep_async(100);
+  t.cancel_task();
+  val gone = trap! await t.get_ready();
+  if gone.is_err() do stdio.println("gone"); fi
+  let int rounds = 0;
+  for (let int i = 0; i < 300; set i <- i + 1) {
+    val each = task<int> {
+      try { await process.sleep_async(600000); } finally { await process.sleep_async(0); }
+      return 1;
+    };
+    if Integer.rem(i, 3) == 0 do await process.sleep_async(0); fi
+    each.cancel_task();
+    val last = trap! await each.get_ready();
+    if last.is_err() do set rounds <- rounds + 1; fi
+  }
+  stdio.println(to_string(rounds));
+  return 42;
+}

@@ -1,0 +1,21 @@
+// expect-exit: 42
+import module cmp from "atto.core/cmp";
+import module capacity_plan from "atto.alloc/capacity_plan";
+import module stream_watermarks from "atto.std/stream_watermarks";
+
+pub fnc main(): int {
+  val int limit = capacity_plan.next_capacity(8, 9, 16);
+  if !cmp.between(limit, 9, 16) then return 1; fi
+  if !capacity_plan.reservation_fits(10, 6, limit) then return 2; fi
+  if capacity_plan.reservation_fits(10, 7, limit) then return 3; fi
+  if !stream_watermarks.stream_can_accept(10, 6, limit) then return 4; fi
+  if stream_watermarks.stream_can_accept(10, 7, limit) then return 5; fi
+  if !stream_watermarks.stream_should_pause(16, limit) then return 6; fi
+  if stream_watermarks.stream_may_resume(9, 8, limit) then return 7; fi
+  if !stream_watermarks.stream_may_resume(8, 8, limit) then return 8; fi
+  if cmp.compare_int(9, 4) != 1 then return 9; fi
+  if cmp.compare_bool(false, true) != (0 - 1) then return 10; fi
+  if cmp.min_int(4, 9) != 4 || cmp.max_int(4, 9) != 9 then return 11; fi
+  if cmp.valid_bounds(3, 2) then return 12; fi
+  return limit + 26;
+}

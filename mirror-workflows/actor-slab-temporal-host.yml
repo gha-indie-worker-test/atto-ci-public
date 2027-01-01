@@ -1,0 +1,40 @@
+name: Actual temporal slab host qualification
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorSlabHeap.cs'
+      - 'runtime/Ores.Net.Runtime/ActorSlabTemporalHeap.cs'
+      - 'verification/TemporalSlabProbe/**'
+      - 'Directory.Build.props'
+      - 'global.json'
+      - '.github/workflows/actor-slab-temporal-host.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-slab-temporal-host-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  temporal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute actual slab and temporal lease scenarios
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet --list-sdks
+          timeout 240 dotnet run --project verification/TemporalSlabProbe/TemporalSlabProbe.csproj -c Release
+          timeout 600 dotnet publish verification/TemporalSlabProbe/TemporalSlabProbe.csproj -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/net-aot"
+          timeout 180 "$RUNNER_TEMP/net-aot/TemporalSlabProbe"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

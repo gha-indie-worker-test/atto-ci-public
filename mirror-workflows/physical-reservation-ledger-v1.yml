@@ -1,0 +1,26 @@
+name: Physical reservation ledger parity
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/PhysicalReservationLedgerV1.cs','verification/PhysicalReservationLedger/**','verification/PhysicalLedgerIssuedHistory/**','verification/DualPhysicalLedger/**','.github/workflows/physical-reservation-ledger-v1.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: physical-reservation-ledger-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          dotnet run --project verification/PhysicalReservationLedger/PhysicalReservationLedger.csproj -c Release
+          dotnet run --project verification/PhysicalLedgerIssuedHistory/PhysicalLedgerIssuedHistory.csproj -c Release
+          dotnet run --project verification/DualPhysicalLedger/DualPhysicalLedger.csproj -c Release

@@ -1,0 +1,48 @@
+name: Compiled actor shutdown debt (NET NativeAOT)
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/**'
+      - 'compiler/Ores.Net.Compiler.Core/**'
+      - 'verification/Ores.Net.ActorAwaitProbe/**'
+      - 'verification/Ores.Net.Tests/ActorAwaitSourceTests.cs'
+      - 'verification/Ores.Net.Tests/Generated*.g.cs'
+      - 'verification/Ores.Net.Tests/*.atto'
+      - '.github/workflows/net-compiled-actor-shutdown-debt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: net-compiled-actor-shutdown-debt-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          project=verification/Ores.Net.ActorAwaitProbe/Ores.Net.ActorAwaitProbe.csproj
+          dotnet publish "$project" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | grep -F 'ELF 64-bit'
+          timeout 180 "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | tee "$RUNNER_TEMP/result"
+          for marker in NET_EXTERNAL_TCP_COMPILED_ACTOR_TERMINAL_PASS NET_COMPILED_TCP_PIN_ACCOUNTING_PASS NET_COMPILED_TCP_HELD_READY_STOP_PASS NET_VM_QUIESCING_EXTERNAL_DEBT_PASS NET_VM_SHUTDOWN_DEBT_SNAPSHOT_PASS NET_VM_DURABLE_SHUTDOWN_DEBT_PASS; do
+            grep -Fx "$marker" "$RUNNER_TEMP/result"
+          done
+          grep -Fx "NET_VM_COHERENT_DURABLE_ACCOUNTING_PASS samples=4096" "$RUNNER_TEMP/result"
+          grep -Fx 'NET_VM_SAME_ACTOR_TWO_TCP_PASS cases=8 reads=16' "$RUNNER_TEMP/result"
+          grep -Fx "NET_VM_MAIL_GENERATION_DEBT_PASS cycles=128" "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD --

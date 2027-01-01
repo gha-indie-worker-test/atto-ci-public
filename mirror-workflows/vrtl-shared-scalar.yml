@@ -1,0 +1,122 @@
+name: Shared virtual-device production CIL and NativeAOT qualification
+on:
+  pull_request:
+    paths:
+      - 'contracts/atto-parity-v1/vrtl_admission.atto'
+      - 'contracts/atto-parity-v1/reject-unknown.atto'
+      - 'compiler/**'
+      - 'host/Ores.Net.NativeHost/**'
+      - 'runtime/**'
+      - 'tests/Atto.Cil.Guest.Host/**'
+      - 'scripts/publish-linux.sh'
+      - 'verification/assert-linux-native-release.sh'
+      - '.github/workflows/vrtl-shared-scalar.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: vrtl-shared-scalar-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Install native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev binutils file
+      - name: Verify exact source and execute differentiated compiler profiles
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          fixture=contracts/atto-parity-v1/vrtl_admission.atto
+          negative=contracts/atto-parity-v1/reject-unknown.atto
+          test "$(git hash-object --no-filters "$fixture")" = 87cbbdcabc55fb25ffda29c54519769fd7f0a339
+          test "$(git hash-object --no-filters "$negative")" = 1c3ff45f58168c3f992c3666b7e216112b5fd64c
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cp "$fixture" "$work/main.atto"
+          printf '\n%s\n' 'pub fnc main(): int { return vrtl_fixture(); }' >> "$work/main.atto"
+          # The bootstrap direct CIL compiler has a smaller documented grammar.
+          # Do not claim its known admission rejection is a positive guest pass.
+          stage0=compiler/Atto.Cil.Compiler/Atto.Cil.Compiler.csproj
+          dotnet build "$stage0" -c Release
+          reject_stage0() {
+            local src="$1" label="$2" diagnostic="$3" rc=0
+            dotnet run --no-build -c Release --project "$stage0" -- "$src" "$work/$label.dll" >"$work/$label.stdout" 2>"$work/$label.stderr" || rc=$?
+            test "$rc" = 2
+            test ! -e "$work/$label.dll" && test ! -L "$work/$label.dll"
+            test ! -s "$work/$label.stdout"
+            grep -F "$diagnostic" "$work/$label.stderr"
+          }
+          reject_stage0 "$negative" unknown 'E_SYMBOL: undeclared_value'
+          reject_stage0 "$work/main.atto" stage0-vrtl 'E_LEX: unsupported source character at 516'
+          echo 'VRTL_STAGE0_EXPECTED_REJECT no_artifact=true supported=false'
+          # A real stage0 scalar positive proves the failure is not a dead compiler.
+          mkdir -p artifacts
+          test ! -e artifacts/AttoGuest.dll && test ! -L artifacts/AttoGuest.dll
+          printf '%s\n' 'pub fnc main(): int { return 42; }' > "$work/stage0.atto"
+          dotnet run --no-build -c Release --project "$stage0" -- "$work/stage0.atto" artifacts/AttoGuest.dll
+          test -s artifacts/AttoGuest.dll
+          dotnet build tests/Atto.Cil.Guest.Host/Atto.Cil.Guest.Host.csproj -c Release -t:Rebuild
+          rc=0
+          timeout 30s dotnet tests/Atto.Cil.Guest.Host/bin/Release/net8.0/Atto.Cil.Guest.Host.dll >"$work/stage0.stdout" 2>"$work/stage0.stderr" || rc=$?
+          test "$rc" = 42
+          test ! -s "$work/stage0.stdout" && test ! -s "$work/stage0.stderr"
+          echo 'VRTL_STAGE0_SCALAR_CONTROL result=42'
+          # Use the shipping compiler and existing strict NativeAOT publisher
+          # for the unchanged canonical guest. No fallback or source rewrite.
+          out=artifacts/vrtl-admission-production-parity
+          test ! -e "$out" && test ! -L "$out"
+          bash scripts/publish-linux.sh "$work/main.atto" "$out"
+          generated="$PWD/artifacts/generated/linux-x64/OresGenerated.dll"
+          app="$PWD/$out/linux-x64/oreslang-app"
+          compiler="$PWD/artifacts/compiler/linux-x64/oresnet"
+          test -s "$generated"
+          cil_hash=$(sha256sum "$generated")
+          bash verification/assert-linux-native-release.sh "$app"
+          printf '42\n' > "$work/expected"
+          run_guest() {
+            local rc=0
+            timeout --signal=TERM --kill-after=2s 30s "$@" >"$work/guest.stdout" 2>"$work/guest.stderr" || rc=$?
+            test "$rc" = 0
+            cmp "$work/expected" "$work/guest.stdout"
+            test ! -s "$work/guest.stderr"
+          }
+          run_guest "$app"
+          echo 'VRTL_GUEST_EXECUTED backend=production-nativeaot result=42'
+          # Managed developer build only, not a managed release publish. Link
+          # precisely the same generated CIL into the same shipping host.
+          host=host/Ores.Net.NativeHost/Ores.Net.NativeHost.csproj
+          dotnet build "$host" -c Release -p:PublishAot=false -p:SelfContained=false -p:PublishTrimmed=false -p:GeneratedAssembly="$generated" -o "$work/managed"
+          test "$(sha256sum "$generated")" = "$cil_hash"
+          cmp "$generated" "$work/managed/OresGenerated.dll"
+          run_guest dotnet "$work/managed/oreslang-app.dll"
+          echo 'VRTL_GUEST_EXECUTED backend=production-coreclr result=42'
+          rc=0
+          "$compiler" compile "$negative" --out "$work/rejected-production.dll" >"$work/reject.stdout" 2>"$work/reject.stderr" || rc=$?
+          test "$rc" = 1
+          test ! -e "$work/rejected-production.dll" && test ! -L "$work/rejected-production.dll"
+          test ! -s "$work/reject.stdout"
+          grep -Eiq 'undefined|unknown|undeclared|unbound|identifier' "$work/reject.stderr"
+          echo 'VRTL_PRODUCTION_NEGATIVE_NO_ARTIFACT'
+          sha256sum "$work/main.atto" "$generated" "$app" "$work/managed/oreslang-app.dll"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          git diff --quiet
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

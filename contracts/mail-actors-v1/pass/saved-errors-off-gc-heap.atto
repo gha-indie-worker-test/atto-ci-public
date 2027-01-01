@@ -1,0 +1,28 @@
+// 40 suspended receives each keep an Error, a Result with an Error and a tuple
+// whose Strings have 30,000 characters. The verifier checks that the .NET heap
+// stays small while they wait.
+fnc long(int n): String {
+  let String text = "é2" + to_string(n);
+  for (let i = 0; i < 4; i++) { text = text + text + text + text + text + text + text + text + text + text + text; }
+  return text;
+}
+fnc fail(int n): Result<int, Error> { return Err(new Error(long(n))); }
+define actor Worker receives int as
+  susp receive(ActorMail<int> mail): void {
+    val Error why = new Error(long(mail.value));
+    val Result<int, Error> failed = fail(mail.value);
+    val pair = tuple(long(mail.value), long(mail.value));
+    await process.sleep_async(1500);
+    if (why.message neq pair[0]) { stdio.println("lost the error"); }
+    if (pair[0] neq pair[1]) { stdio.println("lost the pair"); }
+    if (failed.is_ok()) { stdio.println("lost the result"); }
+    stdio.println(mail.value);
+  }
+end
+pub fnc main(): int {
+  for (let w = 0; w < 10; w++) {
+    val worker = spawn Worker();
+    for (let i = 1; i < 5; i++) { worker.send(i); }
+  }
+  return 0;
+}
