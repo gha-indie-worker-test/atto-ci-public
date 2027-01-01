@@ -1,0 +1,30 @@
+name: v6-conf a081de80
+on: {push: {branches: ["mirror/v6-conf-a081de80"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-assembly-conformance", SHA: "a081de80ed05bc05f58a6f77ed884585e4429cc1"}
+jobs:
+  conformance:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, name: tenant, run: 'for i in 1 2 3; do cargo test --test tenant_vm -- --ignored --nocapture; done'}
+          - {os: ubuntu-24.04-arm, name: tenant, run: 'for i in 1 2 3; do cargo test --test tenant_vm -- --ignored --nocapture; done'}
+          - {os: ubuntu-24.04, name: differential, run: 'cargo test --all-targets && cargo run --manifest-path pilot/Cargo.toml'}
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }} ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: |
+          git init -q rt && cd rt && git remote add origin https://github.com/atto-lang/atto-source.llvm
+          git sparse-checkout set src/main/cpp/oreslang/runtime
+          git fetch -q --depth 1 --filter=blob:none origin 7822ee5276d8c012cad25f8557d8fc2af0ecd018 && git checkout -q FETCH_HEAD
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && clang --version
+      - working-directory: src
+        env: {ATTO_LLVM_SOURCE: "${{ github.workspace }}/rt"}
+        run: |
+          set -euo pipefail
+          ${{ matrix.run }}
