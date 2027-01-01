@@ -26,10 +26,10 @@ jobs:
       - name: Run
         shell: bash
         run: |
-          set -o pipefail
+          set +e -o pipefail; rc=0
           test "$(git rev-parse HEAD)" = "42a5dfa7ab79ca625704297b0f311a234797314d"
           mvn -B -ntp -q test-compile 2>&1 | tail -40
-          mvn -B -ntp surefire:test -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=${{ matrix.pattern }}" "-DargLine=-Xmx3g" > mvn.log 2>&1; rc=$?
+          mvn -B -ntp surefire:test -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=${{ matrix.pattern }}" "-DargLine=-Xmx3g" > mvn.log 2>&1 || rc=$?
           grep -aE 'Tests run:' mvn.log | tail -1
           grep -aE '^\[ERROR\]   ' mvn.log | cut -c1-300 | head -40
           exit $rc
