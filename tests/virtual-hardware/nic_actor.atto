@@ -1,0 +1,81 @@
+// Bounded AttoLang virtual NIC actor (scalar mailbox profile).
+// Int mail: 60..1514 = untagged frame byte length (no FCS).
+// Completion is generation * 65536 + descriptor_sequence (1..65535).
+// The next expected FIFO sequence advances on each settlement; replays fail.
+// -2 = link down and revoke all outstanding slots; -3 = link up;
+// -4 = diagnostic counters, -5 = generation, -6 = next sequence.
+// No sequence wrapping within an epoch: exhaust 65535 and reset the link.
+// The transport MUST authenticate control messages and completion ownership.
+// A positive admission reserves one of four actor-owned slots.
+// This is NOT a driver, buffer parser, DMA queue or host authentication.
+define serial actor VirtualNic as
+    let int used = 0;
+    let int drops = 0;
+    let int link_up = 1;
+    let int generation = 1;
+    let int next_sequence = 1;
+    let int oldest_sequence = 1;
+
+    receive(ActorMail<int> mail): void {
+        val generation = self.handle_state(critical-read |s| -> s.generation);
+        val oldest_sequence = self.handle_state(critical-read |s| -> s.oldest_sequence);
+        val used = self.handle_state(critical-read |s| -> s.used);
+        val link_up = self.handle_state(critical-read |s| -> s.link_up);
+        val next_sequence = self.handle_state(critical-read |s| -> s.next_sequence);
+        if mail.value == generation * 65536 + oldest_sequence then
+            if used > 0 then
+                self.handle_state(critical-write |s| -> {
+                    s.used = s.used - 1;
+                    s.oldest_sequence = s.oldest_sequence + 1;
+                });
+                stdio.println(self.handle_state(critical-read |s| -> s.used));
+            else
+                self.handle_state(critical-write |s| -> { s.drops = s.drops + 1; });
+                stdio.println(-1);
+            fi
+        elif mail.value >= 0 then
+            if link_up == 1 &&
+               mail.value >= 60 && mail.value <= 1514 &&
+               used < 4 && next_sequence < 65536 then
+                self.handle_state(critical-write |s| -> {
+                    s.used = s.used + 1;
+                    s.next_sequence = s.next_sequence + 1;
+                });
+                stdio.println(self.handle_state(critical-read |s| -> s.used));
+            else
+                self.handle_state(critical-write |s| -> { s.drops = s.drops + 1; });
+                stdio.println(-1);
+            fi
+        elif mail.value == -2 then
+            self.handle_state(critical-write |s| -> {
+                s.link_up = 0;
+                s.used = 0;
+                s.next_sequence = 1;
+                s.oldest_sequence = 1;
+            });
+            if generation < 2147483647 then
+                self.handle_state(critical-write |s| -> { s.generation = s.generation + 1; });
+            fi
+            stdio.println(-2);
+        elif mail.value == -3 then
+            if generation < 2147483647 then
+                self.handle_state(critical-write |s| -> { s.link_up = 1; });
+                stdio.println(-3);
+            else
+                self.handle_state(critical-write |s| -> { s.drops = s.drops + 1; });
+                stdio.println(-1);
+            fi
+        elif mail.value == -4 then
+            stdio.println(self.handle_state(critical-read |s| -> s.used));
+            stdio.println(self.handle_state(critical-read |s| -> s.drops));
+        elif mail.value == -5 then
+            stdio.println(self.handle_state(critical-read |s| -> s.generation));
+        elif mail.value == -6 then
+            stdio.println(self.handle_state(critical-read |s| -> s.next_sequence));
+        else
+            self.handle_state(critical-write |s| -> { s.drops = s.drops + 1; });
+            stdio.println(-1);
+        fi
+        return;
+    }
+end
