@@ -1,11 +1,11 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: inline elements e382f324 e38429a30
+name: inline arrays 5170cedf 660c04455
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: e382f324afc1837f291bd6c73294d3a0395e135d
-  LL_SHA: e38429a30a5854ea678b4f4371da237aa30fc0a6
+  CL_SHA: 5170cedfde0717b561723f01e5ad36f7aa3306bc
+  LL_SHA: 660c04455bf0958f6c095a1d211fe99aba46a2e2
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -20,9 +20,9 @@ jobs:
         part: [heap, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, upgrade]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: e382f324afc1837f291bd6c73294d3a0395e135d, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 5170cedfde0717b561723f01e5ad36f7aa3306bc, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: e38429a30a5854ea678b4f4371da237aa30fc0a6, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: 660c04455bf0958f6c095a1d211fe99aba46a2e2, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -44,7 +44,8 @@ jobs:
             heap)
               (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
               C=$PWD/cl/target/debug/orescranelift; L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; cd ll
-              for z in 0 1; do node tests/general_actor_heap_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --carriers 1,4 --sanitize $z; done ;;
+              for z in 0 1; do node tests/general_actor_heap_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --carriers 1,4 --sanitize $z; done
+              ATTO_LLVM=$L node --test tests/event_sourced_actor_v1.test.mjs ;;
             unit-cranelift) cd cl; cargo test --no-fail-fast ;;
             unit-llvm) cd ll; cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast; cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast; python3 tests/test_nominal_upstream_delta.py ;;
             upgrade)
