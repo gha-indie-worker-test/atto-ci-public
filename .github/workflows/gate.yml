@@ -1,0 +1,24 @@
+name: loop rounds shared library guests
+on: push
+permissions: {contents: read}
+jobs:
+  guests:
+    strategy: {fail-fast: false, matrix: {backend: [llvm-nominal, cranelift], tree: [change]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: "${{ matrix.tree == 'change' && '1e3814aa3cca65626bce9f2ccd597c931f1f7d00' || 'd6cf35b3fc7644593cc94b2ca766909c22b69475' }}", path: ll, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.tree == 'change' && 'b33a1b03718fc5bd3312f59d2e281b7478bd0116' || '4f8b0d0495dfa367790eac91e1cd7a82bb96543f' }}", path: cl, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-common-source, ref: cce55be5aeda1515dc9b9747f1342b8dcc13388c, path: common, persist-credentials: false}
+      - name: Run and compare with the recorded results
+        run: |
+          set -euo pipefail
+          B=${{ matrix.backend }}; P=$PWD; git -C ll rev-parse HEAD; git -C cl rev-parse HEAD
+          if [ $B = cranelift ]; then (cd cl; cargo build --locked --bin orescranelift 2>&1 | tail -1); D=$P/cl; C=$P/cl/target/debug/orescranelift
+          else (cd ll/nominal-compiler; cargo build --locked --bin atto-llvm 2>&1 | tail -1); D=$P/ll; C=$P/ll/nominal-compiler/target/debug/atto-llvm; fi
+          cd common; cargo build --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir $RUNNER_TEMP/g 2>&1 | tail -1; G=$RUNNER_TEMP/g/release/atto-guests
+          $G run --backend $B --compiler "env ATTO_NATIVE_RUNTIME=$P/ll/src/main/cpp/oreslang/runtime sh $D/scripts/compile-nominal-aot.sh $C" --revision "$GITHUB_SHA" --jobs 4 --timeout 120 --out $RUNNER_TEMP/r.tsv | tail -5
+          $G gate --baseline contracts/stdlib-guests-v1/results/$B.tsv --results $RUNNER_TEMP/r.tsv
