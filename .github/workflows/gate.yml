@@ -1,0 +1,57 @@
+name: tsan a2160a31
+on: {push: {branches: ["mirror/tsan-a2160a31"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "a2160a3142391ccf7f67af3a4cad4257c29e2a0b"}
+jobs:
+  tsan:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - {os: ubuntu-24.04, cc: clang, cxx: clang++, sha: a2160a3142391ccf7f67af3a4cad4257c29e2a0b, what: fixed}
+          - {os: ubuntu-24.04-arm, cc: clang, cxx: clang++, sha: a2160a3142391ccf7f67af3a4cad4257c29e2a0b, what: fixed}
+          - {os: ubuntu-24.04, cc: gcc, cxx: g++, sha: a2160a3142391ccf7f67af3a4cad4257c29e2a0b, what: fixed}
+        exclude: [{os: ubuntu-24.04}, {os: ubuntu-24.04-arm}]
+    name: ${{ matrix.what }} ${{ matrix.cc }} ${{ matrix.os }}
+    env: {CC: "${{ matrix.cc }}", CXX: "${{ matrix.cxx }}"}
+    steps:
+      - &tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q wabt libssl-dev ninja-build gdb > /dev/null && sudo sysctl -w vm.mmap_rnd_bits=28 kernel.yama.ptrace_scope=0
+      - &src
+        run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin ${{ matrix.sha || env.SHA }} && git checkout -q FETCH_HEAD && echo SOURCE_SHA=$(git rev-parse HEAD)
+      - run: cmake -S src/tests/tenant-vm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTENANT_VM_TSAN=ON && cmake --build build
+      - name: Where main hangs
+        if: matrix.what == 'main'
+        run: |
+          cd build
+          for t in overflow_in_a_host_call_costs_one_vm attack_matrix_bounds attack_matrix_guard_pages_alone actors_of_one_tenant loader_admits_only_exact_bytes; do
+            ./tenant_vm_lowered_test lowered $t > log 2>&1 & p=$!
+            for i in $(seq 1 45); do sleep 1; kill -0 $p 2>/dev/null || break; done
+            if kill -0 $p 2>/dev/null; then echo "HANG $t"; tail -12 log; gdb -p $p -batch -ex 'thread apply all bt 6' 2>/dev/null | grep -E '^(Thread|#)' | cut -c1-170 | head -90; kill -9 $p; else wait $p; echo "EXIT $? $t"; tail -15 log; fi
+          done
+      - name: All tests
+        if: matrix.what == 'fixed'
+        run: ctest --test-dir build --no-tests=error --output-on-failure -j2
+      - name: The signal tests again, five times
+        if: matrix.what == 'fixed' && !cancelled()
+        run: ctest --test-dir build --no-tests=error --output-on-failure -R '^tenant_vm_(test|async_calls_test|lowered_test)$' --repeat until-fail:5 -j2
+  source-guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: {CC: clang, CXX: clang++}
+    steps:
+      - *tools
+      - *src
+      - run: |
+          sudo apt-get install -y -q llvm-18-dev llvm-18-tools clang-18 lld-18 libffi-dev zlib1g-dev libzstd-dev > /dev/null
+          cmake -S src -B cb -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)" && cmake --build cb --target oreslang-llvmc -j4
+      - run: cmake -S src/tests/tenant-vm -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTENANT_VM_TSAN=ON -DTENANT_VM_ATTO_COMPILER=$PWD/cb/oreslang-llvmc -DTENANT_VM_REQUIRE_ATTO_GUESTS=ON -DTENANT_VM_WASM_CLANG=$(command -v clang-18) && cmake --build build --target tenant_vm_lowered_test
+      - run: |
+          cd build; rc=0
+          for t in atto_actor_state_is_private_and_durable atto_failed_actor_restarts_from_stored_state atto_without_bounds_checks_no_restart atto_runaway_source_ends_only_its_turn atto_a_fault_in_a_commit_cannot_tear_state atto_kills_never_tear_stored_state atto_helper_functions_run_in_a_turn atto_main_spawns_sends_and_stops atto_misordered_mail_is_detected atto_refused_send_ends_the_vm atto_thousand_tenants_in_one_process atto_thousand_tenants_run_programs; do
+            s=$SECONDS; timeout 300 ./tenant_vm_lowered_test lowered $t > log 2>&1; r=$?; echo "EXIT $r $((SECONDS-s))s $t"; [ $r = 0 ] || { rc=1; tail -40 log; }; grep -E '^  ' log | head -5; done; exit $rc
