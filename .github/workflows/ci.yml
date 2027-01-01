@@ -1,0 +1,31 @@
+name: isolate-stdio
+on: { push: { branches: ['mirror/isolate-hang-2'] } }
+permissions: { contents: read, actions: read }
+jobs:
+  isolate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 1b8e9c485abeb925744228b469f44c0bf2c69ee8, persist-credentials: false }
+      - name: Install GraalVM 25.3
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "GRAALVM_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: isolate-library, path: isolate, run-id: 53197322506, github-token: '${{ github.token }}' }
+      - run: mvn -B -ntp -q -DskipTests compile || mvn -B -ntp -q -DskipTests compile
+      - name: Where it waits
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq gdb >/dev/null; sudo sysctl -q kernel.yama.ptrace_scope=0
+          lib=$PWD/$(find isolate -name "*oresvm.so" | head -n1); ls -la $lib
+          (mvn -B -ntp -q -Dpolyglot.engine.IsolateLibrary=$lib -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux examples/together.ores" > out.txt 2>&1; echo "exit $?" >> out.txt) &
+          sleep 25; cat out.txt | grep -v WARNING
+          p=$(pgrep -f plexus.classworlds | head -n1); echo "pid $p"
+          timeout 20 jstack -l $p | grep -vE "^$" | head -150
+          echo "===== native"; sudo gdb -p $p -batch -ex "set pagination off" -ex "thread apply all bt 22" 2>/dev/null | grep -vE "^\[New|warning|^$" > native.txt; grep -nE "oresvm" native.txt | head -5; awk 'BEGIN{RS="Thread "} /oresvm/ {print "Thread " $0}' native.txt | cut -c1-210 | head -260
+          kill -9 $p
