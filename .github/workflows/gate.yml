@@ -1,0 +1,61 @@
+name: crthreads2 a93f761b
+on: {push: {branches: ["mirror/crthreads2-a93f761b"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.cranelift", SHA: "a93f761bf184d95cfa6c3cf3629199874ef939c7"}
+jobs:
+  threads:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: ['0', '1', thread]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: {SANITIZE: "${{ matrix.sanitize }}"}
+    steps:
+      - &src
+        run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - &native
+        run: |
+          git init -q native && cd native && git remote add origin https://github.com/atto-lang/atto-source.llvm
+          git fetch -q --depth 1 origin 65e7aec0e75fad6882a6942b8425cf16a7a12bd9 && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "65e7aec0e75fad6882a6942b8425cf16a7a12bd9"
+      - &tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev && sudo sysctl -w vm.mmap_rnd_bits=28 && rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - working-directory: src
+        run: cargo build --locked --bin attoc-cranelift && for i in 1 2 3; do ATTO_LLVM_ROOT=$PWD/../native scripts/test-native-threads.sh target/debug/attoc-cranelift /tmp/threads; done
+  nominal:
+    strategy: {fail-fast: false, matrix: {sanitize: ['', '--sanitize']}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *src
+      - *native
+      - *tools
+      - working-directory: src
+        run: |
+          set -euo pipefail
+          cargo build --locked --bins
+          rc=0
+          python3 tests/native_nominal_mail_actors.py --compiler target/debug/attoc-cranelift --native-builder ../native/scripts/build-native-source-cli.sh ${{ matrix.sanitize }} || rc=1
+          python3 tests/native_nominal_scoped_loop_scratch.py --backend cranelift --compiler target/debug/attoc-cranelift --native-builder ../native/scripts/build-native-source-cli.sh || rc=1
+          python3 tests/native_nominal_identity.py --compiler target/debug/orescranelift --runtime ../native/src/main/cpp/oreslang/runtime ${{ matrix.sanitize }} || rc=1
+          exit $rc
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *src
+      - *tools
+      - working-directory: src
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings
+  tests:
+    strategy: {fail-fast: false, matrix: {part: [units, '0', '1', '2', '3', '4']}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *src
+      - *tools
+      - working-directory: src
+        run: |
+          set -euo pipefail
+          if [ ${{ matrix.part }} = units ]; then cargo test --locked --no-fail-fast --lib --bins --examples --benches; exit; fi
+          sel=$(ls tests/*.rs | sort | awk 'NR%5==${{ matrix.part }}' | sed 's#tests/#--test #;s#\.rs$##')
+          echo $sel; cargo test --locked --no-fail-fast $sel
