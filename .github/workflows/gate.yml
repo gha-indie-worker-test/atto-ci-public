@@ -1,0 +1,45 @@
+name: wasm suspending receive 7aa31d59
+on: push
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  RUST_MIN_STACK: "16777216"
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.rs, ref: 7aa31d590c724e4de075eac5b2633c0b2e29474d, persist-credentials: false, fetch-depth: 0}
+      - name: suite ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 7aa31d590c724e4de075eac5b2633c0b2e29474d
+          rustc --version; node --version
+          mapfile -t all < <(ls tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | sort)
+          args=(); for i in "${!all[@]}"; do if [ $((i % 6)) = ${{ matrix.shard }} ]; then args+=(--test "${all[$i]}"); fi; done
+          if [ ${{ matrix.shard }} = 0 ]; then args+=(--lib); fi
+          echo "targets ${#args[@]}"
+          rc=0; cargo test --locked --no-fail-fast "${args[@]}" > $RUNNER_TEMP/log 2>&1 || rc=$?
+          grep -E '^test result' $RUNNER_TEMP/log | awk '{p+=$4;f+=$6;i+=$8} END {print "passed",p,"failed",f,"ignored",i,"binaries",NR}' || true
+          grep -E '^test .* FAILED|^error' $RUNNER_TEMP/log || true
+          if [ $rc != 0 ]; then tail -150 $RUNNER_TEMP/log; fi
+          exit $rc
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.rs, ref: 7aa31d590c724e4de075eac5b2633c0b2e29474d, persist-credentials: false}
+      - name: conformance
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release --lib --target wasm32-unknown-unknown 2>&1 | tail -2
+          cargo build --locked --bin attoc 2>&1 | tail -1
+          ATTOC=$PWD/target/debug/attoc node tests/conformance.mjs 2>&1 | tail -60
