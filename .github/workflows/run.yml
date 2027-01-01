@@ -1,105 +1,82 @@
-name: "cranelift split: full suite, guests, actors"
+name: "net split: suite, windows, guests, node"
 on:
   push:
-    branches: ["mirror/stored-functions-1"]
+    branches: ["mirror/net-pin-1"]
 concurrency:
-  group: stored-functions-1
+  group: net-pin-1
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        side: ["cb47622f4f5d8411324dfa79e6ef5c067af7a58d", "d0cf33aea1a20bb6a53649768dda0d1e09f5008a"]
-        shard: [0, 1, 2, 3, 4, 5]
+        side: ["f3aa778157635a71c831a74d7b130ab6e2d06324"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: ${{ matrix.side }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Run shard
-        env:
-          SIDE: ${{ matrix.side }}
-          SHARD: ${{ matrix.shard }}
-          RUST_MIN_STACK: "16777216"
-          CARGO_PROFILE_DEV_DEBUG: 0
-          CARGO_PROFILE_TEST_DEBUG: 0
+        with: { repository: atto-lang/atto-source.net, ref: "${{ matrix.side }}", persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq clang zlib1g-dev binutils file >/dev/null
+          set +e
+          dotnet build verification/Ores.Net.Tests -c Release 2>&1 | grep -E ' error |Elapsed' | sort -u | head
+          dotnet run --no-build --project verification/Ores.Net.Tests -c Release > log.txt 2>&1; echo "TOTAL suite rc=$?"
+          echo "TOTAL $(grep -c . log.txt) lines, $(grep -cE '^(PASS|EXECUTED)' log.txt) PASS"; tail -5 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
+          grep -E 'FAILED|FAIL |Unhandled' log.txt | cut -c1-1200 | sed 's/^/FAILURE /' | head -40
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "f3aa778157635a71c831a74d7b130ab6e2d06324", persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - shell: bash
         run: |
-          set +e -uo pipefail
-          test "$(git rev-parse HEAD)" = "$SIDE"
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          args=""; i=0
-          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
-          if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
-          cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
-          grep -E '^error' log.txt | head -20
-          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6} else odd++} END {print p" passed "f" failed"}') rc=$rc"
-          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
-          grep -q '^test result' log.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: cl-${{ matrix.side }}-${{ matrix.shard }}
-          path: log.txt
+          set +e
+          dotnet run --project verification/Ores.Net.Tests -c Release -- --interfaces > log.txt 2>&1; echo "TOTAL windows rc=$?"
+          tail -4 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
   library:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        merge: [""]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: cb47622f4f5d8411324dfa79e6ef5c067af7a58d, path: cranelift, fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.net, ref: "f3aa778157635a71c831a74d7b130ab6e2d06324", path: net, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: e8bec1fe27d2fa0395880e647ef906c4561c0f1e, path: llvm, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 60b0b163f4fcf3e950bee3526b5dec3dc937e8b9, path: common, persist-credentials: false }
-      - name: Build
-        run: |
+        with: { repository: atto-lang/atto-common-source, ref: 08944878aae73494c9464f62ad14d3efd80bd914, path: common, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - run: |
           set -euo pipefail
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          if [ -n "${{ matrix.merge }}" ]; then
-            git -C cranelift -c user.name=ci -c user.email=ci@example.invalid merge --no-edit "${{ matrix.merge }}"
-          fi
-          (cd cranelift && cargo build --locked --release)
-          cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-          echo "ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime" >> "$GITHUB_ENV"
-          echo "COMPILER=$PWD/cranelift/target/release/orescranelift" >> "$GITHUB_ENV"
-          echo "BUILDER=$(find "$PWD/llvm" -name build-native-source-cli.sh | head -1)" >> "$GITHUB_ENV"
-          echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
-      - name: Library guests
-        if: always()
-        run: |
+          dotnet build net/compiler/Ores.Net.Compiler -c Release -o $RUNNER_TEMP/c 2>&1 | tail -3
+          dotnet build net/runtime/Ores.Net.Runtime.Http -c Release -o $RUNNER_TEMP/r 2>&1 | tail -3
+          cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          cd common
           for library in staged built-in; do
-            (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $COMPILER" --revision local --timeout 120 --out "$RUNNER_TEMP/$library.tsv" --jobs 4) > guests.log 2>&1
+            "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend net --compiler "sh $GITHUB_WORKSPACE/net/scripts/compile-shared-program.sh $RUNNER_TEMP/c $RUNNER_TEMP/r" --revision "f3aa778157635a71c831a74d7b130ab6e2d06324" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
             sed "s/^/GUESTS $library /" guests.log | cut -c1-300
           done
-          test -s "$RUNNER_TEMP/built-in.tsv"
   node:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        side: ["cb47622f4f5d8411324dfa79e6ef5c067af7a58d", "d0cf33aea1a20bb6a53649768dda0d1e09f5008a"]
+        side: ["f3aa778157635a71c831a74d7b130ab6e2d06324", "eefd139861330c6b8bf952bed714a8db44514bc2"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.net, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: '24' }
       - run: |
           set +e
           node --test tests/*.test.mjs > log.txt 2>&1
           grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
-          grep -E '^(✖|not ok)' log.txt | sort -u | sed 's/^/FAILURE /'
+          grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
           test -s log.txt
