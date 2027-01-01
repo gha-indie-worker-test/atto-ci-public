@@ -1,73 +1,24 @@
-name: "llvm nominal: tests, library, actors, threads"
+name: "llvm: store lock test"
 on:
   push:
-    branches: ["mirror/llvm-constants-20270101"]
-concurrency:
-  group: llvm-constants
-  cancel-in-progress: true
+    branches: ["mirror/llvm-store-lock-20270101"]
 permissions:
   contents: read
-env:
-  HEAD: "146cbbbe11f8b969f0e9f1ef425f03e645765ce1"
 jobs:
-  tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [compiler, source]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "146cbbbe11f8b969f0e9f1ef425f03e645765ce1", persist-credentials: false }
-      - name: Tests
-        run: |
-          set +e -uo pipefail
-          test "$(git rev-parse HEAD)" = "$HEAD" || exit 1
-          rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
-          case ${{ matrix.part }} in compiler) cd nominal-compiler;; source) cd frontend/nominal_shared;; esac
-          CC=clang cargo test --no-fail-fast > $RUNNER_TEMP/log.txt 2>&1; rc=$?
-          grep -E '^error' $RUNNER_TEMP/log.txt | head -20
-          echo "TOTAL $(grep -E '^test result' $RUNNER_TEMP/log.txt | awk '{p+=$4; f+=$6} END {print p" passed "f" failed"}') rc=$rc"
-          grep -E '^test .* FAILED$' $RUNNER_TEMP/log.txt | sed 's/^/FAILURE /'
-          grep -A8 panicked $RUNNER_TEMP/log.txt | head -60
-          grep -q '^test result' $RUNNER_TEMP/log.txt && test "$rc" = 0
-  library:
+  store:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "146cbbbe11f8b969f0e9f1ef425f03e645765ce1", path: llvm, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 60b0b163f4fcf3e950bee3526b5dec3dc937e8b9, path: common, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 259894674973c37cd4009ce8282cc91826584d2a, path: cranelift, persist-credentials: false }
-      - name: Build
+        with: { repository: atto-lang/atto-source.llvm, ref: "735b7531a45b76843f09509b24f6e838072f0381", persist-credentials: false }
+      - name: Store tests, 200 times
+        working-directory: nominal-compiler
         run: |
           set -euo pipefail
-          rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
-          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
-          cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-          echo "COMPILER=$PWD/llvm/nominal-compiler/target/release/atto-llvm" >> "$GITHUB_ENV"
-      - name: Library guests
-        if: always()
-        run: |
-          set -euo pipefail
-          cd common
-          g="$RUNNER_TEMP/guests/release/atto-guests"
-          "$g" run --backend cranelift --compiler "env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $GITHUB_WORKSPACE/llvm/scripts/compile-nominal-aot.sh $COMPILER" --revision "$HEAD" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/r.tsv" > /dev/null || true
-          echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/r.tsv" | wc -l) pass"
-          awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/r.tsv"
-          "$g" gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results "$RUNNER_TEMP/r.tsv"
-      - name: General actors
-        if: always()
-        run: python3 cranelift/tests/native_nominal_mail_actors.py --backend llvm --cc clang --compiler "$COMPILER" --native-builder llvm/scripts/build-native-source-cli.sh --sanitize
-      - name: Threads
-        if: always()
-        run: |
-          sudo apt-get update -qq; sudo apt-get install -y -qq libsqlite3-dev
-          cd llvm && scripts/test-native-threads.sh "$COMPILER" "$RUNNER_TEMP/threads" | grep -v '^ok'
-      - name: Tasks and pools
-        if: always()
-        run: |
-          cd llvm && scripts/test-native-programs.sh "$COMPILER" "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 expect-v1 contracts-v1 | grep -v '^ok'
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          test "$(git rev-parse HEAD)" = "735b7531a45b76843f09509b24f6e838072f0381"
+          cargo test --locked --no-run --bin atto-llvm 2>&1 | tee build.log | tail -3
+          t=$(grep -o 'target/debug/[^)]*' build.log | tail -1)
+          "$t" compiler_artifact_store | tail -4
+          bad=0; for i in $(seq 200); do "$t" compiler_artifact_store > one.log 2>&1 || { bad=$((bad+1)); grep panicked -A1 one.log || true; }; done
+          echo "TOTAL 200 rounds $bad failed"; test "$bad" = 0
