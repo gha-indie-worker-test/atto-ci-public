@@ -1,0 +1,108 @@
+name: "drain policy per deploy"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"], suite: [deploy, upgrade] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "6ebaa818191fd8646a7992b770f492fc54577efa", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "a2e7a882b9d90dc242310e6ed6a5c53224d94e9a", path: client, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$(git -C llvm rev-parse HEAD)" = "6ebaa818191fd8646a7992b770f492fc54577efa"
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+          (cd client && cargo build --release --locked --workspace)
+      - name: Deploy to live actors
+        if: matrix.suite == 'deploy'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Actor events
+        if: matrix.suite == 'events'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/actor_events_v1.mjs --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Upgrade live actors
+        if: matrix.suite == 'upgrade'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/general_actor_upgrade_v1.mjs --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+  contained:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix: { gate: [endpoint, rules] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "6ebaa818191fd8646a7992b770f492fc54577efa", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "a2e7a882b9d90dc242310e6ed6a5c53224d94e9a", path: client, persist-credentials: false }
+      - name: Client tests
+        run: cd client && cargo test --locked --workspace && cargo build --locked --workspace
+      - name: The older gate, for contained actors
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev cmake ninja-build
+          cd llvm
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          [ ${{ matrix.gate }} = endpoint ] || exit 0
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$PWD/../client/target/debug/atto-deploy" scripts/test-atto-deploy-control-v1.sh | tee ../control.log
+          grep -q '^ATTO_DEPLOY_CONTROL_V1_GATE_PASS .* cli=executed .*ssh=executed$' ../control.log
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: always()
+        with: { repository: atto-lang/atto-common-source, ref: "f0f295eb81d20b5e02c9c76eaafc3841b312cea5", path: common, persist-credentials: false }
+      - name: Hot deploy gate with the shared rules
+        if: matrix.gate == 'rules'
+        run: cd llvm && ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/../common" scripts/test-atto-actor-hot-deploy-v1.sh
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { part: [deploy, upgrade] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "6ebaa818191fd8646a7992b770f492fc54577efa", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "a2e7a882b9d90dc242310e6ed6a5c53224d94e9a", path: client, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "fec5e1c884458c241911ee272d87eb60ee797dbc", path: cranelift, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cd cranelift && cargo build --locked --bin attoc-cranelift
+      - name: Deploy to live actors
+        if: matrix.part == 'deploy'
+        run: |
+          (cd client && cargo build --release --locked --workspace)
+          node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy --compiler cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1
+      - name: Upgrade live actors
+        if: matrix.part == 'upgrade'
+        run: node llvm/tests/general_actor_upgrade_v1.mjs --compiler cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1
+      - name: General actor programs
+        if: matrix.part == 'programs'
+        run: cd cranelift && python3 tests/native_nominal_mail_actors.py --compiler target/debug/attoc-cranelift --native-builder ../llvm/scripts/build-native-source-cli.sh --sanitize
+      - name: Unit tests and lint
+        if: matrix.part == 'tests'
+        run: cd cranelift && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --bin attoc-cranelift
+  tenants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { option: ["", "-DTENANT_VM_TSAN=ON"] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "6ebaa818191fd8646a7992b770f492fc54577efa", path: llvm, persist-credentials: false }
+      - name: Deploy to tenants
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang wabt cmake python3 libssl-dev
+          cd llvm && cmake -S tests/tenant-vm -B build/t -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ ${{ matrix.option }}
+          cmake --build build/t -j 4 --target tenant_vm_deploy_test
+          ctest --test-dir build/t --no-tests=error --output-on-failure -R '^tenant_vm_deploy_test$'
