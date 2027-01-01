@@ -1,0 +1,58 @@
+name: remz 614989f4
+on: {push: {branches: ["mirror/remz-614989f4"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.cranelift", SHA: "614989f4538a083f6aef9bd48b4bae01dd924442"}
+jobs:
+  tests:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], backend: [cranelift, llvm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: {BACKEND: "${{ matrix.backend }}"}
+    steps:
+      - &fetch
+        name: Fetch the exact commits
+        run: |
+          set -euo pipefail
+          get() { git init -q "$1"; git -C "$1" fetch -q --depth 1 "https://github.com/atto-lang/$2.git" "$3" "$4"; git -C "$1" checkout -q "$3"; test "$(git -C "$1" rev-parse HEAD)" = "$3"; }
+          get cranelift atto-source.cranelift 614989f4538a083f6aef9bd48b4bae01dd924442 52fb71adad2a1b10f8ada4e4099a25e78a65e562
+          get llvm atto-source.llvm 9f8623d976a0fbbee4b8ffe8ef0b19bd9ce68372 d58e788c800fc16f0f7d1cf2469f7c890d64ed91
+      - &apt
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld libsqlite3-dev
+      - name: Tests of the nominal compiler
+        run: |
+          set -euo pipefail
+          export CC=clang
+          if [ "$BACKEND" = cranelift ]; then cd cranelift; else cd llvm/nominal-compiler; fi
+          cargo test --locked --no-fail-fast $(ls tests | sed -n 's/^\(nominal_.*\)\.rs$/--test \1/p')
+      - name: Without the change the new test must fail
+        run: |
+          set -euo pipefail
+          export CC=clang
+          if [ "$BACKEND" = cranelift ]; then cd cranelift; git show 52fb71adad2a1b10f8ada4e4099a25e78a65e562:src/nominal_native.rs > src/nominal_native.rs
+          else cd llvm; git show d58e788c800fc16f0f7d1cf2469f7c890d64ed91:src/nominal_native.rs > src/nominal_native.rs; cd nominal-compiler; fi
+          if cargo test --locked --test nominal_remainder_by_zero > log 2>&1; then cat log; exit 1; fi
+          cat log; grep -q 'a_remainder_by_zero_is_caught ... FAILED' log; grep -q 'without_a_handler_the_program_fails ... ok' log
+  exceptions:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], backend: [cranelift, llvm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: {BACKEND: "${{ matrix.backend }}"}
+    steps:
+      - *fetch
+      - *apt
+      - name: All programs that throw, raise, panic and clean up
+        run: |
+          set -euo pipefail
+          export CC=clang CXX=clang++ CLANG=clang JOBS=4
+          if [ "$BACKEND" = cranelift ]; then
+            (cd cranelift && cargo build --locked --bin orescranelift); compiler=$PWD/cranelift/target/debug/orescranelift
+          else
+            (cd llvm/nominal-compiler && cargo build --locked); compiler=$(find "$PWD/llvm" -path '*/debug/atto-llvm' -type f | head -1)
+          fi
+          bash cranelift/tests/native_exception_control.sh "$BACKEND" "$compiler" "$PWD/llvm/scripts/build-native-source-cli.sh" "$PWD/work"
+  style:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *fetch
+      - run: cd cranelift && rustfmt --edition 2021 --check tests/nominal_remainder_by_zero.rs && cargo clippy --locked --lib --test nominal_remainder_by_zero
