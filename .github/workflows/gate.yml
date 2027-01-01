@@ -1,64 +1,94 @@
-name: arrow-borrow-v1 on .NET and Rust
+name: java cross-file waits 351612dc
 on:
   push:
-    branches: ['mirror/arrow-net-rust']
+    branches: ['mirror/java-cross-file-waits']
 permissions:
   contents: read
 jobs:
-  programs:
+  java:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [replay, integration, pooled]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-spin
+          ref: d3229bff96ab7366249348b5680932ecf7735404
+          submodules: recursive
+          persist-credentials: false
+      - name: Install GraalVM CE 25.3.4.1
+        run: |
+          set -euo pipefail
+          f=graalvm-community-jdk-25i3-25.0.4.1_linux-x64_bin.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/$f"
+          echo "b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/graalvm"
+          tar xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/graalvm" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
+      - name: Use the compiler of the pull request
+        run: |
+          printf "%s\n" 351612dc370eebf03119af5f314bdc6c884a9660 | tee JAVA_SPEC_TIP_REF > SOURCE_REF
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam "Use the pull request compiler"
+      - name: Fetch the pinned compiler
+        run: |
+          set -euo pipefail
+          c="$RUNNER_TEMP/atto-source.java"
+          git init -q "$c"
+          git -C "$c" remote add origin https://github.com/atto-lang/atto-source.java.git
+          git -C "$c" fetch -q --depth=1 origin "$(cat JAVA_SPEC_TIP_REF)"
+          git -C "$c" checkout -q --detach FETCH_HEAD
+          git -C "$c" submodule update --init --recursive
+      - name: Replay every guest and the compiler receiver tests
+        if: matrix.suite == 'replay'
+        run: bash scripts/replay-spec-tip-java.sh --compiler-tests "$RUNNER_TEMP/atto-source.java"
+      - name: Run the integration suite
+        if: matrix.suite == 'integration'
+        run: |
+          set -euo pipefail
+          export ORESLANG_SOURCE_DIR="$RUNNER_TEMP/atto-source.java"
+          (cd "$ORESLANG_SOURCE_DIR" && mvn -B -ntp -q -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt && sh scripts/build-native-thread.sh)
+          bash scripts/test.sh
+      - name: Run the pooled actors benchmark
+        if: matrix.suite == 'pooled'
+        run: |
+          set -euo pipefail
+          for t in scripts/test-sustained-client.py scripts/test-sustained-matrix.py scripts/test-process-resources.py tests/test-sustained-fixture.py; do python3 -B "$t"; done
+          compiler="$RUNNER_TEMP/atto-source.java"
+          bash scripts/replay-spec-tip-java.sh "$compiler"
+          export SPIN_JAVA_CHECKOUT="$compiler" SPIN_JAVA_SHA="$(git show HEAD:JAVA_SPEC_TIP_REF)"
+          python3 -B scripts/sustained-matrix.py --candidate-java --warmup 1 --duration 8 --concurrency 8 --out "$RUNNER_TEMP/pooled-results"
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {backend: rs, repo: atto-lang/atto-source.rs, ref: 3636156bcee4ffb9bc8bad5ca82b470d03d86279}
-          - {backend: net, repo: atto-lang/atto-source.net, ref: 46352716c8528ad7791c6bd867ae48301e71eb88}
+          - {side: head, ref: 351612dc370eebf03119af5f314bdc6c884a9660}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: '${{ matrix.repo }}', ref: '${{ matrix.ref }}', persist-credentials: false, path: compiler}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-platform-conformance, ref: 33d75d21f86b71065513c80b870c6c62c7d5b317, persist-credentials: false, path: conformance}
-      - if: matrix.backend == 'net'
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with: {global-json-file: compiler/global.json}
-      - name: Build the compiler
-        working-directory: compiler
+        with:
+          repository: atto-lang/atto-source.java
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Install GraalVM CE 25.3.4.1
         run: |
           set -euo pipefail
-          git rev-parse HEAD
-          if [ '${{ matrix.backend }}' = rs ]; then cargo build --locked --release --bin attoc
-          else
-            dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
-            dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
-          fi
-      - name: Run the contract's programs
+          f=graalvm-community-jdk-25i3-25.0.4.1_linux-x64_bin.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/$f"
+          echo "b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/graalvm"
+          tar xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/graalvm" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Full test suite
         run: |
-          set +e -uo pipefail
-          contract=conformance/contracts/arrow-borrow-v1.json
-          key=$(jq -r 'if has("cases") then "cases" else "programs" end' $contract)
-          cat > run.js <<'JS'
-          const fs = require('node:fs');
-          const module = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
-          const imports = {};
-          const deny = () => { throw Error('unexpected host effect'); };
-          for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ??= {})[i.name] = deny;
-          const guest = new WebAssembly.Instance(module, imports).exports;
-          const got = guest.main();
-          if (guest.panic_code && guest.panic_code.value !== 0) throw Error('panic ' + guest.panic_code.value);
-          console.log(String(got));
-          JS
-          for id in $(jq -r ".$key[].id" $contract); do
-            d=work/$id; mkdir -p $d
-            jq -j --arg id "$id" ".$key[]|select(.id==\$id).source" $contract > $d/main.atto
-            if [ '${{ matrix.backend }}' = rs ]; then
-              compiler/target/release/attoc $d/main.atto -o $d/out.wasm > $d/log 2>&1; built=$?
-              run="node run.js $d/out.wasm"
-            else
-              sh compiler/scripts/compile-shared-program.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" $d/main.atto $d/out > $d/log 2>&1; built=$?
-              run="$d/out"
-            fi
-            if [ $built = 0 ]; then $run > $d/stdout 2> $d/stderr; code=$?; else : > $d/stdout; : > $d/stderr; code=-1; fi
-            jq -cn --arg id "$id" --argjson built $built --argjson code $code --rawfile log $d/log --rawfile out $d/stdout --rawfile err $d/stderr \
-              '{id:$id,built:$built,code:$code,out:$out,err:$err[0:600],log:(if $built==0 then "" else $log[0:1500] end)}' | sed 's/^/RESULT /'
-          done
+          code=0
+          mvn -B -ntp -Dores.runtime.carriers=native verify > "$RUNNER_TEMP/mvn.log" 2>&1 || code=$?
+          grep -E "Tests run:.*Fail|^\[ERROR\]|BUILD" "$RUNNER_TEMP/mvn.log" | grep -vE "Failures: 0, Errors: 0.*in " | tail -150 || true
+          exit $code
