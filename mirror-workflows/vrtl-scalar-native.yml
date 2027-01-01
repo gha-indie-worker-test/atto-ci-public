@@ -1,0 +1,44 @@
+name: Exact Atto virtual scalar Native AOT guests
+on:
+  pull_request:
+    paths:
+      - 'contracts/vrtl-scalar/**'
+      - 'scripts/test_vrtl_scalar_native.sh'
+      - '.github/workflows/vrtl-scalar-native.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: vrtl-scalar-native-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact checkout and fixtures
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters contracts/vrtl-scalar/restart.atto)" = "78c5a8202cbd360bbd18959bf86bcc47a47097f3"
+          test "$(git hash-object --no-filters contracts/vrtl-scalar/clock.atto)" = "283459214b3d0dfcf4ebfed7972693de96736bd5"
+          test "$(git hash-object --no-filters contracts/vrtl-scalar/dsp.atto)" = "db4f9b451b28dfe5bfb3383febd05d37999dc0db"
+          test "$(git hash-object --no-filters contracts/vrtl-scalar/dsp-canonical.atto)" = "82383c52ee509a95df805c33d498d3dc2f4b6a7c"
+          test "$(git hash-object --no-filters contracts/vrtl-scalar/compute.atto)" = "41d2d2996afd7da02b57ddccb6c80ab5baf4b462"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Native AOT build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev binutils jq
+      - name: Execute actual Native AOT guests
+        run: bash scripts/test_vrtl_scalar_native.sh

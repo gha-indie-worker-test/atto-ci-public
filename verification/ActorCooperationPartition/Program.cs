@@ -1,0 +1,1 @@
+ActorCooperationMeterTests.Run();

@@ -1,0 +1,39 @@
+name: NET cross-pool u64 parity
+on:
+  pull_request:
+    paths: ['verification/CrossPoolU64Parity/**','runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs','.github/workflows/cross-pool-u64-parity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: cross-pool-u64-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact-head reference and value receipt matrix
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object --no-filters verification/CrossPoolU64Parity/Program.cs)" = 7ba8424ebdb2e5b17a4e61763d00e01e5564c219
+          test "$(git hash-object --no-filters verification/CrossPoolU64Parity/CrossPoolU64Parity.csproj)" = 52548d7a6f8a0f2e3f6b403055c6e50b10640b51
+          dotnet --info
+          for mode in Debug Release; do
+            dotnet run --project verification/CrossPoolU64Parity/CrossPoolU64Parity.csproj -c "$mode" | tee "$RUNNER_TEMP/$mode.log"
+            for variant in 0 1 2 3; do
+              grep -Fx "NET_CROSS_POOL_PASS variant=$variant cases=64000 accepted=10136 denied=53864 zero_admissions=3584" "$RUNNER_TEMP/$mode.log"
+            done
+          done
+          git diff --exit-code HEAD --

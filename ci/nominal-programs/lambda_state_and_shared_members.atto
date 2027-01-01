@@ -1,0 +1,42 @@
+// Lambdas that keep and change their own variables, and the shared members of Option and Result.
+define class P as pub val int x; pub constructor(int x) { self.x = x; } end
+define class Holder as
+  pub let Option<int> slot;
+  pub constructor(Option<int> slot) { self.slot = slot; }
+  pub doubled(): Option<int> { return self.slot.map(|v| -> v * 2); }
+end
+fnc counter(int start): (fnc() => int) { let mut int n = start; return || : int -> { set n <- n + 1; return n; }; }
+fnc twice((fnc() => int) f): int { val int a = f(); return a + f(); }
+fnc steps(): (fnc() => int) {
+  let mut int total = 0;
+  let mut int step = 1;
+  return || : int -> { return twice(|| : int -> { set total <- total + step; return total; }); };
+}
+fnc half(int n): Option<int> { if Integer.rem(n, 2) == 0 do return Some(Integer.div_trunc(n, 2)); fi return None; }
+fnc read(Option<int> o): int { return o.map(|v| -> v + 1).unwrap_or(0) + o.unwrap_or(0); }
+pub fnc main(): int {
+  // Each counter has its own variable.
+  val a = counter(0); val b = counter(100);
+  stdio.println(a()); stdio.println(a()); stdio.println(b());
+  // A variable that is only read is copied when the lambda is made.
+  let mut int n = 1; val plus = |int x| -> x + n; set n <- 50;
+  stdio.println(plus(1)); stdio.println(n);
+  // An inner lambda changes what the outer one keeps, also in the next call.
+  val s = steps(); stdio.println(s()); stdio.println(s());
+
+  val Option<int> eight = Some(8); val Option<int> none = None;
+  stdio.println(eight.and_then(half).and_then(half).unwrap_or(0));
+  stdio.println(none.or_else(|| : Option<int> -> Some(3)).unwrap_or(0));
+  val Option<P> p = Some(new P(5));
+  stdio.println(p.map(|P q| -> q.x).unwrap_or(0));
+  val Result<int, String> good = Ok(3); val Result<int, String> bad = Err("abc");
+  stdio.println(good.ok().unwrap_or(0));
+  stdio.println(bad.map_err(|t| -> t.length).unwrap_or_else(|int size| -> size * 10));
+  stdio.println(none.ok_or("none").is_err());
+  val h = new Holder(Some(4));
+  stdio.println(h.doubled().unwrap_or(0) + h.doubled().unwrap_or(0));
+  val Option<Option<int>> two = Some(Some(6));
+  stdio.println(two.flatten().unwrap_or(0));
+  stdio.println(read(Some(1)));
+  return 0;
+}

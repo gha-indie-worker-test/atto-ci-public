@@ -1,0 +1,25 @@
+; Abstract scalar lifecycle model, canonical source blob b2e900250142f1d2b0a05d503427c1da5e1d5aec.
+(set-logic QF_LIA)
+(declare-const s Int)
+(declare-const e Int)
+(declare-const f Int)
+(declare-const g Int)
+(define-fun step ((s Int) (e Int)) Int
+  (ite (and (= s 1) (= e 1)) 2
+  (ite (or (and (= s 1) (= e 3)) (and (= s 2) (or (= e 2) (= e 3)))) 3 0)))
+(define-fun next ((s Int) (e Int)) Int (ite (= (step s e) 0) s (step s e)))
+(define-fun valid ((s Int)) Bool (and (<= 1 s) (<= s 3)))
+(push)(assert (and (valid s) (not (valid (next s e)))))(check-sat)(pop)
+(push)(assert (and (valid s) (< (next s e) s)))(check-sat)(pop)
+(push)(assert (and (not (= (step s e) 0)) (<= (step s e) s)))(check-sat)(pop)
+(push)(assert (and (= s 3) (not (= (next s e) 3))))(check-sat)(pop)
+(push)(assert (and (not (valid s)) (not (= (step s e) 0))))(check-sat)(pop)
+(push)(assert (and (not (valid e)) (not (= (step s e) 0))))(check-sat)(pop)
+(push)(assert (and (= (step s e) 0) (not (= (next s e) s))))(check-sat)(pop)
+(push)(assert (and (valid s) (> (next s e) s) (> (next (next s e) f) (next s e)) (> (next (next (next s e) f) g) (next (next s e) f))))(check-sat)(pop)
+(push)(assert (and (valid s) (= (step s e) 2) (not (and (= s 1) (= e 1)))))(check-sat)(pop)
+(push)(assert (and (= s 1) (= e 1) (= f 2) (= (next (next s e) f) 3)))(check-sat)(pop)
+(push)(assert (and (= s 1) (= e 3) (= (next s e) 3)))(check-sat)(pop)
+(push)(assert (and (= s 3) (= e 1) (= (step s e) 0)))(check-sat)(pop)
+; Mutation control: erroneous resurrection from retired on start violates monotonicity.
+(push)(assert (and (= s 3) (= e 1) (< (ite (and (= s 3) (= e 1)) 2 (next s e)) s)))(check-sat)(pop)
