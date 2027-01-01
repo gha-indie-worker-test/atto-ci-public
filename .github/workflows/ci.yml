@@ -1,0 +1,61 @@
+name: General actor hot upgrade v1
+on:
+  push:
+    branches: ["mirror/one-version-1"]
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["0", "1"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 1bfc4ebbe0a6d4d8f1377be28ec24303dbabd5a8
+          persist-credentials: false
+      - name: Shared upgrade rules (atto-common-source main)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          path: _common
+          persist-credentials: false
+      - name: Upgrade live actors
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Compare waiting actors with the shared rules
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_rules_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --common _common --sanitize ${{ matrix.sanitize }}
+      - name: Run programs in chosen orders
+        if: matrix.sanitize == '0'
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/schedule_control_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm
+      - name: Keep what a receive creates in its actor's heap
+        run: |
+          node tests/general_actor_heap_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Free what each round of a loop made
+        run: |
+          node tests/loop_rounds_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+          node tests/general_actor_mailbox_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Record what actors did
+        run: |
+          node tests/actor_events_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+          node tests/actor_events_upgrade_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
