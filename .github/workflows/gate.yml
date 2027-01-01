@@ -1,0 +1,36 @@
+name: live upgrades
+on: [push]
+permissions:
+  contents: read
+jobs:
+  live-upgrades:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 8d17a77b33adc5d983bcc7955f99ded5b61c1078
+          persist-credentials: false
+      - name: Replace the code of live actors, also with the atto-deploy command
+        env:
+          # Commits of atto-source.llvm, which holds the tests and the runtime, and of atto-deploy.rs.
+          RUNTIME_COMMIT: 1e0d6e03525b137d70c1904a8e5541f49bfb3d2a
+          DEPLOY_COMMIT: c526a62418fe5d174b3a883e5290a3d2b9a66f78
+        run: |
+          set -euo pipefail
+          fetch() {
+            git init -q "$RUNNER_TEMP/$1"
+            GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/$1" -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/$2.git" "$3"
+            test "$(git -C "$RUNNER_TEMP/$1" rev-parse FETCH_HEAD)" = "$3"
+            git -C "$RUNNER_TEMP/$1" checkout -q FETCH_HEAD
+          }
+          fetch native atto-source.llvm "$RUNTIME_COMMIT"
+          fetch client atto-deploy.rs "$DEPLOY_COMMIT"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --locked --bin attoc-cranelift
+          (cd "$RUNNER_TEMP/client" && cargo build --release --locked --workspace)
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime-objects"
+          node "$RUNNER_TEMP/native/tests/general_actor_upgrade_v1.mjs" --compiler "$PWD/target/debug/attoc-cranelift" --emit emit-hosted-nominal-object-v1
+          node "$RUNNER_TEMP/native/tests/atto_deploy_general_actors_v1.mjs" --deploy "$RUNNER_TEMP/client/target/release/atto-deploy" --compiler "$PWD/target/debug/attoc-cranelift" --emit emit-hosted-nominal-object-v1
