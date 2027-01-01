@@ -1,0 +1,81 @@
+package dev.atto.tenancy;
+
+import java.lang.ref.Cleaner;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Runs tenant VMs inside this process, on the core that every Atto backend shares ({@code libtenantvm}, from
+ * atto-source.llvm). Guests run on the core's own threads, never on a thread of the JVM, and only see their own memory.
+ *
+ * <p>Every method here and in the other classes may be used from any thread. Objects can be closed in any order.
+ */
+public final class TenantVmHost implements AutoCloseable {
+    static final Cleaner CLEANER = Cleaner.create();
+
+    private final TenantVmCore core;
+    private final TenantVmCore.Handle handle;
+    private final AtomicBoolean closed = new AtomicBoolean(); // the handle itself stays open while a tenant uses it
+    private final Cleaner.Cleanable cleanable;
+
+    /**
+     * @param corePath absolute path of libtenantvm. A process can use only one.
+     * @param carriers threads that run guests
+     * @param maxTenants tenants that can be open at once
+     */
+    public TenantVmHost(Path corePath, int carriers, int maxTenants) {
+        if (carriers <= 0 || maxTenants <= 0) throw new IllegalArgumentException("carriers and maxTenants must be positive");
+        core = TenantVmCore.use(corePath);
+        handle = core.hostNew(carriers, maxTenants);
+        if (handle == null) throw new IllegalStateException("the tenant-VM core could not start");
+        cleanable = CLEANER.register(this, handle::release);
+    }
+
+    /**
+     * Admits a lowered guest library by its SHA-256. Loading a library already runs its code, so an untrusted one is
+     * refused before the file is opened.
+     */
+    public TenantGuest loadGuest(Path file, String sha256, GuestTrust trust) {
+        checkOpen();
+        if (trust != GuestTrust.REVIEWED)
+            throw new UnsupportedOperationException("untrusted guests are refused until the tenant-VM core has passed its security review");
+        TenantVmCore.Handle guest = core.guestLoad(checkText(file.toString()), checkText(sha256));
+        if (guest == null) throw new IllegalArgumentException(file + " is not a guest library with that SHA-256");
+        return new TenantGuest(guest);
+    }
+
+    /**
+     * @param tenantId up to 128 ASCII letters, digits, and the characters {@code . _ -}
+     * @param turnDeadline CPU time that one turn may use. A turn that takes longer ends its tenant.
+     * @throws TenantVmException if the core refused, for example because the tenant is already open
+     */
+    public TenantVm open(String tenantId, TenantGuest guest, Duration turnDeadline) {
+        checkOpen();
+        Objects.requireNonNull(guest);
+        if (turnDeadline.compareTo(Duration.ofMillis(1)) < 0 || turnDeadline.compareTo(Duration.ofMillis(Integer.MAX_VALUE)) > 0)
+            throw new IllegalArgumentException("bad turn deadline " + turnDeadline);
+        TenantVmStatus[] status = new TenantVmStatus[1];
+        TenantVmCore.Handle vm = core.openGuest(handle, checkText(tenantId), guest.handle, (int) turnDeadline.toMillis(), status);
+        if (vm == null) throw new TenantVmException("cannot open tenant " + tenantId, status[0]);
+        return new TenantVm(core, vm);
+    }
+
+    /** Accepts no more tenants. Open ones go on, and the core stops once they and their actors are closed. */
+    @Override
+    public void close() {
+        closed.set(true);
+        cleanable.clean();
+    }
+
+    private void checkOpen() {
+        if (closed.get()) throw new IllegalStateException("the host is closed");
+    }
+
+    // C would cut the text at a NUL, and then two different tenants could end up with one name.
+    private static String checkText(String text) {
+        if (text.indexOf('\0') >= 0) throw new IllegalArgumentException("must not contain NUL");
+        return text;
+    }
+}
