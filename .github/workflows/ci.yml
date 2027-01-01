@@ -1,0 +1,58 @@
+name: tenant-upgrade-graal
+on:
+  push:
+    branches: ['mirror/tenant-upgrade-graal-1']
+permissions:
+  contents: read
+jobs:
+  isolates:
+    strategy:
+      fail-fast: false
+      matrix: { runner: [ubuntu-24.04, ubuntu-24.04-arm] }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 1b7b2633ad7dd2f3601417de0a1564229fd38514, path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: 99509763104e7dca0299682142603961ad4d6dde, path: rs, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 93719701b2ac963faa6ed3c7906fbc21713eb283, path: java, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.graal, ref: 288ce462dd2e0f86df05983595d553e33302b158, path: g, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang clang-19 lld-19 wabt cmake python3 libssl-dev jq zlib1g-dev
+      - name: Core and guests
+        run: |
+          cargo build --locked -q --release --manifest-path rs/nominal/wasm/Cargo.toml
+          cmake -S llvm/tests/tenant-vm -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_REQUIRE_TLS=ON -DTENANT_VM_TYPED_COMPILER=$PWD/rs/nominal/wasm/target/release/atto-nominal-wasm
+          cmake --build build -j 4 --target tenant_vm_typed_suite tenant_vm_hostile_suite > build.log 2>&1 || { tail -30 build.log; exit 1; }
+          cargo build --release --locked -q --manifest-path llvm/tools/tenant-vm/lower-guest/Cargo.toml
+      - name: Hosts
+        run: |
+          if [ $(uname -m) = x86_64 ]; then a=x64; sum=e0be791c8fda4d03b6b0a0cb824fef3149736170057b3a515252b44419606af0; else a=aarch64; sum=b4580d9f223d0a4b3a1757e58b18ff4c1db950e67e105fc5cb741457d2384a71; fi
+          curl -fsSL -o graal.tgz https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-25.0.2/graalvm-community-jdk-25.0.2_linux-${a}_bin.tar.gz
+          echo "$sum  graal.tgz" | sha256sum -c; mkdir graal && tar -xzf graal.tgz -C graal --strip-components=1
+          M='https://repo1.maven.org/maven2/org/graalvm/sdk'; for m in nativeimage word; do curl -fsSL -o $m.jar $M/$m/25.0.2/$m-25.0.2.jar; done
+          for r in java g; do graal/bin/javac --release 22 -Xlint:all,-restricted,-try -Werror -d c-$r $r/src/main/java/dev/atto/tenancy/*.java $r/verification/tenant-vm-hostile-suite/*.java; done
+          diff -r c-java c-g && echo "both repositories compile to the same classes"
+          graal/bin/javac -Werror -cp c-g:nativeimage.jar:word.jar -d c-g g/verification/tenant-vm-isolates/IsolateSuite.java
+          for m in IsolateSuite dev.atto.tenancy.TenantRun; do graal/bin/native-image -cp c-g -H:+UnlockExperimentalVMOptions -H:ConfigurationFileDirectories=$PWD/g/verification/tenant-vm-hostile-suite --enable-native-access=ALL-UNNAMED $m ni-$m > ni.log 2>&1 || { tail -30 ni.log; exit 1; }; done
+      - name: Runs
+        run: |
+          L=$PWD/build/libtenantvm/libtenantvm.so; W=$PWD/build/lowered; H=$W/hostile_bounds; T=llvm/tests/tenant-vm; A=$T/atto-suite/typed-cases.tsv; D=$(jq -r .sha256 $H/manifest.json); bad=0
+          sed 's/"count":3012/"count":3013/' $A > wrong.tsv; ! cmp -s $A wrong.tsv
+          iso() { timeout 300 ./ni-IsolateSuite $1 $L $H/guest.so $D $T/hostile-suite/cases.tsv $W $2; }
+          jvm() { timeout 120 graal/bin/java --enable-native-access=ALL-UNNAMED -cp c-java AttoSuite $L $W $1; }
+          p=0; for i in $(seq 10); do iso 6 $A > run.log 2>&1 && [ $(grep -c ATTO_SUITE_PASS run.log) = 7 ] && [ $(grep -c FILES_SUITE_PASS run.log) = 7 ] && [ $(grep -c HTTP_SUITE_PASS run.log) = 7 ] && [  = 7 ] && p=$((p+1)) || { echo "run $i failed"; grep -v ' ok$' run.log | tail -25; }; done
+          grep -E 'solate|ISOLATE|ATTO|FILES|HTTP|UPGRADE' run.log; echo "isolates passed $p of 10"; [ $p = 10 ] || bad=1
+          p=0; for i in $(seq 10); do jvm $A > run.log 2>&1 && p=$((p+1)) || tail -15 run.log; done; echo "JVM passed $p of 10"; [ $p = 10 ] || bad=1
+          for s in FilesSuite HttpSuite UpgradeSuite; do p=0; for i in $(seq 10); do timeout 120 graal/bin/java --enable-native-access=ALL-UNNAMED -cp c-java $s $L $W > run.log 2>&1 && p=$((p+1)) || tail -15 run.log; done; echo "JVM $s passed $p of 10"; [ $p = 10 ] || bad=1; done
+          if iso 2 wrong.tsv > run.log 2>&1; then echo "isolates accepted a wrong table"; bad=1; else grep -m1 FAIL run.log; fi
+          if jvm wrong.tsv > run.log 2>&1; then echo "JVM accepted a wrong table"; bad=1; else grep -m1 FAIL run.log; fi
+          [ $bad = 0 ]
+      - name: The run command
+        run: |
+          export PATH=$PWD/llvm/tools/tenant-vm/lower-guest/target/release:$PWD/rs/nominal/wasm/target/release:$PATH; F=$(find llvm/tests/tenant-vm rs/nominal/wasm/tests/tenant -name '*shop*.atto' | head -1); echo "$F"
+          mkdir bin; ln -s /usr/bin/clang-19 bin/clang; ln -s /usr/bin/wasm-ld-19 bin/wasm-ld; export PATH=$PWD/bin:$PATH
+          ./ni-dev.atto.tenancy.TenantRun --core $PWD/build/libtenantvm/libtenantvm.so $F 'init:[10]' '{"item":"tea","count":2}' -- --typed-compiler $PWD/rs/nominal/wasm/target/release/atto-nominal-wasm | tee out.txt; grep -q '"count":12' out.txt
