@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - name: head
-            revision: b60e272d7ffe4828bcb7a93b14fb6e069d698451
+            revision: 6a011b89a6e36d386944c7700c4b671391c74e33
     name: tests (${{ matrix.name }})
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -35,13 +35,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.cranelift
-          ref: b60e272d7ffe4828bcb7a93b14fb6e069d698451
+          ref: 6a011b89a6e36d386944c7700c4b671391c74e33
           path: compiler
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: db0c12cedf5b9e54ed8108d762da7c99bbe2f638
+          ref: efd562aeb2843d3591554ad9515d4a80dda7719a
           path: runtime
           persist-credentials: false
       - name: Install native toolchain
@@ -57,15 +57,18 @@ jobs:
           set -euo pipefail
           cargo build --locked
           export ATTO_CRANELIFT_REPLAY_COMPILER_ROOT=$PWD ATTO_CRANELIFT_REPLAY_RUNTIME_ROOT=$GITHUB_WORKSPACE/runtime
-          export ATTO_CRANELIFT_REPLAY_COMPILER_SHA=b60e272d7ffe4828bcb7a93b14fb6e069d698451 ATTO_CRANELIFT_REPLAY_RUNTIME_SHA=db0c12cedf5b9e54ed8108d762da7c99bbe2f638
+          export ATTO_CRANELIFT_REPLAY_COMPILER_SHA=6a011b89a6e36d386944c7700c4b671391c74e33 ATTO_CRANELIFT_REPLAY_RUNTIME_SHA=efd562aeb2843d3591554ad9515d4a80dda7719a
           export ATTO_CRANELIFT_REPLAY_COMPILER_BINARY=$CARGO_TARGET_DIR/debug/orescranelift ATTO_CRANELIFT_REPLAY_CACHE=$RUNNER_TEMP/cache
           mkdir -p "$ATTO_CRANELIFT_REPLAY_CACHE"
           cargo test --locked --test nominal_held_calls --test nominal_arrow_borrows -- --include-ignored
+      - name: Run the throw and cleanup programs
+        if: ${{ !cancelled() }}
+        run: bash compiler/tests/native_exception_control.sh cranelift $RUNNER_TEMP/target/debug/orescranelift runtime/scripts/build-native-source-cli.sh $RUNNER_TEMP/control
       - if: ${{ !cancelled() }}
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-common-source
-          ref: 9e4bd9bee420159c62e3c6c9433957155f44fcfa
+          ref: 3b237f16d97e8b1c50db8bc9112689a3b8f62c6f
           path: common
           persist-credentials: false
       - name: Run the shared library guests
@@ -74,5 +77,5 @@ jobs:
         run: |
           set -euo pipefail
           env -u CARGO_TARGET_DIR cargo build --release --manifest-path tools/atto-guests/Cargo.toml
-          tools/atto-guests/target/release/atto-guests run --backend cranelift --compiler "env ATTO_NATIVE_RUNTIME=$GITHUB_WORKSPACE/runtime/src/main/cpp/oreslang/runtime sh $GITHUB_WORKSPACE/compiler/scripts/compile-nominal-aot.sh $CARGO_TARGET_DIR/debug/orescranelift" --revision b60e272d7ffe4828bcb7a93b14fb6e069d698451 --out $RUNNER_TEMP/guests.tsv | tail -12
+          tools/atto-guests/target/release/atto-guests run --backend cranelift --compiler "env ATTO_NATIVE_RUNTIME=$GITHUB_WORKSPACE/runtime/src/main/cpp/oreslang/runtime sh $GITHUB_WORKSPACE/compiler/scripts/compile-nominal-aot.sh $CARGO_TARGET_DIR/debug/orescranelift" --revision 6a011b89a6e36d386944c7700c4b671391c74e33 --out $RUNNER_TEMP/guests.tsv | tail -12
           tools/atto-guests/target/release/atto-guests gate --baseline contracts/stdlib-guests-v1/results/cranelift.tsv --results $RUNNER_TEMP/guests.tsv
