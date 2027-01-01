@@ -1,0 +1,29 @@
+name: java-enum
+on: push
+permissions: { contents: read }
+jobs:
+  java:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+        side: [head, base]
+        include:
+          - { side: head, sha: b125f90540ced8bea54598a3fa96a49d2741a6e0 }
+          - { side: base, sha: 8ca75bd6e01871ada5c8e6c56d05b584a9b907bd }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: graalvm, java-version: '25' }
+      - name: Test shard
+        run: |
+          set -uo pipefail
+          (cd src/test/java && find . -name '*Test.java' | LC_ALL=C sort | sed 's|^\./||' | awk 'NR % 4 == ${{ matrix.shard }}') > "$RUNNER_TEMP/tests.txt"
+          wc -l < "$RUNNER_TEMP/tests.txt"
+          mvn -B -ntp test -Dsurefire.includesFile="$RUNNER_TEMP/tests.txt" -Dmaven.test.failure.ignore=true > "$RUNNER_TEMP/log" 2>&1; echo "mvn=$?"
+          grep -aE 'Tests run:.*(Fail|Err)' "$RUNNER_TEMP/log" | tail -1
+          grep -aE '^\[ERROR\]   |BUILD|crashed' "$RUNNER_TEMP/log" | sort -u | cut -c1-300 | head -150
+          grep -aE 'Tests run:.*(HotUpgradeGuest|StateManifestV1)' "$RUNNER_TEMP/log" || true
