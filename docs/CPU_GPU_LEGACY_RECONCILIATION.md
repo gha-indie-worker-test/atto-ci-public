@@ -1,0 +1,5 @@
+# Reconciliation of legacy CPU/GPU region branch
+
+Current main already incorporates the exact typed graph implementation, v1 pinned negative corpus and the v2 Task source contract. All ten v1 corpus sources are represented either by the seven source-distinct legacy cases in ValueBoundaryTests or by the existing v2 corpus. Preserve those current files (including contextual static-select admission), restore seven original local v1 negative source spellings and their exact comment control, and use the current diagnostic. The removed historical graph manifest is retained in the original parent dbe3bd7774f801dd6d34f844ccefa86f24b31495, not reintroduced as an active normative contract; v2 explicitly supersedes v1 spelling for new source. Graph/provider evidence is still not certified device execution. The candidate is source-reviewed only: .NET compiler/Native AOT execution and independent review pending. No claims of runtime CPU/GPU parity.
+
+Base 679ae2665440c3dd4521f14c149a10b8222b6670; original graph blob 9f2b43401e604e39c57153170ca6eac1b3461e7f; original manifest blob 3aae5623e66db30fe6525cdd71d6dada1e08c515.

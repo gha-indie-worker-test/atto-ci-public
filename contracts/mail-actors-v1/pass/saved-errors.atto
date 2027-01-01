@@ -1,0 +1,49 @@
+// Errors and tuples that a receive keeps across waits, alone and inside other
+// values, and an Error inside a queued message. One is thrown after the wait.
+define class Report as
+  pub val int number;
+  pub val Error why;
+  pub val Option<Error> other;
+end
+define serial actor Judge as
+  susp receive(ActorMail<Report> mail): void {
+    await process.sleep_async(20);
+    stdio.println(to_string(mail.value.number) + mail.value.why.name + mail.value.why.message + to_string(mail.value.other.is_some()));
+  }
+end
+fnc check(int n): Result<int, Error> {
+  if (n eq 2) { return Ok(n); }
+  return Err(new Error("no é" + to_string(n)));
+}
+define actor Quiet as
+  receive(ActorMail<String> mail): void { return; }
+end
+define serial actor Worker as
+  susp receive(ActorMail<int> mail): void {
+    val int n = mail.value;
+    val quiet = spawn Quiet();
+    val sent = quiet.send("x");
+    val Error plain = new Error("plain " + to_string(n));
+    val Result<int, Error> checked = check(n);
+    val three = tuple(n, n * 2, -n);
+    val names = tuple("é" + to_string(n), "");
+    val Array<Error> many = Array.of(new Error("a"), new Error("b" + to_string(n)));
+    await process.sleep_async(1);
+    stdio.println(plain.name + " " + plain.message + " " + to_string(three[0] + three[1] * 10 + three[2] * 100) + names[0] + names[1] + to_string(many.size) + to_string(sent.is_ok()));
+    await process.sleep_async(1);
+    do match checked over
+      on Ok(number) -> { await process.sleep_async(1); stdio.println("ok " + to_string(number)); }
+      on Err(why) -> { await process.sleep_async(1); stdio.println("err " + why.message); }
+    end
+    try { await process.sleep_async(1); throw! take! plain; }
+    catch (e) { await process.sleep_async(1); stdio.println("caught " + to_string(n)); }
+  }
+end
+pub susp fnc main(): int {
+  val judge = spawn Judge();
+  judge.send(new Report(1, new Error("first"), Some(new Error("more"))));
+  judge.send(new Report(2, new Error(""), None));
+  val worker = spawn Worker();
+  worker.send(1); worker.send(2);
+  return 0;
+}

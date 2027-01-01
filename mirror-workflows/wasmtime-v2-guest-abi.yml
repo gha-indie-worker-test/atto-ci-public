@@ -1,0 +1,158 @@
+name: .NET Wasmtime guest ABI v1 (schema_version 2)
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'verification/Ores.Net.WasmtimeV2Builder/**'
+      - 'verification/Ores.Net.WasmtimeV2Runner/**'
+      - 'verification/fixtures/guest-abi-v1/**'
+      - '.github/workflows/wasmtime-v2-guest-abi.yml'
+      - 'build/StrictNativeAot.targets'
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x64-wasmtime-v2-guest-abi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      # Private repository: a foreign PR head must not be executable under
+      # source-org credentials, even when GitHub allows the workflow to start.
+      - name: Deny cross-repository checkout before fetching source
+        shell: bash
+        env:
+          SOURCE_REPO: ${{ github.repository }}
+          PR_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id || '1448702222' }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE_REPO" = 'atto-lang/atto-source.net'
+          test "$PR_HEAD_REPO_ID" = '1448702222'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Assert exact checkout identity
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo "WASMTIME_V2_TESTED_HEAD=$EXPECTED_HEAD"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install wabt (wat2wasm for the fixture guest)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wabt
+          wat2wasm --version
+      - name: Publish Native AOT builder and runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish verification/Ores.Net.WasmtimeV2Builder/Ores.Net.WasmtimeV2Builder.csproj \
+            -c Release -r linux-x64 -o "$RUNNER_TEMP/v2-builder" \
+            -p:PublishAot=true -p:SelfContained=true
+          dotnet publish verification/Ores.Net.WasmtimeV2Runner/Ores.Net.WasmtimeV2Runner.csproj \
+            -c Release -r linux-x64 -o "$RUNNER_TEMP/v2-runner" \
+            -p:PublishAot=true -p:SelfContained=true
+          test -x "$RUNNER_TEMP/v2-builder/oresnet-wasmtime-v2-builder"
+          test -x "$RUNNER_TEMP/v2-runner/oresnet-wasmtime-v2-runner"
+      - name: Build signed v2 manifest and run the fixture guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ORES_WASMTIME_SYNTHETIC_CI_ONLY=1
+          wat2wasm verification/fixtures/guest-abi-v1/guest.wat -o "$RUNNER_TEMP/guest.wasm"
+          "$RUNNER_TEMP/v2-builder/oresnet-wasmtime-v2-builder" \
+            --source verification/fixtures/guest-abi-v1/atto-fixture.atto \
+            --wasm "$RUNNER_TEMP/guest.wasm" \
+            --out "$RUNNER_TEMP/v2-out" \
+            --kind atto-fixture --abi atto-tenantvm-v1 \
+            --compiler-head 1111111111111111111111111111111111111111 \
+            --atto-source-head 2222222222222222222222222222222222222222 \
+            --compiler atto-fixture | tee "$RUNNER_TEMP/builder.log"
+          grep -qx 'NET_WASMTIME_V2_BUILDER_PASS' "$RUNNER_TEMP/builder.log"
+          "$RUNNER_TEMP/v2-runner/oresnet-wasmtime-v2-runner" \
+            "$RUNNER_TEMP/v2-out" "$RUNNER_TEMP/v2-out/ephemeral-ci-public.pem" \
+            | tee "$RUNNER_TEMP/runner.log"
+          grep -qx 'NET_WASMTIME_V2_RUNNER_PASS' "$RUNNER_TEMP/runner.log"
+      - name: Assert fail-closed without the synthetic opt-in
+        shell: bash
+        run: |
+          set -euo pipefail
+          if "$RUNNER_TEMP/v2-runner/oresnet-wasmtime-v2-runner" \
+              "$RUNNER_TEMP/v2-out" "$RUNNER_TEMP/v2-out/ephemeral-ci-public.pem" \
+              > "$RUNNER_TEMP/no-optin.log" 2>&1; then
+            echo "runner admitted without ORES_WASMTIME_SYNTHETIC_CI_ONLY" >&2
+            exit 1
+          fi
+          grep -qx 'WASMTIME_SYNTHETIC_PROBE_NOT_AUTHORIZED' "$RUNNER_TEMP/no-optin.log"
+
+  # Genuine attoc-compiled guest. atto-source.rs main does not compile, so
+  # attoc is built from the pinned last verified-good commit; the manifest
+  # records that exact compiler head. This job proves a real .atto guest
+  # through the signed v2 admission path.
+  linux-x64-wasmtime-v2-scalar-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Deny cross-repository checkout before fetching source
+        shell: bash
+        env:
+          SOURCE_REPO: ${{ github.repository }}
+          PR_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id || '1448702222' }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE_REPO" = 'atto-lang/atto-source.net'
+          test "$PR_HEAD_REPO_ID" = '1448702222'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build attoc from pinned verified-good atto-source.rs commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --no-self-update
+          git clone --quiet https://github.com/atto-lang/atto-source.rs.git "$RUNNER_TEMP/atto-source.rs"
+          git -C "$RUNNER_TEMP/atto-source.rs" checkout --quiet e87fe6dfc9b0faa4c4d320fffa226afd9925431c
+          rustup run 1.85.1 cargo build --locked --release --bin attoc --manifest-path "$RUNNER_TEMP/atto-source.rs/Cargo.toml"
+          test -x "$RUNNER_TEMP/atto-source.rs/target/release/attoc"
+      - name: Publish Native AOT builder and runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish verification/Ores.Net.WasmtimeV2Builder/Ores.Net.WasmtimeV2Builder.csproj \
+            -c Release -r linux-x64 -o "$RUNNER_TEMP/v2-builder" \
+            -p:PublishAot=true -p:SelfContained=true
+          dotnet publish verification/Ores.Net.WasmtimeV2Runner/Ores.Net.WasmtimeV2Runner.csproj \
+            -c Release -r linux-x64 -o "$RUNNER_TEMP/v2-runner" \
+            -p:PublishAot=true -p:SelfContained=true
+      - name: Compile .atto guest, build signed v2 manifest, run it
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ORES_WASMTIME_SYNTHETIC_CI_ONLY=1
+          "$RUNNER_TEMP/atto-source.rs/target/release/attoc" \
+            verification/fixtures/guest-abi-v1/atto-scalar.atto -o "$RUNNER_TEMP/atto-scalar.wasm"
+          "$RUNNER_TEMP/v2-builder/oresnet-wasmtime-v2-builder" \
+            --source verification/fixtures/guest-abi-v1/atto-scalar.atto \
+            --wasm "$RUNNER_TEMP/atto-scalar.wasm" \
+            --out "$RUNNER_TEMP/v2-scalar" \
+            --kind atto-compiled --abi atto-scalar-v1 \
+            --compiler-head e87fe6dfc9b0faa4c4d320fffa226afd9925431c \
+            --atto-source-head "$(git rev-parse HEAD)" \
+            --compiler atto-source.rs | tee "$RUNNER_TEMP/builder.log"
+          grep -qx 'NET_WASMTIME_V2_BUILDER_PASS' "$RUNNER_TEMP/builder.log"
+          "$RUNNER_TEMP/v2-runner/oresnet-wasmtime-v2-runner" \
+            "$RUNNER_TEMP/v2-scalar" "$RUNNER_TEMP/v2-scalar/ephemeral-ci-public.pem" \
+            | tee "$RUNNER_TEMP/runner.log"
+          grep -qx 'NET_WASMTIME_V2_SCALAR_MAIN=42' "$RUNNER_TEMP/runner.log"
+          grep -qx 'NET_WASMTIME_V2_RUNNER_PASS' "$RUNNER_TEMP/runner.log"

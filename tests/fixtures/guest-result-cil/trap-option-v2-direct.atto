@@ -1,0 +1,21 @@
+fnc optional(bool present): Option<int> {
+  return present ? Some(42) : None;
+}
+fnc failing(Error error): Option<int> { throw! error; }
+pub fnc main(): int {
+  val Result<int, Error> some = trap! optional(true);
+  val Result<int, Error> none = trap optional(false);
+  guard some.is_ok() { return 1; }
+  guard some.unwrap() eq 42 { return 2; }
+  guard none.is_err() { return 3; }
+  guard none.unwrap_err() is OptionAbsentError { return 4; }
+  val Error original = new Error("optional success is absent");
+  val Result<int, Error> caught = trap! failing(original);
+  guard caught.unwrap_err() eq original { return 5; }
+  guard caught.unwrap_err() != none.unwrap_err() { return 6; }
+  val Result<int, Error> other = trap! optional(false);
+  guard other.unwrap_err() != none.unwrap_err() { return 7; }
+  val Result<int, Error> forwarded = trap! none;
+  guard forwarded.unwrap_err() eq none.unwrap_err() { return 8; }
+  return 42;
+}

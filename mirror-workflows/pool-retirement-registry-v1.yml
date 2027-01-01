@@ -1,0 +1,49 @@
+name: .NET multi-pool retirement (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/PoolRetirementRegistryV1.cs'
+      - 'verification/PoolRetirementRegistryV1Smoke/**'
+      - '.github/workflows/pool-retirement-registry-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: pool-retirement-registry-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          p=verification/PoolRetirementRegistryV1Smoke/PoolRetirementRegistryV1Smoke.csproj
+          for mode in Debug Release; do
+            timeout 120 dotnet run --project "$p" -c "$mode" | tee "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'NET_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'NET_MULTIPOOL_PASS cases=64 completions=128 admission_races=128 abandoned=1 worker_fault=1' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'NET_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/$mode.log"
+            timeout 120 env DOTNET_GCHeapHardLimit=0x4000000 dotnet "verification/PoolRetirementRegistryV1Smoke/bin/$mode/net10.0/PoolRetirementRegistryV1Smoke.dll" --heap-failure | grep -Fx 'NET_POOL_HEAP_FAILURE_PASS actual_oom=1 retry=1 physical_fence=1'
+          done
+          dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/PoolRetirementRegistryV1Smoke" | grep -F 'ELF 64-bit'
+          timeout 120 "$RUNNER_TEMP/native/PoolRetirementRegistryV1Smoke" | tee "$RUNNER_TEMP/aot.log"
+          grep -Fx 'NET_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/aot.log"
+          grep -Fx 'NET_MULTIPOOL_PASS cases=64 completions=128 admission_races=128 abandoned=1 worker_fault=1' "$RUNNER_TEMP/aot.log"
+          grep -Fx 'NET_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/aot.log"
+          timeout 120 env DOTNET_GCHeapHardLimit=0x4000000 "$RUNNER_TEMP/native/PoolRetirementRegistryV1Smoke" --heap-failure | grep -Fx 'NET_POOL_HEAP_FAILURE_PASS actual_oom=1 retry=1 physical_fence=1'
+          git diff --exit-code HEAD --

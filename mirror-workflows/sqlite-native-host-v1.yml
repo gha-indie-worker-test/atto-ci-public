@@ -1,0 +1,54 @@
+name: Dotnet SQLite native host v1
+on:
+  pull_request:
+    paths:
+      - 'host/Atto.SqliteNativeHost/**'
+      - 'verification/sqlite-host-mutations.rs'
+      - '.github/workflows/sqlite-native-host-v1.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: sqlite-native-host-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: atto-lang/atto-db
+          ref: 72a78b82f57f25788572b9ed740622c277ff281b
+          path: .sqlite-provider
+          persist-credentials: false
+      - name: Execute managed and NativeAOT host with exact provider
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C .sqlite-provider rev-parse HEAD)" = "72a78b82f57f25788572b9ed740622c277ff281b"
+          dotnet --version | grep -E '^10[.]'
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          cc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -I.sqlite-provider/native .sqlite-provider/native/sqlite_local_store.c .sqlite-provider/native/sqlite_owned_gate.c -lsqlite3 -o "$d/libatto_sqlite_host.so"
+          export LD_LIBRARY_PATH="$d:${LD_LIBRARY_PATH:-}"
+          dotnet run --project host/Atto.SqliteNativeHost/Atto.SqliteNativeHost.csproj -c Release
+          dotnet publish host/Atto.SqliteNativeHost/Atto.SqliteNativeHost.csproj -c Release -r linux-x64 -p:PublishAot=true -o "$d/aot"
+          file "$d/aot/atto-sqlite-host-check" | grep ELF
+          "$d/aot/atto-sqlite-host-check"
+      - name: Actual native mutation sensitivity (managed host)
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          mkdir "$d/cases"
+          rustc --edition=2021 -D warnings -O verification/sqlite-host-mutations.rs -o "$d/mutants"
+          "$d/mutants" .sqlite-provider host/Atto.SqliteNativeHost/bin/Release/net10.0/atto-sqlite-host-check.dll "$d/cases"

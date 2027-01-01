@@ -1,0 +1,22 @@
+// Every checked operation, in a block the image probe calls with edge values.
+define serial actor Arithmetic as
+  let int result = 0;
+
+  upgrade from (int op, int a, int b) as |old, s| -> {
+    s.result = if old.op eq 0 then old.a + old.b
+      else if old.op eq 1 then old.a - old.b
+      else if old.op eq 2 then old.a * old.b
+      else if old.op eq 3 then Integer.div_trunc(old.a, old.b)
+      else if old.op eq 4 then Integer.rem(old.a, old.b)
+      else if old.op eq 5 then Integer.mod(old.a, old.b)
+      else -(old.a) fi fi fi fi fi fi;
+  }
+
+  receive(ActorMail<int> mail): void {
+    self.handle_state(critical-write |s| -> {
+      s.result = mail.value;
+    });
+    self.send(self.handle_state(critical-read |s| -> s.result));
+    return;
+  }
+end
