@@ -1,0 +1,63 @@
+name: event-sourced-llvm-gate
+on: push
+permissions:
+  contents: read
+
+jobs:
+  actors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {sanitize: "address,undefined", tests: tests/event_sourced_actor_v1.test.mjs}
+          - {sanitize: "address,undefined", tests: "tests/event_sourced_actor_v1_syntax.test.mjs tests/event_sourced_service_v1.test.mjs"}
+          - {sanitize: thread, tests: tests/event_sourced_service_v1.test.mjs}
+          - {sanitize: "", tests: "tests/event_sourced_actor_v1.test.mjs tests/event_sourced_service_v1.test.mjs", power_cuts: 40}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # The tests read the SQLite files with node:sqlite.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Compile and run the actors
+        env:
+          ES_SANITIZE: ${{ matrix.sanitize }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          export ATTO_LLVM="$PWD/nominal-compiler/target/release/atto-llvm"
+          node --test ${{ matrix.tests }}
+          if [ -n "${{ matrix.power_cuts }}" ]; then
+            sudo --preserve-env=ATTO_LLVM "$(command -v node)" tests/event_sourced_service_v1_power_cut.mjs ${{ matrix.power_cuts }}
+          fi
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Without syncing to disk, the power test must find lost commands
+        run: |
+          set -uo pipefail
+          cat atto-ci/meta
+          sudo apt-get update -qq && sudo apt-get install -y clang libsqlite3-dev || exit 1
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm || exit 1
+          export ATTO_LLVM="$PWD/nominal-compiler/target/release/atto-llvm"
+          h=src/main/cpp/oreslang/runtime/EventSourcedStorageV2.hpp
+          sed -i -e 's/PRAGMA synchronous=FULL/PRAGMA synchronous=OFF/' -e 's/number("PRAGMA synchronous") != 2/number("PRAGMA synchronous") != 0/' $h
+          git diff --stat; git diff --quiet -- $h && exit 1
+          if sudo --preserve-env=ATTO_LLVM "$(command -v node)" tests/event_sourced_service_v1_power_cut.mjs 20 > out.log 2>&1; then
+            tail -5 out.log; echo "the control lost nothing"; exit 1
+          fi
+          grep -E "came back at|power cuts|Error" out.log | head -5
+          grep -q "came back at" out.log

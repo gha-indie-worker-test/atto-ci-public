@@ -1,0 +1,172 @@
+// The private memory of one general actor: state cells, text and saved frames
+// in one 32-bit actor heap (AttoActorMemoryV1.hpp).
+#include "oreslang/runtime/AttoActorMemoryV1.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+using atto::runtime::ActorMemory;
+
+static int checks = 0;
+#define REQUIRE(cond) do { ++checks; if (!(cond)) { \
+    std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); std::exit(1); } } while (0)
+
+// number, text, text
+static const uint8_t kinds[] = {0, 1, 1};
+static bool is_text(size_t field) { return kinds[field] == 1; }
+
+static void state_lives_in_the_heap() {
+    auto memory = ActorMemory::create(3);
+    REQUIRE(memory && memory->fields() == 3);
+    const auto empty = memory->live_bytes();
+    REQUIRE(empty >= 2 * 3 * 8); // live and committed cells, 8 bytes each
+    REQUIRE(memory->number(0) == 0 && memory->text(1).empty());
+    memory->set_number(0, INT64_MIN);
+    REQUIRE(memory->number(0) == INT64_MIN);
+    REQUIRE(memory->set_text(1, std::string(100, 'x')));
+    REQUIRE(memory->live_bytes() >= empty + 100);
+    REQUIRE(memory->text(1) == std::string(100, 'x'));
+    REQUIRE(memory->set_text(1, ""));
+    REQUIRE(memory->text(1).empty() && memory->live_bytes() == empty);
+    REQUIRE(ActorMemory::create(0)->fields() == 0);
+}
+static void commit_and_rollback() {
+    auto memory = ActorMemory::create(3);
+    const auto empty = memory->live_bytes();
+    memory->set_number(0, 1);
+    REQUIRE(memory->set_text(1, "one") && memory->set_text(2, "kept"));
+    memory->commit(is_text);
+    const auto committed = memory->live_bytes();
+    memory->set_number(0, 2);
+    REQUIRE(memory->set_text(1, "two") && memory->set_text(1, "three"));
+    memory->rollback(is_text);
+    REQUIRE(memory->number(0) == 1 && memory->text(1) == "one" && memory->text(2) == "kept");
+    REQUIRE(memory->live_bytes() == committed);
+    REQUIRE(memory->set_text(1, "four"));
+    memory->commit(is_text);
+    memory->rollback(is_text);
+    REQUIRE(memory->text(1) == "four" && memory->live_bytes() == committed);
+    REQUIRE(memory->set_text(1, "") && memory->set_text(2, ""));
+    memory->commit(is_text);
+    REQUIRE(memory->live_bytes() == empty);
+}
+// A number that happens to look like a text cell is never treated as one.
+static void numbers_are_not_references() {
+    auto memory = ActorMemory::create(3);
+    REQUIRE(memory->set_text(1, "text"));
+    memory->commit(is_text);
+    for (int64_t word = 0; word < 4096; ++word) {
+        memory->set_number(0, word | (int64_t{4} << 32));
+        if (word % 2) memory->commit(is_text); else memory->rollback(is_text);
+    }
+    REQUIRE(memory->text(1) == "text");
+}
+static void restart_keeps_committed_values() {
+    auto memory = ActorMemory::create(3);
+    memory->set_number(0, 7);
+    REQUIRE(memory->set_text(1, "saved"));
+    memory->commit(is_text);
+    memory->set_number(0, 8);
+    REQUIRE(memory->set_text(1, "lost"));
+    for (const bool keep_writes : {false, true}) {
+        auto next = memory->restart(is_text);
+        REQUIRE(next && next->number(0) == 7 && next->text(1) == "saved" && next->text(2).empty());
+        // The initializer runs again and may suspend, which commits.
+        next->set_number(0, 100);
+        REQUIRE(next->set_text(1, "initial"));
+        next->commit(is_text);
+        REQUIRE(next->set_text(2, "second"));
+        if (keep_writes) next->drop_stored(is_text);
+        next->take_stored(is_text);
+        next->commit(is_text);
+        REQUIRE(next->number(0) == (keep_writes ? 100 : 7));
+        REQUIRE(next->text(1) == (keep_writes ? "initial" : "saved"));
+        REQUIRE(next->text(2) == (keep_writes ? "second" : ""));
+        REQUIRE(next->set_text(1, "") && next->set_text(2, ""));
+        next->commit(is_text);
+        REQUIRE(next->live_bytes() == ActorMemory::create(3)->live_bytes()); // nothing was left behind
+    }
+    REQUIRE(memory->number(0) == 8 && memory->text(1) == "lost"); // the old heap is unchanged
+}
+static void frames() {
+    auto memory = ActorMemory::create(3);
+    const auto empty = memory->live_bytes();
+    std::vector<std::pair<uint32_t, unsigned char *>> live;
+    std::vector<size_t> sizes;
+    for (size_t alignment = 8; alignment <= 4096; alignment *= 2)
+        for (const size_t bytes : {size_t{8}, size_t{200}, size_t{960}, size_t{961}, size_t{5000}, size_t{70000}}) {
+            uint32_t block = 0;
+            auto *data = static_cast<unsigned char *>(memory->allocate_frame(bytes, alignment, block));
+            REQUIRE(data && block && reinterpret_cast<uintptr_t>(data) % alignment == 0);
+            for (size_t i = 0; i < bytes; ++i) REQUIRE(data[i] == 0);
+            std::memset(data, static_cast<int>(live.size() + 1), bytes);
+            live.push_back({block, data});
+            sizes.push_back(bytes);
+        }
+    REQUIRE(memory->set_text(1, "beside the frames"));
+    for (size_t i = 0; i < live.size(); ++i) // no frame moved or overlaps another
+        for (size_t at = 0; at < sizes[i]; ++at) REQUIRE(live[i].second[at] == static_cast<unsigned char>(i + 1));
+    for (size_t i = 0; i < live.size(); i += 2) memory->release_frame(live[i].first);
+    for (size_t i = 1; i < live.size(); i += 2) {
+        for (size_t at = 0; at < sizes[i]; ++at) REQUIRE(live[i].second[at] == static_cast<unsigned char>(i + 1));
+        memory->release_frame(live[i].first);
+    }
+    REQUIRE(memory->set_text(1, "") && memory->live_bytes() == empty);
+    uint32_t block = 0;
+    REQUIRE(!memory->allocate_frame(ActorMemory::limit, 16, block) && !block);
+}
+// A field that grows a little on every turn, up to a sixth of the limit, must
+// not run out: its freed copies have to become usable space again.
+static void growing_text() {
+    auto memory = ActorMemory::create(3);
+    std::string text;
+    for (size_t turn = 0; text.size() < ActorMemory::limit / 6; ++turn) {
+        text.append(1000 + text.size() / 40, static_cast<char>('a' + turn % 26));
+        REQUIRE(memory->set_text(1, text));
+        if (turn % 5 == 4) {
+            REQUIRE(memory->set_text(1, text));
+            memory->rollback(is_text);
+            REQUIRE(memory->set_text(1, text));
+        }
+        memory->commit(is_text);
+        REQUIRE(memory->text(1) == text);
+    }
+    std::printf("growing text: %zu bytes of text, %zu bytes committed\n", text.size(), memory->committed_bytes());
+}
+static void refusal_changes_nothing() {
+    auto memory = ActorMemory::create(3);
+    REQUIRE(memory->set_text(1, "before"));
+    memory->commit(is_text);
+    const auto bytes = memory->live_bytes();
+    const std::string large(ActorMemory::limit + 1, 'x');
+    REQUIRE(!memory->set_text(1, large));
+    REQUIRE(memory->text(1) == "before" && memory->live_bytes() == bytes);
+    // Full of frames: another is refused, and one release makes room again.
+    std::vector<uint32_t> blocks;
+    for (;;) {
+        uint32_t block = 0;
+        if (!memory->allocate_frame(1 << 20, 16, block)) break;
+        blocks.push_back(block);
+    }
+    REQUIRE(blocks.size() >= 60 || sizeof(void *) == 4);
+    REQUIRE(memory->committed_bytes() <= ActorMemory::limit);
+    REQUIRE(memory->text(1) == "before");
+    if (!blocks.empty()) {
+        memory->release_frame(blocks.back());
+        REQUIRE(memory->allocate_frame(1 << 20, 16, blocks.back()));
+    }
+}
+int main() {
+    state_lives_in_the_heap();
+    commit_and_rollback();
+    numbers_are_not_references();
+    restart_keeps_committed_values();
+    frames();
+    growing_text();
+    refusal_changes_nothing();
+    std::printf("ATTO_ACTOR_MEMORY_V1_PASS checks=%d\n", checks);
+}
