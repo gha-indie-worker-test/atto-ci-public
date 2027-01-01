@@ -1,10 +1,10 @@
-name: exception-control on main d1a0f6110 517362732
+name: exception-control on main 13d083d8a 4cd97c0c3
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: d1a0f611048f0df0e6d504f7e704bee54905476a
-  LL_SHA: 5173627320c8b90b46a8881e4a072211ddc60dd4
+  CL_SHA: 13d083d8ad50e4c3f63ba28a18a9480cc0408086
+  LL_SHA: 4cd97c0c33ccd5e1a2744098debd0817c121c2a9
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
@@ -18,9 +18,9 @@ jobs:
         part: [exc-cranelift, exc-llvm, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, runtime]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: d1a0f611048f0df0e6d504f7e704bee54905476a, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 13d083d8ad50e4c3f63ba28a18a9480cc0408086, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: 5173627320c8b90b46a8881e4a072211ddc60dd4, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: 4cd97c0c33ccd5e1a2744098debd0817c121c2a9, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -51,22 +51,23 @@ jobs:
       matrix: { part: [actors, language, library] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "5173627320c8b90b46a8881e4a072211ddc60dd4", persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: "4cd97c0c33ccd5e1a2744098debd0817c121c2a9", persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "d1a0f611048f0df0e6d504f7e704bee54905476a", path: _cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: "13d083d8ad50e4c3f63ba28a18a9480cc0408086", path: _cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, ref: "bb1db5dae02b37a1f02fcd45ee1e609fc8522679", path: _common, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
       - name: Build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "5173627320c8b90b46a8881e4a072211ddc60dd4"
+          test "$(git rev-parse HEAD)" = "4cd97c0c33ccd5e1a2744098debd0817c121c2a9"
           cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bins
           L=$(find nominal-compiler/target target -name atto-llvm -path "*debug/atto-llvm" 2>/dev/null | head -1 || true); test -x "$L"
           echo "ATTO_LLVM=$(realpath "$L")" >> "$GITHUB_ENV"
           mkdir -p xt/src xt/tests/support
           cp _cranelift/tests/support/nominal_guest.rs xt/tests/support/
           cp _cranelift/tests/nominal_*.rs xt/tests/
+          rm xt/tests/nominal_coverage.rs xt/tests/nominal_profile.rs # LLVM refuses coverage and call counts
           cat > xt/Cargo.toml <<'T'
           [package]
           name = "xt"
@@ -83,14 +84,15 @@ jobs:
           fn main() {
               let a: Vec<String> = std::env::args().collect();
               assert_eq!(a[1], "emit-hosted-nominal-object-v1", "unsupported command");
-              let stem = std::env::temp_dir().join(format!("xt-{}", std::process::id()));
-              let (ll, o) = (stem.with_extension("ll"), stem.with_extension("o"));
+              let dir = std::env::temp_dir().join(format!("xt-{}", std::process::id()));
+              std::fs::create_dir(&dir).unwrap();
+              let (ll, o) = (dir.join("x.ll"), dir.join("x.o"));
               let c = Command::new(std::env::var("ATTO_LLVM").unwrap()).args(["--emit-nominal-llvm-v1", &a[2], "-o"]).arg(&ll).stdout(Stdio::null()).output().unwrap();
-              if !c.status.success() { std::io::stderr().write_all(&c.stderr).unwrap(); let _ = std::fs::remove_file(&ll); exit(1) }
-              let k = Command::new("clang").args(["-O2", "-w", "-x", "ir", "-c"]).arg(&ll).arg("-o").arg(&o).status().unwrap();
+              if !c.status.success() { std::io::stderr().write_all(&c.stderr).unwrap(); let _ = std::fs::remove_dir_all(&dir); exit(1) }
+              let k = Command::new("clang").args(["-O2", "-w", "-x", "ir", "-c", "x.ll", "-o", "x.o"]).current_dir(&dir).status().unwrap();
               assert!(k.success(), "clang refused the IR");
               std::io::stdout().write_all(&std::fs::read(&o).unwrap()).unwrap();
-              let _ = std::fs::remove_file(ll); let _ = std::fs::remove_file(o);
+              let _ = std::fs::remove_dir_all(dir);
           }
           T
           cargo build --manifest-path xt/Cargo.toml
@@ -128,7 +130,7 @@ jobs:
       matrix: { shard: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 5173627320c8b90b46a8881e4a072211ddc60dd4, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 4cd97c0c33ccd5e1a2744098debd0817c121c2a9, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 ninja-build
       - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > /dev/null && cmake --build build --parallel 4 -- -k 0 | tail -3
       - run: |
