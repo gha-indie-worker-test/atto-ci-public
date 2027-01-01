@@ -1,0 +1,35 @@
+name: llvm main with both changes
+on: [push]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"], suite: [deploy, upgrade, rules] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "a5677b7a673789c0cab16a8a9fc0c14884fa1b98", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "c526a62418fe5d174b3a883e5290a3d2b9a66f78", path: client, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: "549211bd1972d7aeb1c054d8a96d74034ab81ebb", path: common, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+          [ ${{ matrix.suite }} != deploy ] || (cd client && cargo build --release --locked --workspace)
+      - name: Test
+        run: |
+          set -euo pipefail
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"; c="$PWD/llvm/nominal-compiler/target/release/atto-llvm"; s="--sanitize ${{ matrix.sanitize }}"
+          case ${{ matrix.suite }} in
+            deploy) node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy --compiler "$c" $s;;
+            upgrade) node llvm/tests/general_actor_upgrade_v1.mjs --compiler "$c" $s;;
+            rules) node llvm/tests/general_actor_upgrade_rules_v1.mjs --compiler "$c" --common common $s
+                   node llvm/tests/actor_events_upgrade_v1.mjs --compiler "$c" $s
+                   cd llvm; CC=clang scripts/test-atto-deploy-signature-v1.sh; CC=gcc scripts/test-atto-deploy-signature-v1.sh;;
+          esac
