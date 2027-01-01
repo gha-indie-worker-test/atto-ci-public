@@ -1,105 +1,82 @@
-name: "cranelift split: full suite, guests, actors"
+name: "rs: suite, guests, size, node"
 on:
   push:
-    branches: ["mirror/extension-methods-1"]
+    branches: ["mirror/rs-import-shared-2"]
 concurrency:
-  group: extension-methods-1
+  group: "rs-import-shared-2"
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        side: ["2f3e976d5e3e9247bceb60f8a526abc426d644b0", "3525d532fabab7a085e0b9ed82b5151f9b2c02f7"]
-        shard: [0, 1, 2, 3, 4, 5]
+        side: ["1cd0df2921c391a66f46a1595b04533381fc11d3", "74f1869b091e339b8d50e15a6578b5e47fe2f7a9"]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: ${{ matrix.side }}
-          fetch-depth: 0
-          persist-credentials: false
+        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Run shard
-        env:
-          SIDE: ${{ matrix.side }}
-          SHARD: ${{ matrix.shard }}
-          RUST_MIN_STACK: "16777216"
+        with: { node-version: '24' }
+      - env:
           CARGO_PROFILE_DEV_DEBUG: 0
           CARGO_PROFILE_TEST_DEBUG: 0
         run: |
           set +e -uo pipefail
-          test "$(git rev-parse HEAD)" = "$SIDE"
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup component add clippy --toolchain 1.85.1 && rustup default 1.85.1
           args=""; i=0
-          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
-          if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
+          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 4)) = "${{ matrix.shard }}" ]; then args="$args --test $t"; fi; i=$((i+1)); done
+          if [ "${{ matrix.shard }}" = 0 ]; then args="$args --lib --bins"; fi
           cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
           grep -E '^error' log.txt | head -20
-          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6} else odd++} END {print p" passed "f" failed"}') rc=$rc"
+          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6}} END {print p" passed "f" failed"}') rc=$rc"
           grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
+          if [ "${{ matrix.shard }}" = 1 ]; then cargo clippy --locked --all-targets -- -D warnings > clippy.txt 2>&1; echo "TOTAL clippy rc=$?"; grep -E '^error' clippy.txt | sort | uniq -c | sed 's/^/FAILURE clippy /' | head; fi
           grep -q '^test result' log.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: cl-${{ matrix.side }}-${{ matrix.shard }}
-          path: log.txt
-  library:
+  rest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        merge: [""]
+        side: ["1cd0df2921c391a66f46a1595b04533381fc11d3", "74f1869b091e339b8d50e15a6578b5e47fe2f7a9"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 2f3e976d5e3e9247bceb60f8a526abc426d644b0, path: cranelift, fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.side }}", path: rs, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: f6f9705d8b54ed5f30f4f4eb4c2cb966b0079033, path: llvm, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 08944878aae73494c9464f62ad14d3efd80bd914, path: common, persist-credentials: false }
-      - name: Build
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          if [ -n "${{ matrix.merge }}" ]; then
-            git -C cranelift -c user.name=ci -c user.email=ci@example.invalid merge --no-edit "${{ matrix.merge }}"
-          fi
-          (cd cranelift && cargo build --locked --release)
-          cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-          echo "ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime" >> "$GITHUB_ENV"
-          echo "COMPILER=$PWD/cranelift/target/release/orescranelift" >> "$GITHUB_ENV"
-          echo "BUILDER=$(find "$PWD/llvm" -name build-native-source-cli.sh | head -1)" >> "$GITHUB_ENV"
-          echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
-      - name: Library guests
-        if: always()
-        run: |
-          for library in staged built-in; do
-            (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $COMPILER" --revision local --timeout 120 --out "$RUNNER_TEMP/$library.tsv" --jobs 4) > guests.log 2>&1
-            sed "s/^/GUESTS $library /" guests.log | cut -c1-300
-          done
-          test -s "$RUNNER_TEMP/built-in.tsv"
-  node:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        side: ["2f3e976d5e3e9247bceb60f8a526abc426d644b0", "3525d532fabab7a085e0b9ed82b5151f9b2c02f7"]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: "08944878aae73494c9464f62ad14d3efd80bd914", path: common, persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: '24' }
-      - run: |
+      - name: Guests
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.85.1
+          (cd rs && cargo build --locked --release --bin attoc)
+          cd common
+          for library in staged built-in; do
+            "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend rs --compiler "$GITHUB_WORKSPACE/rs/target/release/attoc" --runner "node tools/atto-guests/wasm-main.mjs" --revision "${{ matrix.side }}" --jobs 4 --timeout 60 --out "$RUNNER_TEMP/$library.tsv" 2>&1 | tail -1 | sed "s/^/GUESTS $library /" || true
+          done
+      - name: Libraries and Node
+        if: always()
+        working-directory: rs
+        run: |
           set +e
+          node tests/atto_libraries.mjs target/release/attoc | tail -1 | sed 's/^/TOTAL /'
           node --test tests/*.test.mjs > log.txt 2>&1
           grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
-          grep -E '^(✖|not ok)' log.txt | sort -u | sed 's/^/FAILURE /'
+          grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
           test -s log.txt
+      - name: Size and browser
+        if: always()
+        working-directory: rs
+        run: |
+          set +e
+          cargo fetch --locked
+          bash ci/verify-rust-browser-wasm.sh > size.txt 2>&1; echo "TOTAL browser rc=$?"
+          grep -E 'COMPILER_SIZE|^PASS|^(#|ℹ) (pass|fail) ' size.txt | sed 's/^/TOTAL /'
+          tail -4 size.txt | cut -c1-300
