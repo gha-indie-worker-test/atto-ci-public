@@ -1,7 +1,7 @@
-name: atto-spin Java replay 40324d27
+name: java cross-file loan 4e5af7c5
 on:
   push:
-    branches: ['mirror/spin-java-call-site']
+    branches: ['mirror/java-cross-file-loan']
 permissions:
   contents: read
 jobs:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-spin
-          ref: 40324d27ab97ebc9d1c769e9b246ab6426adc1a2
+          ref: 547c24268649b19631bb8a1a6e275fc52b62b500
           submodules: recursive
           persist-credentials: false
       - name: Install GraalVM CE 25.3.4.1
@@ -29,6 +29,10 @@ jobs:
           tar xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/graalvm" --strip-components=1
           echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
+      - name: Use the compiler of the pull request
+        run: |
+          printf "%s\n" 4e5af7c507e96b01427a4f9851ce612d1b27e546 | tee JAVA_SPEC_TIP_REF > SOURCE_REF
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam "Use the pull request compiler"
       - name: Fetch the pinned compiler
         run: |
           set -euo pipefail
@@ -57,3 +61,34 @@ jobs:
           bash scripts/replay-spec-tip-java.sh "$compiler"
           export SPIN_JAVA_CHECKOUT="$compiler" SPIN_JAVA_SHA="$(git show HEAD:JAVA_SPEC_TIP_REF)"
           python3 -B scripts/sustained-matrix.py --candidate-java --warmup 1 --duration 8 --concurrency 8 --out "$RUNNER_TEMP/pooled-results"
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: head, ref: 4e5af7c507e96b01427a4f9851ce612d1b27e546}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Install GraalVM CE 25.3.4.1
+        run: |
+          set -euo pipefail
+          f=graalvm-community-jdk-25i3-25.0.4.1_linux-x64_bin.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/$f"
+          echo "b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/graalvm"
+          tar xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/graalvm" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Full test suite
+        run: |
+          code=0
+          mvn -B -ntp -Dores.runtime.carriers=native verify > "$RUNNER_TEMP/mvn.log" 2>&1 || code=$?
+          grep -E "Tests run:.*Fail|^\[ERROR\]|BUILD" "$RUNNER_TEMP/mvn.log" | grep -vE "Failures: 0, Errors: 0.*in " | tail -150 || true
+          exit $code
