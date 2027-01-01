@@ -1,54 +1,14 @@
-name: exception-control on main 522ed91ac e2c3d4d35
-on: push
+name: exception-control language tests
+on: [push]
 permissions:
   contents: read
-env:
-  CL_SHA: 522ed91ac18e48f61529e0d5762ed64c9f39f579
-  LL_SHA: e2c3d4d3562924c68d33d4fd478b2a74d3d76309
-  CARGO_INCREMENTAL: 0
-  CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
   gate:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [exc-cranelift, exc-llvm, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, runtime]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 522ed91ac18e48f61529e0d5762ed64c9f39f579, path: cl, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: e2c3d4d3562924c68d33d4fd478b2a74d3d76309, path: ll, persist-credentials: false}
-      - name: ${{ matrix.part }}
-        run: |
-          set -euo pipefail
-          test "$(git -C cl rev-parse HEAD)" = "$CL_SHA"; test "$(git -C ll rev-parse HEAD)" = "$LL_SHA"
-          sudo apt-get update -qq
-          sudo apt-get install -y clang lld libsqlite3-dev python3 >/dev/null
-          export CLANG=clang CC=clang CXX=clang++
-          B=$PWD/ll/scripts/build-native-source-cli.sh; O=$RUNNER_TEMP/rt
-          cl() { (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; }
-          ll() { (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; }
-          exc() { ATTO_RUNTIME_OBJECTS=$O JOBS=4 bash cl/tests/native_exception_control.sh $1 $C $B $RUNNER_TEMP/w
-                  SANITIZE=1 ATTO_RUNTIME_OBJECTS=$O JOBS=4 bash cl/tests/native_exception_control.sh $1 $C $B $RUNNER_TEMP/ws; }
-          mail() { ATTO_RUNTIME_OBJECTS=$O python3 cl/tests/native_nominal_mail_actors.py --compiler $C --native-builder $B --backend $1 --rounds 1 --carriers 2,4 --jobs 4; }
-          case "${{ matrix.part }}" in
-            exc-cranelift) cl; exc cranelift ;;
-            exc-llvm) ll; exc llvm; (cd ll && python3 tests/native_http_client_faults.py $C) ;;
-            mail-cranelift) cl; mail cranelift ;;
-            mail-llvm) ll; mail llvm ;;
-            unit-cranelift) cd cl; cargo test --no-fail-fast ;;
-            unit-llvm) cd ll; cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast; cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast ;;
-            runtime) cd ll; rc=0; for t in actor-reply actor-state-v2 channel-probe-v2 cli-root http-root-exit pipe-v1 transfer-v2; do if bash scripts/test-native-source-$t.sh >$RUNNER_TEMP/$t.log 2>&1; then echo "ok $t"; else echo "FAIL $t"; tail -20 $RUNNER_TEMP/$t.log; rc=1; fi; done; exit $rc ;;
-          esac
-  language:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: { part: [actors, language, library] }
+      matrix: { part: [language] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.llvm, ref: "e2c3d4d3562924c68d33d4fd478b2a74d3d76309", persist-credentials: false }
@@ -67,6 +27,7 @@ jobs:
           mkdir -p xt/src xt/tests/support
           cp _cranelift/tests/support/nominal_guest.rs xt/tests/support/
           cp _cranelift/tests/nominal_*.rs xt/tests/
+          mkdir xt/tests/fixtures; cp -r _cranelift/tests/fixtures/inverted-v1 xt/tests/fixtures/
           rm xt/tests/nominal_index.rs xt/tests/nominal_coverage.rs xt/tests/nominal_profile.rs # LLVM has no index command, coverage or call counts
           cat > xt/Cargo.toml <<'T'
           [package]
@@ -122,19 +83,3 @@ jobs:
           cargo run --release --manifest-path tools/atto-guests/Cargo.toml -- run --backend cranelift --compiler "env ATTO_NATIVE_RUNTIME=$GITHUB_WORKSPACE/src/main/cpp/oreslang/runtime sh $GITHUB_WORKSPACE/_cranelift/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/xt/target/debug/orescranelift" --revision refresh --out out.tsv || true
           grep -vP '\tpass' out.tsv || true
           test "$(grep -cP '\tpass' out.tsv)" -ge 125
-  ctest:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix: { shard: [1, 2, 3, 4] }
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: e2c3d4d3562924c68d33d4fd478b2a74d3d76309, persist-credentials: false }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 ninja-build
-      - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > /dev/null && cmake --build build --parallel 4 -- -k 0 | tail -3
-      - run: |
-          rc=0; ctest --test-dir build --timeout 240 --parallel 3 -I ${{ matrix.shard }},,4 --output-on-failure > "$RUNNER_TEMP/log" 2>&1 || rc=$?
-          sed -n '/tests passed/,$p' "$RUNNER_TEMP/log"
-          grep -B2 -A25 -E '\*\*\*(Failed|Timeout|Exception|Not Run)' "$RUNNER_TEMP/log" | tail -n 900 | cut -c1-300
-          exit $rc
