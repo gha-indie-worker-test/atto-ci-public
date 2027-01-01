@@ -1,0 +1,22 @@
+name: java close under load
+on:
+  push:
+    branches: ["mirror/java-close-load-1"]
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { ref: ["88d338e6580797dcde33ae9ad16c584ae4984a1e", "f345469cf66eb0a11ad60dd68cbb54637d3f5f2d"] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: graalvm, java-version: '25' }
+      - run: |
+          mvn -B -ntp -q test-compile
+          for i in 1 2 3; do (while :; do :; done) & done
+          for i in $(seq 1 25); do mvn -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=CompiledActorUpgradeV1Test surefire:test > r.log 2>&1 && echo "RUN pass" || { echo "RUN fail"; grep -aE '^\[ERROR\]   ' r.log | cut -c1-250; }; done
