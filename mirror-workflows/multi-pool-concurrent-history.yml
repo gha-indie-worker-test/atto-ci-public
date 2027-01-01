@@ -1,0 +1,43 @@
+name: Managed reservation concurrent histories
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs'
+      - 'verification/MultiPoolConcurrentHistory/**'
+      - '.github/workflows/multi-pool-concurrent-history.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: multi-pool-concurrent-history-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and execute managed and NativeAOT witnesses
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          d=verification/MultiPoolConcurrentHistory
+          test "$(git hash-object runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object "$d/Program.cs")" = c9e3103d2886d65b9d16911003e035e2dd6fc25f
+          test "$(git hash-object "$d/four-op-model.mjs")" = d2250984154748ebf065dae963caa397fd3be187
+          node "$d/four-op-model.mjs" | grep -Fx 'FOUR_OP_HISTORY_PASS configs=162 schedules=2520 histories=408240 violations=0 controls=2 forbidden_outcome_histories=270216'
+          expected='NET_LEDGER_HISTORY_PASS histories=3888 stale=7776 duplicate_races=3888 receipt_modes=3 ordering_controls=2'
+          for profile in Debug Release; do
+            dotnet build "$d/MultiPoolConcurrentHistory.csproj" -c "$profile" --nologo
+            timeout 180s dotnet "$d/bin/$profile/net8.0/MultiPoolConcurrentHistory.dll" | grep -Fx "$expected"
+          done
+          dotnet publish "$d/MultiPoolConcurrentHistory.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/MultiPoolConcurrentHistory" | grep -F 'ELF 64-bit'
+          timeout 180s "$RUNNER_TEMP/native/MultiPoolConcurrentHistory" | grep -Fx "$expected"
+          git diff --exit-code HEAD --

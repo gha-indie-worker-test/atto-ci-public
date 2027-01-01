@@ -1,0 +1,257 @@
+namespace Ores.Net.Compiler;
+
+// Generic functions, classes and interfaces. Every distinct set of type arguments
+// gets its own C# declaration, read again from the same source with those types.
+public static partial class OresStructuredParser
+{
+    private sealed partial class NominalSourceReader
+    {
+        private enum TemplateKind { Interface, Class, Function }
+
+        /// <summary>A generic declaration. <c>Body</c> is the token after its type parameters.</summary>
+        private sealed record Template(TemplateKind Kind, SourceScope Scope, int Body, string[] Parameters, bool Public, bool Suspend = false)
+        {
+            /// <summary>Methods written outside a generic class: `mtd (mut self: Box&lt;T&gt;) name`, after `mtd`.</summary>
+            internal List<(SourceScope Scope, int At, bool Public, bool Suspend)> Methods { get; } = [];
+        }
+
+        private const int MaxInstances = 1024;
+        private readonly Dictionary<string, Template> templates = new(StringComparer.Ordinal);
+        // What the type parameters of the declaration being read or compiled stand for.
+        private IReadOnlyDictionary<string, NominalType>? typeArguments;
+        private int instances;
+        private bool declarationsRead;
+        // A method of a generic class is compiled when it is called, because it may
+        // need more of a type than another method does, such as a copyable one.
+        private readonly HashSet<Method> usedMembers = [];
+        private readonly Queue<Method> pendingMembers = [];
+
+        private bool GenericFunctions => templates.Values.Any(template => template.Kind == TemplateKind.Function);
+
+        // Collected before other declarations, so a name can be used before its
+        // declaration, or from another unit.
+        private void DiscoverTemplates()
+        {
+            foreach (SourceScope scope in sourceScopes)
+            {
+                SwitchScope(scope);
+                int braces = 0;
+                for (int at = 0; at + 2 < tokens.Count; at++)
+                {
+                    string word = tokens[at].Text;
+                    braces += word == "{" ? 1 : word == "}" ? -1 : 0;
+                    if (braces != 0 || word is not ("interface" or "class" or "fnc") || tokens[at + 2].Text != "<" ||
+                        tokens[at + 3].Text is "lt" or "lifetime" || at > 0 && tokens[at - 1].Text == "static") continue;
+                    TemplateKind kind = word switch { "interface" => TemplateKind.Interface, "class" => TemplateKind.Class, _ => TemplateKind.Function };
+                    bool isPublic = false, suspend = false;
+                    for (int before = at - 1; before >= 0 && tokens[before].Text is "pub" or "define" or "susp" or "suspends" or "async"; before--)
+                    {
+                        isPublic |= tokens[before].Text == "pub";
+                        suspend |= tokens[before].Text is "susp" or "suspends" or "async";
+                    }
+                    index = at + 1;
+                    string name = currentScope.Canonical(Name());
+                    if (!TryReadTypeParameters(out string[] parameters)) continue;
+                    if (!templates.TryAdd(name, new Template(kind, scope, index, parameters, isPublic, suspend)))
+                        throw Error("DUPLICATE", "generic declaration " + name);
+                }
+            }
+            foreach (SourceScope scope in sourceScopes)
+            {
+                SwitchScope(scope);
+                for (int at = 0; at + 4 < tokens.Count; at++)
+                {
+                    if (tokens[at].Text != "mtd" || tokens[at + 1].Text != "(") continue;
+                    index = at + 2;
+                    Take("mut");
+                    if (Take("self")) { if (!Take(":")) continue; Take("mut"); }
+                    if (templates.GetValueOrDefault(currentScope.Canonical(Current.Text)) is not { Kind: TemplateKind.Class } template) continue;
+                    bool suspend = at > 0 && tokens[at - 1].Text is "susp" or "suspends";
+                    int modifier = at - (suspend ? 2 : 1);
+                    template.Methods.Add((scope, at + 1, modifier >= 0 && tokens[modifier].Text == "pub", suspend));
+                }
+            }
+        }
+
+        // `<T, U>`. A lifetime binder among them belongs to another feature.
+        private bool TryReadTypeParameters(out string[] parameters)
+        {
+            var names = new List<string>();
+            parameters = [];
+            Expect("<");
+            do
+            {
+                if (Current.Text is "lt" or "lifetime") return false;
+                string parameter = Name();
+                if (names.Contains(parameter)) throw Error("DUPLICATE", "type parameter " + parameter);
+                names.Add(parameter);
+            } while (Take(","));
+            Expect(">");
+            parameters = [.. names];
+            return true;
+        }
+
+        private bool IsTemplate(string name, TemplateKind kind) => templates.TryGetValue(name, out Template? template) && template.Kind == kind;
+
+        // Moves past a generic class or interface, whose name was just read.
+        private void SkipTypeDeclaration(string name)
+        {
+            for (int braces = 0; braces != 0 || Current.Text != "end"; index++)
+            {
+                if (Current.Text.Length == 0) throw Error("SYNTAX", "unterminated declaration " + name);
+                braces += Current.Text == "{" ? 1 : Current.Text == "}" ? -1 : 0;
+            }
+            Expect("end");
+        }
+
+        // Moves past a generic function or method, from anywhere in its signature.
+        private void SkipCallable()
+        {
+            while (Current.Text is not ("{" or ";"))
+            {
+                if (Current.Text.Length == 0) throw Error("SYNTAX", "unterminated callable");
+                index++;
+            }
+            if (Take(";")) return;
+            int braces = 0;
+            do
+            {
+                if (Current.Text.Length == 0) throw Error("SYNTAX", "unterminated callable body");
+                braces += Current.Text == "{" ? 1 : Current.Text == "}" ? -1 : 0;
+                index++;
+            } while (braces != 0);
+        }
+
+        // `<int, String>` after the name, and the name of the instance.
+        private (string Key, Dictionary<string, NominalType> Arguments) ReadTypeArguments(string name, Template template)
+        {
+            if (Current.Text != "<")
+                throw Error("GENERIC", $"{PlainName(name)} needs its type arguments, as in {PlainName(name)}<{string.Join(", ", template.Parameters)}>");
+            Expect("<");
+            var arguments = new List<NominalType>();
+            do { arguments.Add(ReadType()); } while (Take(","));
+            Expect(">");
+            if (arguments.Count != template.Parameters.Length)
+                throw Error("TYPE", $"{PlainName(name)} takes {template.Parameters.Length} type arguments");
+            foreach (NominalType argument in arguments)
+                if (argument.Void) throw Error("TYPE", "void cannot be a type argument");
+            return ("_of" + string.Concat(arguments.Select(argument => "_" + IdentifierPart(DescribeType(argument)))),
+                template.Parameters.Zip(arguments).ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.Ordinal));
+        }
+
+        // Reads part of a template with its own source and type arguments.
+        private void InTemplate(SourceScope scope, int at, IReadOnlyDictionary<string, NominalType> arguments, Action read)
+        {
+            if (++instances > MaxInstances) throw Error("LIMIT", "generic instances");
+            var (outerScope, outerIndex, outerArguments) = (currentScope, index, typeArguments);
+            SwitchScope(scope, at);
+            typeArguments = arguments;
+            read();
+            SwitchScope(outerScope, outerIndex);
+            typeArguments = outerArguments;
+        }
+
+        // `Indexed<int>` or `Box<int>`, after its name.
+        private NominalType InstantiateType(string name, Template template)
+        {
+            (string suffix, Dictionary<string, NominalType> arguments) = ReadTypeArguments(name, template);
+            string key = name + suffix;
+            if (classes.ContainsKey(key)) return new NominalType(key);
+            var owner = new Class(key, template.Scope.Unit.Identity, template.Public, interfaceType: template.Kind == TemplateKind.Interface) { TypeArguments = arguments };
+            classes.Add(key, owner);
+            InTemplate(template.Scope, template.Body, arguments, () =>
+            {
+                if (owner.Interface) ReadInterfaceBody(owner);
+                else ReadClassBody(owner);
+            });
+            foreach (var attached in template.Methods)
+            {
+                SwitchScopeFor(attached.Scope, attached.At, out string[] parameters, out bool mutable, out int after);
+                if (parameters.Length != template.Parameters.Length)
+                    throw Error("TYPE", $"{PlainName(name)} takes {template.Parameters.Length} type parameters");
+                var own = parameters.Zip(template.Parameters).ToDictionary(pair => pair.First, pair => arguments[pair.Second], StringComparer.Ordinal);
+                InTemplate(attached.Scope, after, own, () =>
+                    AddMember(owner, ReadMethod(key, attached.Public, suspend: attached.Suspend) with { MutableReceiver = mutable, PlainReceiver = false }));
+            }
+            if (declarationsRead)
+            {
+                InferReceivers();
+                var (scope, at) = (currentScope, index);
+                ValidateClass(owner);
+                ValidateNominalFieldDefaults();
+                SwitchScope(scope, at);
+            }
+            return new NominalType(key);
+        }
+
+        // `(mut self: Box<T>)` or `(Box<T> self)`: the names it gives the type parameters.
+        private void SwitchScopeFor(SourceScope scope, int at, out string[] parameters, out bool mutable, out int after)
+        {
+            var (outerScope, outerIndex) = (currentScope, index);
+            SwitchScope(scope, at);
+            Expect("(");
+            mutable = Take("mut");
+            bool first = Take("self");
+            if (first) { Expect(":"); mutable |= Take("mut"); }
+            Name();
+            if (Current.Text != "<" || !TryReadTypeParameters(out parameters)) throw Error("GENERIC", "a method of a generic class names its type parameters");
+            if (!first) { mutable |= Take("mut"); Expect("self"); }
+            Expect(")");
+            after = index;
+            SwitchScope(outerScope, outerIndex);
+        }
+
+        // `map<int, bool>`, after its name.
+        private Method InstantiateFunction(string name, Template template)
+        {
+            RefuseInMigration();
+            (string suffix, Dictionary<string, NominalType> arguments) = ReadTypeArguments(name, template);
+            if (functions.TryGetValue(name + suffix, out Method? known)) return known;
+            Method? declaration = null;
+            InTemplate(template.Scope, template.Body, arguments, () =>
+            {
+                declaration = ReadMethod(null, template.Public, suspend: template.Suspend, named: PlainName(name) + suffix);
+                functions.Add(name + suffix, declaration);
+                ValidateSignature(declaration);
+            });
+            return declaration!;
+        }
+
+        // A type argument may be private to the unit that gives it.
+        private bool FromTypeArgument(NominalType type)
+        {
+            static bool Mentions(NominalType? within, NominalType type) => within is not null &&
+                (within.Name == type.Name || Mentions(within.Argument, type) || Mentions(within.Error, type));
+            return typeArguments?.Values.Any(argument => Mentions(argument, type)) == true;
+        }
+
+        private void UseMember(Method target)
+        {
+            if (target.Owner is { } owner && !target.SignatureOnly && classes[owner] is { TypeArguments: not null } && usedMembers.Add(target))
+                pendingMembers.Enqueue(target);
+        }
+
+        // Compiling a body can name new instances, so this runs until nothing is left.
+        private void EmitInstances(HashSet<string> emittedFunctions, Action emitClasses)
+        {
+            while (true)
+            {
+                emitClasses();
+                if (pendingMembers.TryDequeue(out Method? member))
+                {
+                    Line(0, $"internal sealed partial class {TypeIdentifier(member.Owner!)}");
+                    Line(0, "{");
+                    EmitMethod(member);
+                    Line(0, "}");
+                    continue;
+                }
+                if (functions.Values.FirstOrDefault(function => !emittedFunctions.Contains(CallableCode(function))) is not { } next) return;
+                emittedFunctions.Add(CallableCode(next));
+                Line(0, "internal static partial class NominalProgram");
+                Line(0, "{");
+                EmitMethod(next);
+                Line(0, "}");
+            }
+        }
+    }
+}

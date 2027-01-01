@@ -1,0 +1,54 @@
+name: Actual .NET arena weighted admission and retirement
+on:
+  pull_request:
+    paths: ['runtime/Atto.Net.ActorRuntime/**', 'verification/Atto.Net.ActorRuntime.Tests/**', 'global.json', '.github/workflows/actor-arena-retirement-actual.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Atto.Net.ActorRuntime/**', 'verification/Atto.Net.ActorRuntime.Tests/**', 'global.json', '.github/workflows/actor-arena-retirement-actual.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-arena-retirement-actual-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [managed, native]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute actual arena runtime suite
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet --info
+          project=verification/Atto.Net.ActorRuntime.Tests/Atto.Net.ActorRuntime.Tests.csproj
+          out=$(mktemp -d "$RUNNER_TEMP/arena.XXXXXX")
+          if [ "$MODE" = managed ]; then
+            timeout 600s dotnet build "$project" -c Release -o "$out"
+            timeout 120s dotnet "$out/Atto.Net.ActorRuntime.Tests.dll" | tee "$out/result"
+          else
+            test "$MODE" = native
+            timeout 600s dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$out"
+            file "$out/Atto.Net.ActorRuntime.Tests" | grep -F ELF
+            timeout 120s "$out/Atto.Net.ActorRuntime.Tests" | tee "$out/result"
+          fi
+          test "$(grep -Fxc NET_ARENA_WEIGHTED_ADMISSION_MIGRATION_PASS "$out/result")" = 1
+          test "$(grep -Ec '^ATTO_NET_ACTOR_ARENA_COOPERATION_PASS cases=[1-9][0-9]*$' "$out/result")" = 1
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo "ACTUAL_NET_ARENA_PASS MODE=$MODE"

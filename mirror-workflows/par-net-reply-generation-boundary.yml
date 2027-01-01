@@ -1,0 +1,42 @@
+name: Par NET packed reply generation boundary (host only)
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorTypedReplySlots.cs'
+      - 'verification/ActorReplyGenerationBoundary/**'
+      - 'verification/Ores.Net.Tests/ActorTypedReplySlotsSelfTest.cs'
+      - '.github/workflows/par-net-reply-generation-boundary.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorTypedReplySlots.cs'
+      - 'verification/ActorReplyGenerationBoundary/**'
+      - 'verification/Ores.Net.Tests/ActorTypedReplySlotsSelfTest.cs'
+      - '.github/workflows/par-net-reply-generation-boundary.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: par-net-reply-generation-boundary-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute exact registry source and exhaustion checks
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='%H %T'
+          dotnet run --project verification/ActorReplyGenerationBoundary/ActorReplyGenerationBoundary.csproj -c Release

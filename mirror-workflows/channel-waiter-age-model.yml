@@ -1,0 +1,38 @@
+name: Channel waiter age bounded abstract model
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/channel-waiter-age-model.mjs'
+      - 'verification/formal/channel-waiter-identity-boundary.mjs'
+      - '.github/workflows/channel-waiter-age-model.yml'
+      - 'runtime/Ores.Net.Runtime/SelectableI64Channel.cs'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: channel-waiter-age-model-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  abstract-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay bounded abstract model (not runtime execution)
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          node verification/formal/channel-waiter-age-model.mjs
+          node verification/formal/channel-waiter-identity-boundary.mjs
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"

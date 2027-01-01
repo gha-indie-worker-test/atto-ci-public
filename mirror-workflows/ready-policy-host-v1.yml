@@ -1,0 +1,50 @@
+name: Ready policy .NET host and NativeAOT
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ReadyPolicyStateV1.cs'
+      - 'tests/Atto.ReadyPolicy.Host/**'
+      - '.github/workflows/ready-policy-host-v1.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: ready-policy-host-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  managed-host:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project tests/Atto.ReadyPolicy.Host/Atto.ReadyPolicy.Host.csproj --configuration Release
+  linux-nativeaot-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish actual NativeAOT host
+        run: >
+          dotnet publish tests/Atto.ReadyPolicy.Host/Atto.ReadyPolicy.Host.csproj
+          --configuration Release -r linux-x64 -p:PublishAot=true
+          -p:SelfContained=true -o "${{ runner.temp }}/ready-policy-native"
+      - name: Execute native host
+        run: '"${{ runner.temp }}/ready-policy-native/Atto.ReadyPolicy.Host"'
+      - run: echo "HOST_NATIVEAOT_ONLY; .atto guest emission not executed"

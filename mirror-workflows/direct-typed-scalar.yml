@@ -1,0 +1,53 @@
+name: Direct CIL typed scalar explicit profile
+on:
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'tests/Atto.Cil.Guest.Host/**'
+      - 'contracts/atto-parity-v1/vrtl_admission.atto'
+      - 'scripts/test-direct-typed-scalar.sh'
+      - 'scripts/test-pure-conditionals.py'
+      - 'tests/fixtures/pure-conditionals-scalar-v1.json'
+      - 'verification/formal/direct-typed-scalar-v1.smt2'
+      - '.github/workflows/direct-typed-scalar.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: direct-typed-scalar-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev binutils file z3
+      - name: Execute exact direct typed scalar qualification
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters verification/formal/direct-typed-scalar-v1.smt2)" = 29f166e514defdf2cdd119ed09a6da279113fabc
+          actual="$(timeout 60s z3 -smt2 verification/formal/direct-typed-scalar-v1.smt2)"
+          test "$(printf '%s\n' "$actual" | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+          echo 'DIRECT_TYPED_ABSTRACT_PASS unsat=9 sat=3'
+          python3 scripts/test-pure-conditionals.py
+          bash scripts/test-direct-typed-scalar.sh
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

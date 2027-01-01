@@ -1,0 +1,28 @@
+name: Verified scalar CFG call inventory
+on:
+  pull_request:
+    paths: ['compiler/Ores.Net.Compiler.Core/**','verification/CheckedCfgCallSitesV1/**','.github/workflows/checked-cfg-call-sites-v1.yml']
+  push:
+    branches: [main]
+    paths: ['compiler/Ores.Net.Compiler.Core/**','verification/CheckedCfgCallSitesV1/**','.github/workflows/checked-cfg-call-sites-v1.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: checked-cfg-call-sites-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          dotnet run -c Release --project verification/CheckedCfgCallSitesV1/CheckedCfgCallSitesV1.csproj
+          git diff --exit-code HEAD --

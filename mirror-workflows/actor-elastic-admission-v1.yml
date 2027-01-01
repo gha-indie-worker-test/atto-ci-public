@@ -1,0 +1,61 @@
+name: NativeAOT actor elastic admission v1 (host-only)
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorElasticAdmissionV1.cs'
+      - 'tests/Atto.ActorElasticAdmission.Host/**'
+      - '.github/workflows/actor-elastic-admission-v1.yml'
+  push:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ActorElasticAdmissionV1.cs'
+      - 'tests/Atto.ActorElasticAdmission.Host/**'
+      - '.github/workflows/actor-elastic-admission-v1.yml'
+permissions:
+  contents: read
+
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-elastic-admission-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  managed-host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run real .NET host physical lease tests
+        run: dotnet run --project tests/Atto.ActorElasticAdmission.Host/Atto.ActorElasticAdmission.Host.csproj --configuration Release
+      - name: Evidence classification
+        run: echo "HOST_ONLY; .atto guest emission not executed"
+
+  linux-nativeaot-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish actual NativeAOT executable
+        run: >
+          dotnet publish tests/Atto.ActorElasticAdmission.Host/Atto.ActorElasticAdmission.Host.csproj
+          --configuration Release -r linux-x64 -p:PublishAot=true
+          -p:SelfContained=true -o "${{ runner.temp }}/actor-elastic-native"
+      - name: Execute NativeAOT physical worker probe
+        run: '"${{ runner.temp }}/actor-elastic-native/Atto.ActorElasticAdmission.Host"'
+      - name: Evidence classification
+        run: echo "HOST_NATIVEAOT_ONLY; no compiled .atto guest"

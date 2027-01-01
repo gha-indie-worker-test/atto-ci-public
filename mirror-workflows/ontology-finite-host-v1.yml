@@ -1,0 +1,38 @@
+name: Finite ontology .NET focused host qualification
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/FiniteOntology*.cs'
+      - 'compiler/Ores.Net.Compiler.Core/FiniteOntologySource.cs'
+      - 'verification/Ores.Net.Tests/FiniteOntology*.cs'
+      - 'verification/Ores.Net.Tests/Program.cs'
+      - 'verification/Ores.Net.Tests/Ores.Net.Tests.csproj'
+      - 'verification/Ores.Net.Tests/js-trace-corpus-v1.txt'
+      - '.github/workflows/ontology-finite-host-v1.yml'
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  focused-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact head, SDK and portable corpus
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          dotnet --list-sdks
+          dotnet --version
+          echo "96ecbdca4d81b5bafe7b4c71c324fc7b446a675b466220e6e265209d4a9ce9d0  verification/Ores.Net.Tests/js-trace-corpus-v1.txt" | sha256sum -c -
+      - name: Execute source concept and certificate host tests in Release
+        run: |
+          set -euo pipefail
+          dotnet restore verification/Ores.Net.Tests/Ores.Net.Tests.csproj --locked-mode
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj --configuration Release --no-restore -- --finite-ontology-host-v1

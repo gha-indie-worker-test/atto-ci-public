@@ -1,0 +1,38 @@
+name: .NET protocol session ledger host refinement
+on:
+  pull_request:
+    paths:
+      - 'runtime/Ores.Net.Runtime/ProtocolSessionLedgerV1.cs'
+      - 'verification/ProtocolSessionLedgerV1Smoke/**'
+      - '.github/workflows/par-session-ledger-host-v1.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: par-session-ledger-host-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host-refinement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source identity
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='%H %T'
+          for path in runtime/Ores.Net.Runtime/ProtocolSessionLedgerV1.cs verification/ProtocolSessionLedgerV1Smoke/Program.cs verification/ProtocolSessionLedgerV1Smoke/ProtocolSessionLedgerV1Smoke.csproj; do
+            test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          done
+      - name: Run actual host tests, not guest execution
+        run: |
+          set -euo pipefail
+          dotnet --info
+          dotnet run --project verification/ProtocolSessionLedgerV1Smoke/ProtocolSessionLedgerV1Smoke.csproj -c Release

@@ -1,0 +1,42 @@
+name: Actor DATA codec policy v1 (host only)
+on:
+  push:
+    branches: [draft/actor-data-codec-policy-v1-20261124]
+  pull_request:
+    paths:
+      - '**/*ActorDataCodecPolicyV1*'
+      - '**/*actor-data-codec-policy-v1*'
+      - '**/*actor_data_decode_budget_v1*'
+      - '.github/workflows/actor-data-codec-policy-v1.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-data-codec-policy-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify exact head and execute host tests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          dotnet --info
+          dotnet run --project verification/ActorDataCodecPolicyV1 -c Release
+          dotnet publish verification/ActorDataCodecPolicyV1 -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/policy-aot"
+          "$RUNNER_TEMP/policy-aot/ActorDataCodecPolicyV1"
+          echo 'GUEST_CONFORMANCE=NOT_EXECUTED'
