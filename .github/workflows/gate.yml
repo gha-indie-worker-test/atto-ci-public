@@ -1,0 +1,32 @@
+name: "atto deploy by customer"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"], suite: [deploy], carriers: ["1", "2", "8"] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "d59e77b89b21dde1a045234eefd0f37bea8e41a9", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "e9e17389fb55367e52bdcc576a2d7e060d5cb946", path: client, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$(git -C llvm rev-parse HEAD)" = "d59e77b89b21dde1a045234eefd0f37bea8e41a9"
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+          (cd client && cargo build --release --locked --workspace)
+      - name: Deploy to live actors
+        if: matrix.suite == 'deploy'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/atto_deploy_general_actors_v1.mjs --carriers ${{ matrix.carriers }} --deploy client/target/release/atto-deploy --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Actor events
+        if: matrix.suite == 'events'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/actor_events_v1.mjs --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Upgrade live actors
+        if: matrix.suite == 'upgrade'
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/general_actor_upgrade_v1.mjs --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
