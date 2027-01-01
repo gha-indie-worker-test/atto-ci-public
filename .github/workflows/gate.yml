@@ -1,0 +1,91 @@
+name: thread-guests3 1f97d151
+on: {push: {branches: ["mirror/thread-guests3-1f97d151"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-common-source", SHA: "1f97d1518c89ef25269b9f34b0e9253819cf4286"}
+jobs:
+  guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: rs, rev: 98ce171803053b3cfe9f743464efce20ae605884}
+          - {name: cranelift, rev: 763019da035c3e3bff47d46101d87c8f723de39e}
+          - {name: llvm-nominal, rev: 951cc82be1dac2dc8bceba5f78538175f58b152c}
+          - {name: net, rev: e834188c81199f8059307bf978a5a2a8c15f909b}
+          - {name: java, rev: 80d40d636aff50d067d17d02692dbbb050998ea4}
+          - {name: graal, rev: 8cd318633a1831c8f6d1a531d7f106e6f94a9231}
+    name: ${{ matrix.name }}
+    env: {NAME: "${{ matrix.name }}", REV: "${{ matrix.rev }}", LLVM: 951cc82be1dac2dc8bceba5f78538175f58b152c, GH_TOKEN: "${{ github.token }}"}
+    steps:
+      - if: matrix.name == 'java' || matrix.name == 'graal'
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {java-version: '25', distribution: graalvm}
+      - if: matrix.name == 'net'
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: {dotnet-version: 10.0.x}
+      - run: |
+          get() { git init -q $1 && git -C $1 remote add origin https://github.com/atto-lang/$2 && git -C $1 fetch -q --depth 1 origin $3 && git -C $1 checkout -q FETCH_HEAD && echo "$1=$(git -C $1 rev-parse HEAD)"; }
+          get common atto-common-source $SHA
+          get compiler atto-source.${NAME%-nominal} $REV
+          if [ $NAME = cranelift ]; then get llvm atto-source.llvm $LLVM; fi
+      - run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build -q --release --manifest-path common/tools/atto-guests/Cargo.toml
+      - name: Build the compiler
+        run: |
+          set -euo pipefail
+          W=$PWD; cd compiler
+          case $NAME in
+            rs) cargo build --release --bin attoc; C=$W/compiler/target/release/attoc; X="node $W/common/tools/atto-guests/wasm-main.mjs";;
+            cranelift) cargo build --release --locked --bin orescranelift; C="env ATTO_NATIVE_RUNTIME=$W/llvm/src/main/cpp/oreslang/runtime sh $W/compiler/scripts/compile-nominal-aot.sh $W/compiler/target/release/orescranelift"; X=;;
+            llvm-nominal) cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+              curl -fsSL https://apt.llvm.org/llvm.sh | sudo bash -s 22 > /dev/null 2>&1 || true
+              CC=$(command -v clang-22 || command -v clang-20 || command -v clang); $CC --version | head -1
+              C="env CC=$CC sh $W/compiler/scripts/compile-nominal-aot.sh $W/compiler/nominal-compiler/target/release/atto-llvm"; X=;;
+            net) dotnet build compiler/Ores.Net.Compiler -c Release -o $W/nc -v q | tail -3; dotnet build runtime/Ores.Net.Runtime.Http -c Release -o $W/nr -v q | tail -3
+              C="sh $W/compiler/scripts/compile-shared-program.sh $W/nc $W/nr"; X=;;
+            java|graal) mvn -B -ntp -q -DskipTests compile dependency:build-classpath -Dmdep.outputFile=$W/cp.txt
+              C="java -cp $W/compiler/target/classes:$(cat $W/cp.txt) dev.oreslang.launcher.OresMain"; X=;;
+          esac
+          printf '%s\n' "$C" > $W/C; printf '%s\n' "$X" > $W/X
+      - name: std.thread, and the same with one rule broken at a time
+        run: |
+          set -uo pipefail
+          C=$(cat C); X=$(cat X); U=common/stdlib/std/thread.atto
+          go() { rm -f $1; ./common/tools/atto-guests/target/release/atto-guests run --backend $NAME --compiler "$C" ${X:+--runner "$X"} --revision $REV --root common --unit std/thread --out $1 > log.txt 2>&1 || true; awk -F'\t' '$1=="std/thread"{print $2": "$3}' $1; }
+          R=$(go base.tsv); echo "BASE $R"; grep std/thread base.tsv; case "$R" in pass*) ;; *) cat log.txt | tail -30; exit 1;; esac
+          cp $U good.atto; missed=0; n=0
+          while IFS='|' read -r from to; do from=${from//@@/||}; to=${to//@@/||}
+            [ -n "$from" ] || continue
+            FROM="$from" TO="$to" perl -0pe 's/\Q$ENV{FROM}\E/$ENV{TO}/' good.atto > $U
+            cmp -s good.atto $U && { echo "NOT APPLIED: $from"; missed=1; continue; }
+            n=$((n+1)); R=$(go m.tsv); case "$R" in fail*) ;; *) echo "MISSED ($R): $from -> $to"; missed=1;; esac
+          done <<'M'
+          max_threads_per_space <= 1024|max_threads_per_space <= 1025
+          mode >= 0 && mode <= 2|mode >= 0 && mode <= 3
+          return mode == 0;|return mode <= 1;
+          mode == 0 @@ mode == 1|mode >= 0
+          left_mode == 0 && right_mode == 0|left_mode == 0
+          finished <= admitted|finished <= admitted + 1
+           && finished >= 0|
+          do return -1; fi|do return 0; fi
+          outstanding(admitted, finished) == 0|outstanding(admitted, finished) <= 1
+          if capture_admissible(capture_mode) == false|if capture_mode_valid(capture_mode) == false
+          if sendable == false|if false
+          quota < 0|false
+          counts_valid(admitted, finished) == false @@ admitted|admitted
+          admitted == 2147483647|false
+          if bound_admissible(max_threads_per_space) == false|if false
+          >= max_threads_per_space - 1|>= max_threads_per_space
+          >= quota|> quota
+          if state == 0|if state >= 0
+          if state == 1 do|if state >= 1 do
+          state == 1 && exited|state == 1
+          state == 1 && exited|exited
+          request_generation > 0 && |
+          request_generation == thread_generation|request_generation <= thread_generation
+          request_generation == thread_generation|request_generation >= thread_generation
+          M
+          echo "MUTANTS $n missed=$missed"; exit $missed
