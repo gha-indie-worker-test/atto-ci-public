@@ -1,0 +1,34 @@
+name: "atto deploy by service name"
+on: [push]
+permissions:
+  contents: read
+jobs:
+  contained:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix: { gate: [endpoint] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "c346f3cf812936b6d8439586ae0e5b172a188687", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "71b7cdb599799710e3b6668d68961aa69a5f8cd5", path: client, persist-credentials: false }
+      - name: Client tests
+        run: cd client && cargo test --locked --workspace && cargo build --locked --workspace
+      - name: The older gate, for contained actors
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev cmake ninja-build
+          cd llvm
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          [ ${{ matrix.gate }} = endpoint ] || exit 0
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$PWD/../client/target/debug/atto-deploy" scripts/test-atto-deploy-control-v1.sh | tee ../control.log
+          grep -q '^ATTO_DEPLOY_CONTROL_V1_GATE_PASS .* cli=executed ssh=executed$' ../control.log
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: always()
+        with: { repository: atto-lang/atto-common-source, ref: "f0f295eb81d20b5e02c9c76eaafc3841b312cea5", path: common, persist-credentials: false }
+      - name: Hot deploy gate with the shared rules
+        if: matrix.gate == 'rules'
+        run: cd llvm && ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/../common" scripts/test-atto-actor-hot-deploy-v1.sh
