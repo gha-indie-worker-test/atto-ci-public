@@ -1,0 +1,83 @@
+name: Queue lease portable .NET NativeAOT boundary guests (COMPILED_GUEST)
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'runtime/**'
+      - 'host/**'
+      - 'scripts/publish-linux.sh'
+      - 'verification/assert-linux-native-release.sh'
+      - 'contracts/queue-delivery-v1/**'
+      - '.github/workflows/queue-lease-portable-boundaries.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: queue-lease-portable-boundaries-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Require source-local head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and portable corpus
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/boundary-guests.mjs)" = 5d77157e763d7bf6d90f0fcfb0247d176b1b4cfb
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/materialize-boundaries.mjs)" = 4e21b9e182f79d8ecd33023524749f524a0f7f17
+          test "$(git hash-object --no-filters scripts/publish-linux.sh)" = df9fe178b55e2feed728745b0e5c822fbeb9676a
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Materialize, compile and run six assigned NativeAOT guests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev binutils jq
+          node contracts/queue-delivery-v1/materialize-boundaries.mjs "$RUNNER_TEMP/queue-guests"
+          manifest="$RUNNER_TEMP/queue-guests/expected.tsv"
+          mapfile -t rows < "$manifest"
+          test "${#rows[@]}" -eq 24
+          test "$(find "$RUNNER_TEMP/queue-guests" -maxdepth 1 -type f | wc -l)" -eq 25
+          [[ "$SHARD" =~ ^[0-3]$ ]]
+          count=0
+          for ((i=SHARD; i<24; i+=4)); do
+            IFS=$'\t' read -r name expected extra <<< "${rows[i]}"
+            [[ "$name" =~ ^(clock_ok|claim_allowed|complete_allowed|renew_allowed)-[0-6](-wrong-oracle)?\.atto$ ]]
+            test -z "$extra"
+            if [[ "$name" == *-wrong-oracle.atto ]]; then test "$expected" = 1; else test "$expected" = 42; fi
+            input="$RUNNER_TEMP/queue-guests/$name"
+            test -f "$input"
+            bash scripts/publish-linux.sh "$input" "artifacts/queue-portable-${name%.atto}"
+            app="artifacts/queue-portable-${name%.atto}/linux-x64/oreslang-app"
+            test -x "$app"
+            timeout 10 "$app" > "$RUNNER_TEMP/queue.stdout" 2> "$RUNNER_TEMP/queue.stderr"
+            printf '%s\n' "$expected" > "$RUNNER_TEMP/expected"
+            cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/queue.stdout"
+            test ! -s "$RUNNER_TEMP/queue.stderr"
+            printf 'QUEUE_LEASE_NET_GUEST_PASS %s %s\n' "$name" "$expected"
+            count=$((count+1))
+          done
+          test "$count" -eq 6
+          git diff --exit-code HEAD --
+          printf 'QUEUE_LEASE_NET_SHARD_PASS shard=%s guests=6 corpus=1f8cea124e320fac\n' "$SHARD"

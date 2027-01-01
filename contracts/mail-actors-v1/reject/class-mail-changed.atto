@@ -1,0 +1,15 @@
+// A received class message is read-only, so a stored copy is as good as it.
+define class Job as
+  pub let int id;
+  pub val String name;
+  pub bump(mut self)(): void { self.id = self.id + 1; }
+end
+
+define serial actor P as
+  susp receive(ActorMail<Job> mail): void {
+    mail.value.bump();
+    await process.sleep_async(5);
+    stdio.println(to_string(mail.value.id));
+  }
+end
+pub fnc main(): int { val p = spawn P(); p.send(new Job(1, "a")); return 0; }

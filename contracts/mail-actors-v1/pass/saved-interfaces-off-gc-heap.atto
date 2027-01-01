@@ -1,0 +1,46 @@
+// 40 suspended receives each keep two interface values and an object with one,
+// whose Strings have 30,000 characters. The verifier checks that the .NET heap
+// stays small while they wait.
+define pub interface Page as
+  text(): String;
+end
+define class Draft implements Page as
+  pub val String body;
+  pub mtd text(): String { return self.body; }
+end
+define class Signed implements Page as
+  pub val int by;
+  pub val String body;
+  pub mtd text(): String { return self.body; }
+end
+define class Folder as
+  pub val Page first;
+end
+fnc long(int n): String {
+  let String text = "é2" + to_string(n);
+  for (let i = 0; i < 4; i++) { text = text + text + text + text + text + text + text + text + text + text + text; }
+  return text;
+}
+fnc page(int n): Page {
+  if (Integer.rem(n, 2) eq 0) { return new Draft(long(n)); }
+  return new Signed(n, long(n));
+}
+define actor Worker receives int as
+  susp receive(ActorMail<int> mail): void {
+    val Page one = page(mail.value);
+    val Page two = page(mail.value + 1);
+    val Folder folder = new Folder(page(mail.value));
+    await process.sleep_async(1500);
+    if (one.text() neq long(mail.value)) { stdio.println("lost the first page"); }
+    if (two.text() neq long(mail.value + 1)) { stdio.println("lost the second page"); }
+    if (folder.first.text() neq one.text()) { stdio.println("lost the folder"); }
+    stdio.println(mail.value);
+  }
+end
+pub fnc main(): int {
+  for (let w = 0; w < 10; w++) {
+    val worker = spawn Worker();
+    for (let i = 1; i < 5; i++) { worker.send(i); }
+  }
+  return 0;
+}

@@ -1,0 +1,15 @@
+// An array of 8.8 MB fits in an actor's heap during a wait. The actor still
+// works afterwards.
+define serial actor Worker receives int as
+  susp receive(ActorMail<int> mail): void {
+    if (mail.value eq 0) { stdio.println("after"); return; }
+    let mut Array<int> numbers = new Array<int>();
+    for (let i = 0; i < mail.value; i++) { numbers.add(i); }
+    await process.sleep_async(1);
+    let int sum = 0;
+    for (let i = 0; i < mail.value; i++) { sum = sum + numbers.get(i); }
+    stdio.println(sum);
+    return;
+  }
+end
+pub fnc main(): int { val worker = spawn Worker(); worker.send(1100000); worker.send(0); return 0; }

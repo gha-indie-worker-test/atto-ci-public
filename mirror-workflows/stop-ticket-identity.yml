@@ -1,0 +1,65 @@
+name: STOP ticket identity proof
+on:
+  pull_request:
+    paths:
+      - 'formal/StopTicketIdentity.smt2'
+      - 'formal/StopLedgerLifecycle.smt2'
+      - 'runtime/Ores.Net.Runtime/SupervisorStopLedger.cs'
+      - 'runtime/Ores.Net.Runtime/ActorMailbox.cs'
+      - 'verification/Ores.Net.Tests/SupervisorStopLedgerSelfTest.cs'
+      - 'verification/StopLedgerReference/**'
+      - '.github/workflows/stop-ticket-identity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: stop-ticket-identity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute identity model and omission witnesses
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/StopTicketIdentity.smt2)" = 98c269f540bc04d5801748d5c101acd4060b0037
+          timeout 60s z3 -smt2 formal/StopTicketIdentity.smt2 | tee "$RUNNER_TEMP/stop-ticket-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/stop-ticket-expected.txt"
+          diff -u "$RUNNER_TEMP/stop-ticket-expected.txt" "$RUNNER_TEMP/stop-ticket-proof.txt"
+          test "$(git hash-object formal/StopLedgerLifecycle.smt2)" = 6f4bb19e93891aa278515704d96d0d22ec0abaa4
+          timeout 60s z3 -smt2 formal/StopLedgerLifecycle.smt2 | tee "$RUNNER_TEMP/stop-lifecycle.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/stop-lifecycle-expected.txt"
+          diff -u "$RUNNER_TEMP/stop-lifecycle-expected.txt" "$RUNNER_TEMP/stop-lifecycle.txt"
+  host_reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - name: Execute the real ledger self-test in a scoped host reference
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run --project verification/StopLedgerReference/StopLedgerReference.csproj -c Release | tee "$RUNNER_TEMP/stop-ledger-reference.log"
+          grep -Fx 'NET_STOP_DIFFERENTIAL pairs=49 accepted=9 rejected=40 identityRejected=260' "$RUNNER_TEMP/stop-ledger-reference.log"
+          grep -Fx 'NET_SUPERVISOR_STOP_LEDGER=PASS cases=4' "$RUNNER_TEMP/stop-ledger-reference.log"

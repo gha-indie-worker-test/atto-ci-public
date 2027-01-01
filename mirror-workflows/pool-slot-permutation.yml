@@ -1,0 +1,28 @@
+name: Actual pool slot permutation
+on:
+  pull_request:
+    paths: ['verification/PoolSlotPermutation/**', 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs', '.github/workflows/pool-slot-permutation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: pool-slot-permutation-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run actual ledger permutation histories
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/PoolSlotPermutation/Program.cs)" = fb7c65c5ff60010d53e6dc77462090893286f880
+          test "$(git hash-object verification/PoolSlotPermutation/PoolSlotPermutation.csproj)" = 182ac99442c012ad0aa8fd58542a76a93a65ee7e
+          test "$(git hash-object runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          dotnet run --project verification/PoolSlotPermutation/PoolSlotPermutation.csproj -c Release

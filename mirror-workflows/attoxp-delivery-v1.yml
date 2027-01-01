@@ -1,0 +1,46 @@
+name: AttoXP shared scalar delivery admission
+on:
+  pull_request:
+    paths: ['contracts/attoxp-delivery-v1/**', '.github/workflows/attoxp-delivery-v1.yml', 'tests/attoxp-delivery-v1.test.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: attoxp-delivery-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bind source and fixture to exact commit
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object --no-filters contracts/attoxp-delivery-v1/admission.atto
+          sha256sum contracts/attoxp-delivery-v1/admission.atto
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile and execute full Native AOT guest
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev binutils jq
+          bash scripts/publish-linux.sh contracts/attoxp-delivery-v1/admission.atto artifacts/attoxp-delivery
+          app=artifacts/attoxp-delivery/linux-x64/oreslang-app
+          test -x "$app"
+          timeout 10 "$app" > "$RUNNER_TEMP/admission.stdout" 2> "$RUNNER_TEMP/admission.stderr"
+          printf '42\n' > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/admission.stdout"
+          test ! -s "$RUNNER_TEMP/admission.stderr"
+          echo 'ATTOXP_DELIVERY_NET_NATIVE_AOT_PASS cases=42'
