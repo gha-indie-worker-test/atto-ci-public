@@ -1,0 +1,32 @@
+name: carrier-wake
+on: { push: { branches: ['mirror/carrier-wake-1'] } }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: old-pool-must-fail, old: 'yes', tests: 'LocalityCarrierPoolTest' }
+          - { name: pool, tests: 'LocalityCarrierPool*Test,JavaPoolReceipt*Test,CleanupAwareScheduler*Test', repeat: 3 }
+          - { name: scheduler, tests: 'OresScheduler*Test,*Scheduler*Test' }
+          - { name: stdio-nio-timer, tests: '*Stdin*Test,*Stdio*Test,*Timer*Test,*Nio*Test,*Tcp*Test' }
+          - { name: actor-runtime, tests: 'ActorRuntime*Test,ActorTurn*Test,*Mailbox*Test,*Mailman*Test' }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 63115a7031b62b07c2281ba35b7908f00de39c2c, persist-credentials: false, fetch-depth: 2 }
+      - name: Install GraalVM 25.3
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - if: matrix.old == 'yes'
+        run: git checkout 595ce3bc5d19bf81b39624fe046b9c41de8f1de3 -- src/main/java/dev/oreslang/runtime/LocalityCarrierPool.java
+      - run: for i in 1 2 3; do mvn -B -ntp -q -DskipTests test-compile && exit 0; sleep 30; done; exit 1
+      - run: |
+          for i in $(seq 1 ${{ matrix.repeat || 1 }}); do mvn -B -ntp surefire:test -Dsurefire.failIfNoSpecifiedTests=true '-Dtest=${{ matrix.tests }}' 2>&1 | tee out.txt | grep -E "Tests run|ERROR|FAIL|BUILD" | tail -60; grep -q "BUILD SUCCESS" out.txt || exit 1; done
