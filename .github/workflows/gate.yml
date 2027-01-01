@@ -1,78 +1,60 @@
-name: Cranelift arrow borrows
+name: LLVM arrow borrows
 on:
   push:
-    branches: ['mirror/cranelift-arrow-borrows']
+    branches: ['mirror/llvm-arrow-borrows']
 permissions:
   contents: read
 jobs:
-  tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: head
-            revision: b60e272d7ffe4828bcb7a93b14fb6e069d698451
-    name: tests (${{ matrix.name }})
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: ${{ matrix.revision }}
-          submodules: recursive
-          persist-credentials: false
-      - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy && echo RUSTUP_TOOLCHAIN=1.99.1 >> "$GITHUB_ENV"
-      - continue-on-error: true
-        run: cargo fmt --all -- --check
-      - run: cargo test --locked --all-targets --no-fail-fast
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets -- -D warnings
-  native:
+  llvm:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: b60e272d7ffe4828bcb7a93b14fb6e069d698451
-          path: compiler
-          persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: db0c12cedf5b9e54ed8108d762da7c99bbe2f638
-          path: runtime
+          ref: 81dea97e0309e9ceae09547b661751c1cfc42a35
+          submodules: recursive
           persist-credentials: false
-      - name: Install native toolchain
+      - run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          sudo apt-get update && sudo apt-get install -y clang libsqlite3-dev zlib1g-dev
+      - name: Check the files copied from Cranelift
         run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y clang-18 libclang-rt-18-dev libsqlite3-dev zlib1g-dev
-          rustup toolchain install 1.99.1 --profile minimal
-          { echo CLANG=clang-18; echo CXX=clang++-18; echo RUSTUP_TOOLCHAIN=1.99.1; echo CARGO_TARGET_DIR=$RUNNER_TEMP/target; } >> "$GITHUB_ENV"
-      - name: Run the kept calls on the real runtime
-        working-directory: compiler
-        run: |
-          set -euo pipefail
-          cargo build --locked
-          export ATTO_CRANELIFT_REPLAY_COMPILER_ROOT=$PWD ATTO_CRANELIFT_REPLAY_RUNTIME_ROOT=$GITHUB_WORKSPACE/runtime
-          export ATTO_CRANELIFT_REPLAY_COMPILER_SHA=b60e272d7ffe4828bcb7a93b14fb6e069d698451 ATTO_CRANELIFT_REPLAY_RUNTIME_SHA=db0c12cedf5b9e54ed8108d762da7c99bbe2f638
-          export ATTO_CRANELIFT_REPLAY_COMPILER_BINARY=$CARGO_TARGET_DIR/debug/orescranelift ATTO_CRANELIFT_REPLAY_CACHE=$RUNNER_TEMP/cache
-          mkdir -p "$ATTO_CRANELIFT_REPLAY_CACHE"
-          cargo test --locked --test nominal_held_calls --test nominal_arrow_borrows -- --include-ignored
+          python3 frontend/nominal_shared/tools/check_upstream_delta.py
+          python3 tests/test_nominal_upstream_delta.py
       - if: ${{ !cancelled() }}
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        run: cargo +1.97.0 test --locked --no-fail-fast --manifest-path frontend/nominal_shared/Cargo.toml
+      - if: ${{ !cancelled() }}
+        run: |
+          set -e
+          cargo +1.97.0 build --locked --manifest-path nominal-compiler/Cargo.toml --bins
+          cargo +1.97.0 test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml
+      - if: ${{ !cancelled() }}
+        run: python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm
+  guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 81dea97e0309e9ceae09547b661751c1cfc42a35
+          submodules: recursive
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          sudo apt-get update && sudo apt-get install -y clang libsqlite3-dev zlib1g-dev
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-common-source
-          ref: 9e4bd9bee420159c62e3c6c9433957155f44fcfa
+          ref: 3b237f16d97e8b1c50db8bc9112689a3b8f62c6f
           path: common
           persist-credentials: false
       - name: Run the shared library guests
-        if: ${{ !cancelled() }}
-        working-directory: common
         run: |
           set -euo pipefail
-          env -u CARGO_TARGET_DIR cargo build --release --manifest-path tools/atto-guests/Cargo.toml
-          tools/atto-guests/target/release/atto-guests run --backend cranelift --compiler "env ATTO_NATIVE_RUNTIME=$GITHUB_WORKSPACE/runtime/src/main/cpp/oreslang/runtime sh $GITHUB_WORKSPACE/compiler/scripts/compile-nominal-aot.sh $CARGO_TARGET_DIR/debug/orescranelift" --revision b60e272d7ffe4828bcb7a93b14fb6e069d698451 --out $RUNNER_TEMP/guests.tsv | tail -12
-          tools/atto-guests/target/release/atto-guests gate --baseline contracts/stdlib-guests-v1/results/cranelift.tsv --results $RUNNER_TEMP/guests.tsv
+          cargo +1.97.0 build --locked --manifest-path nominal-compiler/Cargo.toml --bins
+          cd common
+          cargo build --release --manifest-path tools/atto-guests/Cargo.toml
+          tools/atto-guests/target/release/atto-guests run --backend llvm-nominal --compiler "sh $GITHUB_WORKSPACE/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/nominal-compiler/target/debug/atto-llvm" --revision 81dea97e0309e9ceae09547b661751c1cfc42a35 --out $RUNNER_TEMP/guests.tsv | tail -12
+          tools/atto-guests/target/release/atto-guests gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results $RUNNER_TEMP/guests.tsv
