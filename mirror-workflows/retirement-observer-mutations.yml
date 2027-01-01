@@ -1,0 +1,33 @@
+name: Actual retirement observer mutations (HOST_ONLY)
+on:
+  pull_request:
+    paths: ['verification/retirement-observer-mutations.mjs', '.github/workflows/retirement-observer-mutations.yml', 'src/**', 'runtime/**', 'tests/**', 'verification/PhysicalReceiptRaceProduct/**', 'verification/physical_receipt_race_product_test.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: retirement-observer-mutations-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute baseline and three compilable mutants
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          ulimit -c 0
+          node verification/retirement-observer-mutations.mjs net
+          git diff --exit-code HEAD --

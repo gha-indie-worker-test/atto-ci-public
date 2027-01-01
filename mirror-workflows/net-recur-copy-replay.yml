@@ -1,0 +1,38 @@
+name: Exact-head .NET recur parallel-copy NativeAOT
+on:
+  push:
+    paths: ['scripts/test-cil-recur-parallel-copy.sh', '.github/workflows/net-recur-copy-replay.yml', 'compiler/**', 'runtime/**', 'tests/Atto.Cil.Value.Host/**', 'Directory.Build.props', 'Directory.Build.targets', 'global.json']
+  pull_request:
+    paths: ['scripts/test-cil-recur-parallel-copy.sh', '.github/workflows/net-recur-copy-replay.yml', 'compiler/**', 'runtime/**', 'tests/Atto.Cil.Value.Host/**', 'Directory.Build.props', 'Directory.Build.targets', 'global.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: net-recur-copy-replay-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.100'
+      - name: Compile and execute exact-head source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object scripts/test-cil-recur-parallel-copy.sh)" = 6568c06bba31a57518466918586110fefbacc02d
+          sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          bash scripts/test-cil-recur-parallel-copy.sh | tee "$RUNNER_TEMP/native.log"
+          test "$(grep -c '^PASS CoreCLR ' "$RUNNER_TEMP/native.log")" = 4
+          test "$(grep -c '^PASS NativeAOT ' "$RUNNER_TEMP/native.log")" = 4
+          grep -Fx 'NATIVE_RECUR_COPY_PASS cases=4' "$RUNNER_TEMP/native.log"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'

@@ -1,0 +1,74 @@
+name: VRTL lifecycle abstract proof and actual native guests
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/vrtl-lifecycle-v1.smt2'
+      - 'contracts/atto-parity-v1/vrtl_lifecycle.atto'
+      - 'scripts/test_vrtl_lifecycle_native.sh'
+      - 'scripts/publish-linux.sh'
+      - 'compiler/**'
+      - 'host/**'
+      - 'runtime/**'
+      - '.github/workflows/vrtl-lifecycle-formal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: vrtl-lifecycle-formal-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify and replay abstract lifecycle model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters contracts/atto-parity-v1/vrtl_lifecycle.atto)" = b2e900250142f1d2b0a05d503427c1da5e1d5aec
+          test "$(git hash-object --no-filters verification/formal/vrtl-lifecycle-v1.smt2)" = 326e1fd81ab8909da2e24b925033d38c2a771c19
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          actual="$(timeout 60s z3 -smt2 verification/formal/vrtl-lifecycle-v1.smt2)"
+          test "$(printf '%s\n' "$actual" | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat'
+          printf '%s\n' "$actual"
+          echo 'VRTL_LIFECYCLE_ABSTRACT_PASS unsat=9 sat=4'
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev binutils file
+      - name: Execute exact lifecycle source and matrix
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters scripts/test_vrtl_lifecycle_native.sh)" = 5374ccfd96b9cbb489498702ad9cd29b246a6a0e
+          bash scripts/test_vrtl_lifecycle_native.sh
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'

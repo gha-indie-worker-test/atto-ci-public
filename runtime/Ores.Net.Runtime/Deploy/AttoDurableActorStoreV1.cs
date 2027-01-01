@@ -1,0 +1,300 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Ores.Net.Runtime.Deploy;
+
+/// <param name="Domain">Namespace of the keys.</param>
+public sealed record AttoDurableAddressV1(string Tenant, string Domain, string ActorType, string Key);
+
+/// <param name="Schema">Identity of the state schema the bytes were written under.</param>
+public sealed record AttoDurableSnapshotV1(string Schema, long Version, byte[] State);
+
+/// <summary>A message with its delivery id, or an output with its output id.</summary>
+public sealed record AttoDurableRecordV1(string Id, byte[] Payload);
+
+/// <param name="Epoch">The caller owns the key until someone activates it again.</param>
+/// <param name="Inbox">Accepted messages that have not run, oldest first.</param>
+/// <param name="Outbox">Outputs without a delivery receipt, oldest first.</param>
+public sealed record AttoDurableActivationV1(long Epoch, AttoDurableSnapshotV1 Snapshot,
+    IReadOnlyList<AttoDurableRecordV1> Inbox, IReadOnlyList<AttoDurableRecordV1> Outbox);
+
+/// <summary>
+/// Storage for <see cref="AttoDurableKeyedActorsV1"/>. Every call is one
+/// transaction and blocks until it is on disk. Calls fail with
+/// InvalidOperationException; a failed Commit may have happened all the same.
+/// </summary>
+public interface IAttoDurableActorStoreV1
+{
+    bool Exists(AttoDurableAddressV1 address);
+    /// <summary>Save a key's first state. False if it has state already, which then stands.</summary>
+    bool Bootstrap(AttoDurableAddressV1 address, string schema, byte[] state);
+    /// <summary>False for a repeat. The same id with other contents throws ArgumentException.</summary>
+    bool Enqueue(AttoDurableAddressV1 address, AttoDurableRecordV1 message);
+    /// <summary>Become the key's owner. Every earlier owner's writes are refused from now on.</summary>
+    AttoDurableActivationV1 Activate(AttoDurableAddressV1 address);
+    /// <summary>Consume the oldest message, and save the next state and the outputs with it.</summary>
+    void Commit(AttoDurableAddressV1 address, long epoch, string consumed, AttoDurableSnapshotV1 next,
+        IReadOnlyList<AttoDurableRecordV1> outputs);
+    void Acknowledge(AttoDurableAddressV1 address, long epoch, string outputId);
+}
+
+/// <summary>
+/// <see cref="IAttoDurableActorStoreV1"/> in one SQLite file, with the tables
+/// and bytes of Java's SqliteDurableActorStore: either can continue an actor the
+/// other saved. Each operation is a <c>BEGIN IMMEDIATE</c> transaction, so
+/// owners in different processes that share the file are fenced from each other
+/// by the stored epoch.
+///
+/// <para>A payload is dropped once its message is consumed or its output is
+/// acknowledged. The id and digest stay: they are what recognizes a repeat.</para>
+///
+/// <para>Trusted host code only; the host chooses the file. It needs the
+/// system's SQLite library.</para>
+/// </summary>
+public sealed unsafe partial class AttoSqliteActorStoreV1 : IAttoDurableActorStoreV1, IDisposable
+{
+    private const int MaxPayloadBytes = 16 * 1024 * 1024;
+    private const string Key = "tenant=?1 AND workflow=?2 AND run=?3 AND node=?4";
+    private const int Row = 100, Done = 101, ReadWriteCreate = 6, FullMutex = 0x10000;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    private readonly object _gate = new();
+    private IntPtr _db;
+
+    public AttoSqliteActorStoreV1(string file)
+    {
+        var status = Native.Open(Path.GetFullPath(file), out _db, ReadWriteCreate | FullMutex, IntPtr.Zero);
+        try {
+            if (status != 0) throw Failure("open");
+            Execute("PRAGMA busy_timeout=5000");
+            Execute("PRAGMA journal_mode=WAL");
+            Execute("PRAGMA synchronous=FULL");
+            Execute("PRAGMA fullfsync=ON"); // macOS: a plain fsync may stay in the drive's cache
+            Execute("PRAGMA foreign_keys=ON");
+            const string columns = "tenant TEXT NOT NULL, workflow TEXT NOT NULL, run TEXT NOT NULL, node TEXT NOT NULL";
+            const string actor = "FOREIGN KEY(tenant, workflow, run, node) REFERENCES durable_actors(tenant, workflow, run, node)";
+            Execute("CREATE TABLE IF NOT EXISTS durable_actors ( "
+                + $"{columns}, "
+                + "epoch INTEGER NOT NULL DEFAULT 0 CHECK(epoch >= 0), "
+                + "active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1)), "
+                + "format_version INTEGER NOT NULL, schema_version INTEGER NOT NULL, "
+                + "code_generation TEXT NOT NULL, "
+                + "state_version INTEGER NOT NULL CHECK(state_version >= 0), "
+                + "state BLOB NOT NULL, state_sha256 TEXT NOT NULL, "
+                + "PRIMARY KEY(tenant, workflow, run, node))");
+            Execute("CREATE TABLE IF NOT EXISTS durable_inbox ( "
+                + "sequence INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + $"{columns}, "
+                + "delivery_id TEXT NOT NULL, payload BLOB NOT NULL, payload_sha256 TEXT NOT NULL, "
+                + "consumed INTEGER NOT NULL DEFAULT 0 CHECK(consumed IN (0,1)), "
+                + "UNIQUE(tenant, workflow, run, node, delivery_id), "
+                + $"{actor})");
+            Execute("CREATE INDEX IF NOT EXISTS durable_inbox_pending "
+                + "ON durable_inbox(tenant, workflow, run, node, sequence) WHERE consumed=0");
+            Execute("CREATE TABLE IF NOT EXISTS durable_outbox ( "
+                + "sequence INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + $"{columns}, "
+                + "intent_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, "
+                + "payload BLOB NOT NULL, receipt_id TEXT, "
+                + "UNIQUE(tenant, workflow, run, node, intent_id), "
+                + "UNIQUE(tenant, workflow, run, node, idempotency_key), "
+                + $"{actor})");
+            Execute("CREATE INDEX IF NOT EXISTS durable_outbox_pending "
+                + "ON durable_outbox(tenant, workflow, run, node, sequence) WHERE receipt_id IS NULL");
+        }
+        catch {
+            Dispose();
+            throw;
+        }
+    }
+
+    public bool Exists(AttoDurableAddressV1 a)
+    {
+        lock (_gate) return Query($"SELECT 1 FROM durable_actors WHERE {Key}", At(a), _ => true).Count == 1;
+    }
+
+    public bool Bootstrap(AttoDurableAddressV1 a, string schema, byte[] state) => Transaction(() =>
+            Change(
+                "INSERT OR IGNORE INTO durable_actors "
+                + "(tenant,workflow,run,node,format_version,schema_version,code_generation,state_version,state,state_sha256) "
+                + "VALUES (?1,?2,?3,?4,0,0,?5,0,?6,?7)",
+                At(a, schema, Checked(state), Digest(state))) == 1);
+
+    public bool Enqueue(AttoDurableAddressV1 a, AttoDurableRecordV1 message) => Transaction(() => {
+        var digest = Digest(Checked(message.Payload));
+        if (Change(
+                "INSERT INTO durable_inbox (tenant,workflow,run,node,delivery_id,payload,payload_sha256) "
+                + "VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(tenant,workflow,run,node,delivery_id) DO NOTHING",
+                At(a, message.Id, message.Payload, digest)) == 1) return true;
+        var first = Query($"SELECT payload_sha256 FROM durable_inbox WHERE {Key} AND delivery_id=?5",
+            At(a, message.Id), row => row.Text(0));
+        return first is [var known] && known == digest ? false
+            : throw new ArgumentException("delivery id reused with other contents: " + message.Id);
+    });
+
+    public AttoDurableActivationV1 Activate(AttoDurableAddressV1 a) => Transaction(() => {
+        if (Change($"UPDATE durable_actors SET active=1, epoch=epoch+1 WHERE {Key} AND epoch < 9223372036854775807", At(a)) != 1)
+            throw new InvalidOperationException("actor not provisioned or epoch exhausted");
+        var (epoch, format, snapshot, digest) = Query(
+            "SELECT epoch,format_version,schema_version,code_generation,state_version,state,state_sha256 "
+            + $"FROM durable_actors WHERE {Key}", At(a), row => (row.Int(0), (row.Int(1), row.Int(2)),
+                new AttoDurableSnapshotV1(row.Text(3), row.Int(4), row.Blob(5)), row.Text(6))).Single();
+        if (format != (0, 0)) throw new InvalidOperationException("saved in an unknown format");
+        if (Digest(snapshot.State) != digest) throw new InvalidOperationException("saved state checksum mismatch");
+        return new AttoDurableActivationV1(epoch, snapshot, Inbox(a, -1),
+            Query($"SELECT intent_id,payload FROM durable_outbox WHERE {Key} AND receipt_id IS NULL ORDER BY sequence",
+                At(a), row => new AttoDurableRecordV1(row.Text(0), row.Blob(1))));
+    });
+
+    private List<AttoDurableRecordV1> Inbox(AttoDurableAddressV1 a, long limit) =>
+        Query($"SELECT delivery_id,payload FROM durable_inbox WHERE {Key} AND consumed=0 ORDER BY sequence LIMIT ?5",
+            At(a, limit), row => new AttoDurableRecordV1(row.Text(0), row.Blob(1)));
+
+    public void Commit(AttoDurableAddressV1 a, long epoch, string consumed, AttoDurableSnapshotV1 next,
+        IReadOnlyList<AttoDurableRecordV1> outputs) => Transaction(() => {
+        RequireOwner(a, epoch);
+        if (Inbox(a, 1) is not [var oldest] || oldest.Id != consumed)
+            throw new InvalidOperationException("not the oldest pending delivery: " + consumed);
+        Change($"UPDATE durable_inbox SET consumed=1, payload=x'' WHERE {Key} AND delivery_id=?5", At(a, consumed));
+        if (Change($"UPDATE durable_actors SET state_version=?5, state=?6, state_sha256=?7 "
+            + $"WHERE {Key} AND state_version=?5-1 AND code_generation=?8",
+            At(a, next.Version, Checked(next.State), Digest(next.State), next.Schema)) != 1)
+            throw new InvalidOperationException("the saved state is not the one this turn began with");
+        foreach (var output in outputs)
+            Change(
+                "INSERT INTO durable_outbox (tenant,workflow,run,node,intent_id,idempotency_key,payload) "
+                + "VALUES (?1,?2,?3,?4,?5,?5,?6)",
+                At(a, output.Id, Checked(output.Payload)));
+        return true;
+    });
+
+    public void Acknowledge(AttoDurableAddressV1 a, long epoch, string outputId) => Transaction(() => {
+        RequireOwner(a, epoch);
+        return Change($"UPDATE durable_outbox SET receipt_id='delivered', payload=x'' WHERE {Key} AND intent_id=?5 "
+            + "AND receipt_id IS NULL", At(a, outputId)) == 1 ? true
+            : throw new InvalidOperationException("no output waits for a receipt: " + outputId);
+    });
+
+    private void RequireOwner(AttoDurableAddressV1 a, long epoch)
+    {
+        if (Query($"SELECT 1 FROM durable_actors WHERE {Key} AND epoch=?5 AND active=1", At(a, epoch), _ => true).Count != 1)
+            throw new InvalidOperationException($"epoch {epoch} no longer owns {a.Key}");
+    }
+
+    private static object[] At(AttoDurableAddressV1 a, params object[] more) =>
+        [a.Tenant, a.Domain, a.ActorType, a.Key, .. more];
+
+    private static byte[] Checked(byte[] bytes) => bytes.Length <= MaxPayloadBytes ? bytes
+        : throw new ArgumentException("durable actor payload exceeds 16 MiB");
+
+    private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    private T Transaction<T>(Func<T> operation)
+    {
+        lock (_gate) {
+            Execute("BEGIN IMMEDIATE");
+            try {
+                var value = operation();
+                Execute("COMMIT");
+                return value;
+            }
+            catch {
+                // Some failures end the transaction themselves; then there is nothing to roll back.
+                if (_db != IntPtr.Zero && Native.Autocommit(_db) == 0) Execute("ROLLBACK");
+                throw;
+            }
+        }
+    }
+
+    private void Execute(string sql) => Query(sql, [], _ => true);
+
+    private int Change(string sql, object[] values)
+    {
+        Query(sql, values, _ => true);
+        return Native.Changes(_db);
+    }
+
+    private readonly struct Cursor(IntPtr statement)
+    {
+        public long Int(int column) => Native.ColumnInt64(statement, column);
+        public string Text(int column) => Utf8.GetString(Blob(column));
+        public byte[] Blob(int column)
+        {
+            var bytes = Native.ColumnBlob(statement, column); // before its length, as SQLite requires
+            return new ReadOnlySpan<byte>((void*)bytes, Native.ColumnBytes(statement, column)).ToArray();
+        }
+    }
+
+    private List<T> Query<T>(string sql, object[] values, Func<Cursor, T> read)
+    {
+        ObjectDisposedException.ThrowIf(_db == IntPtr.Zero, this);
+        if (Native.Prepare(_db, sql, -1, out var statement, IntPtr.Zero) != 0) throw Failure("prepare");
+        try {
+            for (var i = 0; i < values.Length; i++) {
+                int status;
+                if (values[i] is long number) status = Native.BindInt64(statement, i + 1, number);
+                else {
+                    var bytes = values[i] as byte[] ?? Utf8.GetBytes((string)values[i]);
+                    // A null pointer would bind NULL, also for an empty value.
+                    fixed (byte* at = bytes.Length == 0 ? new byte[1] : bytes)
+                        status = values[i] is byte[] ? Native.BindBlob(statement, i + 1, at, bytes.Length, -1)
+                            : Native.BindText(statement, i + 1, at, bytes.Length, -1);
+                }
+                if (status != 0) throw Failure("bind");
+            }
+            var rows = new List<T>();
+            while (true) {
+                var status = Native.Step(statement);
+                if (status == Done) return rows;
+                if (status != Row) throw Failure("step");
+                rows.Add(read(new Cursor(statement)));
+            }
+        }
+        finally { Native.Finalize(statement); }
+    }
+
+    private InvalidOperationException Failure(string step) => new($"SQLite durable actor store, {step}: "
+        + (_db == IntPtr.Zero ? "no connection" : Marshal.PtrToStringUTF8(Native.ErrorMessage(_db))));
+
+    public void Dispose()
+    {
+        lock (_gate) {
+            if (_db != IntPtr.Zero) Native.Close(_db);
+            _db = IntPtr.Zero;
+        }
+    }
+
+    private static partial class Native
+    {
+        private const string Library = "sqlite3";
+        [LibraryImport(Library, EntryPoint = "sqlite3_open_v2", StringMarshalling = StringMarshalling.Utf8)]
+        internal static partial int Open(string path, out IntPtr database, int flags, IntPtr vfs);
+        [LibraryImport(Library, EntryPoint = "sqlite3_close_v2")]
+        internal static partial int Close(IntPtr database);
+        [LibraryImport(Library, EntryPoint = "sqlite3_errmsg")]
+        internal static partial IntPtr ErrorMessage(IntPtr database);
+        [LibraryImport(Library, EntryPoint = "sqlite3_get_autocommit")]
+        internal static partial int Autocommit(IntPtr database);
+        [LibraryImport(Library, EntryPoint = "sqlite3_changes")]
+        internal static partial int Changes(IntPtr database);
+        [LibraryImport(Library, EntryPoint = "sqlite3_prepare_v2", StringMarshalling = StringMarshalling.Utf8)]
+        internal static partial int Prepare(IntPtr database, string sql, int bytes, out IntPtr statement, IntPtr tail);
+        [LibraryImport(Library, EntryPoint = "sqlite3_bind_int64")]
+        internal static partial int BindInt64(IntPtr statement, int index, long value);
+        [LibraryImport(Library, EntryPoint = "sqlite3_bind_text")]
+        internal static partial int BindText(IntPtr statement, int index, byte* text, int bytes, nint copy);
+        [LibraryImport(Library, EntryPoint = "sqlite3_bind_blob")]
+        internal static partial int BindBlob(IntPtr statement, int index, byte* blob, int bytes, nint copy);
+        [LibraryImport(Library, EntryPoint = "sqlite3_step")]
+        internal static partial int Step(IntPtr statement);
+        [LibraryImport(Library, EntryPoint = "sqlite3_column_int64")]
+        internal static partial long ColumnInt64(IntPtr statement, int column);
+        [LibraryImport(Library, EntryPoint = "sqlite3_column_blob")]
+        internal static partial IntPtr ColumnBlob(IntPtr statement, int column);
+        [LibraryImport(Library, EntryPoint = "sqlite3_column_bytes")]
+        internal static partial int ColumnBytes(IntPtr statement, int column);
+        [LibraryImport(Library, EntryPoint = "sqlite3_finalize")]
+        internal static partial int Finalize(IntPtr statement);
+    }
+}

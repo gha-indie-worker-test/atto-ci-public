@@ -1,0 +1,39 @@
+name: Foreign Math signed i64 symbolic reference
+on:
+  pull_request:
+  push:
+    branches: [main, 'agent/recover-foreign-math-symbolic-*']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: foreign-math-symbolic-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  symbolic-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact Math model and negative witnesses
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          root=verification/foreign-math-symbolic
+          test "$(git hash-object "$root/math_min_max.smt2")" = "8977472cac06b61911e42de21a14ff6ea4b32c92"
+          test "$(git hash-object "$root/expected.txt")" = "0aa0358befb689f6a79ca9b8bfb7801aebc7b9e4"
+          timeout 120s z3 -smt2 "$root/math_min_max.smt2" > "$RUNNER_TEMP/math.actual"
+          diff -u "$root/expected.txt" "$RUNNER_TEMP/math.actual"
+          test "$(grep -xc unsat "$RUNNER_TEMP/math.actual")" = 10
+          test "$(grep -xc sat "$RUNNER_TEMP/math.actual")" = 4
+          git diff --exit-code HEAD
+          echo 'FOREIGN_MATH_SYMBOLIC_REFERENCE_PASS unsat=10 sat=4 guest=NOT_EXECUTED'

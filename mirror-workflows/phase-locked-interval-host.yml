@@ -1,0 +1,33 @@
+name: NET absolute periodic host interval
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/PhaseLockedInterval.cs', 'verification/phase-locked-interval/**', '.github/workflows/phase-locked-interval-host.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/PhaseLockedInterval.cs', 'verification/phase-locked-interval/**', '.github/workflows/phase-locked-interval-host.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: phase-locked-interval-host-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  interval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact checked host cursor probe
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          for profile in Debug Release; do
+            dotnet run --project verification/phase-locked-interval/PhaseLockedIntervalProbe.csproj -c "$profile"
+          done

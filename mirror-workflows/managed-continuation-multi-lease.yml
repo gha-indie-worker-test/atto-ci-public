@@ -1,0 +1,44 @@
+name: Continuation multi-lease bounded refinement
+on:
+  pull_request:
+    paths: ['verification/ContinuationMultiLeaseModel/**', 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs', '.github/workflows/managed-continuation-multi-lease.yml']
+  push:
+    paths: ['verification/ContinuationMultiLeaseModel/**', 'runtime/Ores.Net.Runtime/SelectContinuationFence.cs', '.github/workflows/managed-continuation-multi-lease.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: managed-continuation-multi-lease-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compare actual runtime with independently enumerated suffix corpus
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/ContinuationMultiLeaseModel/Program.cs)" = 7bc474a4146eeb7081ad0a4244d3922bc7978885
+          test "$(git hash-object runtime/Ores.Net.Runtime/SelectContinuationFence.cs)" = 513aae137b05a9b5c3bf20ab79b52e43a78f6bb7
+          test "$(git hash-object verification/ContinuationMultiLeaseModel/ContinuationMultiLeaseModel.csproj)" = d850dae215e727b5282c11a27563c1b5a4bf589b
+          for mode in Debug Release; do
+            dotnet build verification/ContinuationMultiLeaseModel/ContinuationMultiLeaseModel.csproj -c "$mode"
+            timeout 120 dotnet run --no-build --project verification/ContinuationMultiLeaseModel/ContinuationMultiLeaseModel.csproj -c "$mode" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
+            test ! -s "$RUNNER_TEMP/$mode.err"
+            cat "$RUNNER_TEMP/$mode.out"
+            printf '%s\n' 'MULTI_LEASE_PASS initial=one profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=648 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=0' 'MULTI_LEASE_PASS initial=near_max profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=645 exhausted=1171' 'MULTI_LEASE_PASS initial=near_max profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=53' 'MULTI_LEASE_PASS initial=near_max profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=2' | diff - "$RUNNER_TEMP/$mode.out"
+          done
+          git diff --exit-code HEAD --

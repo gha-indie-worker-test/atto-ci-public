@@ -1,0 +1,31 @@
+name: Strict range join abstract model
+on: [push, pull_request]
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: strict-range-join-model-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  abstract-range-join:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact candidate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - name: Execute independent range model
+        run: node verification/formal/strict-range-join/range-join-model.mjs
+      - name: Execute SMT obligations (abstract model only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y z3
+          z3 -T:20 verification/formal/strict-range-join/range-join.smt2 | tee /tmp/range-join.out
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\n' | diff - /tmp/range-join.out

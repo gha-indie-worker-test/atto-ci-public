@@ -1,0 +1,147 @@
+using System.Runtime.InteropServices;
+
+namespace Atto.Net.Tenancy;
+
+/// <summary>How a request to the core ended. The numbers are frozen in TenantVmCApi.h, version 1.</summary>
+public enum TenantVMStatus
+{
+    Ok = 0, InvalidArgument = 1, DuplicateTenant = 2, TenantQuota = 3, HeapQuota = 4, OutOfAddressSpace = 5,
+    StaleHandle = 6, ForeignHandle = 7, NotRunning = 8, Busy = 9, PayloadTooLarge = 10, ActorQuota = 11,
+    UnknownActor = 12, ActorStopping = 13, MailboxFull = 14, HeapBudget = 15, BadKind = 16, GuestError = 17,
+    ReplyTooLarge = 18, TenantFailed = 19, HostClosed = 20, SignalHandlerLost = 21, ActorRestarted = 22,
+    ActorTerminated = 23, ConfidentialComputeUnavailable = 24
+}
+
+/// <summary>Why a tenant VM ended. Frozen like <see cref="TenantVMStatus"/>.</summary>
+public enum TenantVMEnd
+{
+    None = 0, MemoryFault = 1, WildAccess = 2, StackOverflow = 3, Trap = 4, TurnDeadline = 5, CpuBudget = 6,
+    HostKill = 7, HostClosed = 8
+}
+
+/// <summary>The core refused to open a tenant or to start an actor.</summary>
+public sealed class TenantVMException(string action, TenantVMStatus status)
+    : InvalidOperationException($"{action}: {status}")
+{
+    public TenantVMStatus Status { get; } = status;
+}
+
+/// <summary>The C API of libtenantvm. None of the calls suppress the GC transition, because most can block.</summary>
+internal static partial class TenantVMCore
+{
+    private const uint RequiredApiVersion = 1;
+    private const string Library = "tenantvm";
+    private static readonly Lock Gate = new();
+    private static string? _path;
+    private static nint _library;
+
+    /// <summary>
+    /// Has to come before every other call. One process has one core, because the core owns the process's fault handlers.
+    /// </summary>
+    internal static void Use(string path)
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("the tenant-VM core needs Linux or macOS");
+        if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("the core's path must be absolute", nameof(path));
+        path = Path.GetFullPath(path);
+        lock (Gate)
+        {
+            if (_path is null)
+            {
+                _library = NativeLibrary.Load(path);
+                _path = path;
+                NativeLibrary.SetDllImportResolver(typeof(TenantVMCore).Assembly, static (name, _, _) => name == Library ? _library : 0);
+            }
+            else if (_path != path) throw new InvalidOperationException($"this process already uses the core at {_path}");
+            uint version = ApiVersion();
+            if (version < RequiredApiVersion)
+                throw new NotSupportedException($"libtenantvm has API version {version}; this host needs {RequiredApiVersion}");
+        }
+    }
+
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_api_version")]
+    private static partial uint ApiVersion();
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_host_new")]
+    internal static partial nint HostNew(uint carriers, uint maxVms);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_host_free")]
+    internal static partial void HostFree(nint host);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_guest_load", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint GuestLoad(string path, string sha256);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_guest_free")]
+    internal static partial void GuestFree(nint guest);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_open_guest", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint OpenGuest(HostHandle host, string tenant, GuestHandle guest, uint deadlineMs, out TenantVMStatus status);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_vm_free")]
+    internal static partial void VmFree(nint vm);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_spawn")]
+    internal static partial nint Spawn(nint host, VmHandle vm, uint kind, out TenantVMStatus status);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_actor_free")]
+    internal static partial void ActorFree(nint actor);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_call")]
+    internal static unsafe partial TenantVMStatus Call(nint host, ActorHandle actor, byte* input, uint inputLength,
+        byte* output, uint outputCapacity, out uint outputLength);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_stop_actor")]
+    internal static partial TenantVMStatus StopActor(nint host, ActorHandle actor);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_begin_shutdown")]
+    internal static partial TenantVMStatus BeginShutdown(nint host, VmHandle vm);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_kill")]
+    internal static partial TenantVMStatus Kill(nint host, VmHandle vm);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_kill")]
+    internal static partial TenantVMStatus KillRaw(nint host, nint vm);
+    [LibraryImport(Library, EntryPoint = "ores_vm_c_wait_closed")]
+    internal static partial int WaitClosed(nint host, VmHandle vm);
+}
+
+// The C API forbids freeing a handle while a call uses it, and wants VMs and actors freed before their host. A
+// SafeHandle gives the first. For the second, each child holds a reference on its parent until it is gone.
+internal abstract class CoreHandle : SafeHandle
+{
+    private readonly CoreHandle? _parent;
+    protected CoreHandle(CoreHandle? parent) : base(0, ownsHandle: true)
+    {
+        bool added = false;
+        parent?.DangerousAddRef(ref added);
+        _parent = parent;
+    }
+    /// <summary>Takes over a native object. Make the handle first, so that the object always has an owner.</summary>
+    internal bool Own(nint value)
+    {
+        SetHandle(value);
+        return value != 0;
+    }
+    // Never "invalid", because an empty handle also has to let go of its parent.
+    public override bool IsInvalid => false;
+    /// <summary>The native host. It stays valid for as long as this handle does.</summary>
+    internal nint Host => _parent is null ? handle : _parent.Host;
+    protected abstract void Free();
+    protected sealed override bool ReleaseHandle()
+    {
+        if (handle != 0) Free();
+        _parent?.DangerousRelease();
+        return true;
+    }
+}
+
+internal sealed class HostHandle() : CoreHandle(null)
+{
+    protected override void Free() => TenantVMCore.HostFree(handle);
+}
+
+internal sealed class GuestHandle() : CoreHandle(null)
+{
+    protected override void Free() => TenantVMCore.GuestFree(handle);
+}
+
+// The C API lets a VM outlive its handle. Here a tenant that nobody can reach any more is ended.
+internal sealed class VmHandle(HostHandle host) : CoreHandle(host)
+{
+    protected override void Free()
+    {
+        _ = TenantVMCore.KillRaw(Host, handle);
+        TenantVMCore.VmFree(handle);
+    }
+}
+
+internal sealed class ActorHandle(VmHandle vm) : CoreHandle(vm)
+{
+    protected override void Free() => TenantVMCore.ActorFree(handle);
+}

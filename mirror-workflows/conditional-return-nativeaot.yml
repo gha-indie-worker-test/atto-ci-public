@@ -1,0 +1,130 @@
+name: Conditional return scalar CIL and NativeAOT (exact head)
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler.Core/**'
+      - 'tests/fixtures/conditional-return/**'
+      - 'verification/ConditionalReturn/**'
+      - '.github/workflows/conditional-return-nativeaot.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: conditional-return-nativeaot-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  positive-nativeaot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fixture: aliases
+            expected: 42
+          - fixture: explicit-zero
+            expected: 0
+          - fixture: selector-boundary
+            expected: 42
+          - fixture: runtime-read
+            expected: 42
+          - fixture: lazy-ternary
+            expected: 42
+          - fixture: runtime-rejected
+            expected: 42
+          - fixture: runtime-loop
+            expected: 42
+          - fixture: option-zero
+            expected: 0
+          - fixture: option-none
+            expected: 42
+          - fixture: option-local
+            expected: 42
+          - fixture: result-zero
+            expected: 0
+          - fixture: result-err-text
+            expected: 42
+          - fixture: result-err-error
+            expected: 42
+          - fixture: result-local
+            expected: 42
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+      - name: Exact source, real CIL and native executable
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          FIXTURE: ${{ matrix.fixture }}
+          EXPECTED: ${{ matrix.expected }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+          source="$PWD/tests/fixtures/conditional-return/$FIXTURE.atto"
+          output="$PWD/verification/IfnotNativeAot/generated/OresGenerated.dll"
+          dotnet run -c Release --project verification/IfnotNativeAot/Emitter/Emitter.csproj -- "$source" "$output" --conditional-return
+          test -s "$output"
+          dotnet publish verification/IfnotNativeAot/Host/Host.csproj -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/conditional-native"
+          sha256sum "$output" "$RUNNER_TEMP/conditional-native/Host"
+          set +e
+          timeout --signal=TERM --kill-after=1s 5s "$RUNNER_TEMP/conditional-native/Host"
+          status=$?
+          set -e
+          test "$status" -eq "$EXPECTED"
+          echo "NATIVE_GUEST_EXECUTED fixture=$FIXTURE exit=$status"
+  negative-cil:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Install Z3 for exact-head abstract proof checks
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          z3 --version
+      - name: Reject invalid source before artifact publication
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+          python3 verification/ConditionalReturn/check-proofs.py
+          dotnet run -c Release --project verification/ConditionalReturn/CfgProbe/CfgProbe.csproj
+          project=verification/IfnotNativeAot/Emitter/Emitter.csproj
+          dotnet build "$project" -c Release
+          dotnet run --no-build -c Release --project "$project" -- "$PWD/tests/fixtures/conditional-return/aliases.atto" "$RUNNER_TEMP/control.dll" --conditional-return
+          test -s "$RUNNER_TEMP/control.dll"
+          for input in "$PWD/tests/fixtures/conditional-return"/negative-*.atto; do
+            output="$RUNNER_TEMP/$(basename "$input").dll"
+            test ! -e "$output"
+            if dotnet run --no-build -c Release --project "$project" -- "$input" "$output" --conditional-return >"$RUNNER_TEMP/diagnostic" 2>&1; then
+              echo "Unexpected acceptance: $input"; exit 1
+            fi
+            test ! -e "$output"
+            grep -F 'System.FormatException' "$RUNNER_TEMP/diagnostic"
+            grep -E 'offset [0-9]+' "$RUNNER_TEMP/diagnostic"
+            echo "REJECTED_WITHOUT_CIL $(basename "$input")"
+          done

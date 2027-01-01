@@ -1,0 +1,40 @@
+name: Managed multi-pool many-owner parity
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs','verification/ManyOwnerParity/**','.github/workflows/many-owner-parity.yml']
+  push:
+    branches: [main]
+    paths: ['runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs','verification/ManyOwnerParity/**','.github/workflows/many-owner-parity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: many-owner-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  managed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Checked debug and release qualification
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs')" = "$(git rev-parse HEAD:runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)"
+          test "$(git hash-object --no-filters 'verification/ManyOwnerParity/Program.cs')" = 7b9dedc1b6f035afc85120357bf342dfce8a2f66
+          test "$(git hash-object --no-filters 'verification/ManyOwnerParity/ManyOwnerParity.csproj')" = 18ffd99422ebdd7315c39d1e25881f84a8987893
+          git hash-object --no-filters 'runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for profile in Debug Release; do
+            timeout 180 dotnet run --project 'verification/ManyOwnerParity/ManyOwnerParity.csproj' -c "$profile" | tee "$RUNNER_TEMP/net-$profile.out"
+            grep -Fx 'NET_MANY_OWNER_PASS cases=192 attempts=2880 grants=444 denied=2436 stale=444 foreign=444 max=1' "$RUNNER_TEMP/net-$profile.out"
+          done
+          git diff --exit-code HEAD --

@@ -1,0 +1,456 @@
+using System.Diagnostics;
+using Atto.Generated;
+using Ores.Net.Runtime;
+using Ores.Net.Runtime.Deploy;
+using Durable = Ores.Net.Runtime.Deploy.AttoDurableStatusV1;
+using Key = Ores.Net.Runtime.Deploy.AttoDurableKeyStateV1;
+using Resume = Ores.Net.Runtime.Deploy.AttoDurableResumeV1;
+
+/// <summary>
+/// Durable keyed actors on a real SQLite file: the scenarios of Java's
+/// AttoDurableKeyedActorsGuestTest. The actor is the shared migration program
+/// v1.atto, compiled. It replies total * 1000 + count * 10 + 7, so a message
+/// that was lost, repeated or reordered shows in the replies.
+/// </summary>
+internal static class AttoDurableKeyedActorsChecks
+{
+    public const string ChildFlag = "--durable-keyed-actors-child";
+    private static readonly ActorCodeGenerationV1 Counter = Counter_M1.Generation;
+    private static int _files;
+    private static string _folder = "";
+
+    private static void Require(bool condition, string label)
+    {
+        if (!condition) throw new Exception("durable keyed actors: " + label);
+    }
+
+    private static void Equal<T>(T expected, T actual, string label)
+        => Require(EqualityComparer<T>.Default.Equals(expected, actual), $"{label}: expected {expected}, got {actual}");
+
+    private static string NewFile() => Path.Combine(_folder, $"{_files++}.db");
+
+    /// <summary>The replies to a key's messages, in order.</summary>
+    private static string[] Replies(params (string Id, long Add)[] messages)
+    {
+        long total = 0, count = 0;
+        return messages.Select(m => $"{m.Id}/0={(total += m.Add) * 1000 + ++count * 10 + 7}").ToArray();
+    }
+
+    /// <summary>Fails or watches chosen calls of the real store.</summary>
+    private sealed class Faults(IAttoDurableActorStoreV1 real) : IAttoDurableActorStoreV1
+    {
+        public bool BeforeCommit, AfterCommit, Acknowledging;
+        public int Commits;
+
+        private static void Fail(ref bool armed, string how)
+        {
+            if (!armed) return;
+            armed = false;
+            throw new InvalidOperationException(how);
+        }
+
+        public bool Exists(AttoDurableAddressV1 a) => real.Exists(a);
+        public bool Bootstrap(AttoDurableAddressV1 a, string schema, byte[] state) => real.Bootstrap(a, schema, state);
+        public bool Enqueue(AttoDurableAddressV1 a, AttoDurableRecordV1 message) => real.Enqueue(a, message);
+        public AttoDurableActivationV1 Activate(AttoDurableAddressV1 a) => real.Activate(a);
+        public void Commit(AttoDurableAddressV1 a, long epoch, string consumed, AttoDurableSnapshotV1 next, IReadOnlyList<AttoDurableRecordV1> outputs)
+        {
+            Fail(ref BeforeCommit, "disk full");
+            real.Commit(a, epoch, consumed, next, outputs);
+            Commits++;
+            Fail(ref AfterCommit, "connection lost");
+        }
+        public void Acknowledge(AttoDurableAddressV1 a, long epoch, string outputId)
+        {
+            Fail(ref Acknowledging, "connection lost");
+            real.Acknowledge(a, epoch, outputId);
+        }
+    }
+
+    /// <summary>One process's worth of owners: two nodes, a connection of its own and a table.</summary>
+    private sealed class Host : IDisposable
+    {
+        private readonly int _shards;
+        private readonly AttoSqliteActorStoreV1 _sqlite;
+        private readonly List<(OresVmHost Host, OresVmHost.IsolateHandle Isolate)> _nodes = new();
+        public readonly Faults Store;
+        public readonly AttoDurableKeyedActorsV1 Table;
+        public readonly List<(string Key, string Output)> Out = new();
+        public Action<string, string>? OnOutput;
+
+        public Host(string file, ActorCodeGenerationV1? code = null, int shards = 4, TimeSpan? deadline = null)
+        {
+            _shards = shards;
+            _sqlite = new(file);
+            Store = new(_sqlite);
+            Table = new(Store, "tenant", "test", "Counter", shards, new[] { "a", "b" }.Select(name => {
+                var host = new OresVmHost(maxTenants: 1);
+                var isolate = host.CreateIsolate(name, maxActors: 64);
+                host.Start(isolate);
+                _nodes.Add((host, isolate));
+                return new AttoShardNodeV1(name, host, host.CreateTrustedScheduler(), isolate, code ?? Counter);
+            }).ToArray(), (key, id, value) => {
+                lock (Out) Out.Add((key, $"{id}={value}"));
+                OnOutput?.Invoke(key, id);
+            }, deadline);
+        }
+
+        public string[] Of(string key) { lock (Out) return Out.Where(o => o.Key == key).Select(o => o.Output).ToArray(); }
+
+        public AttoDurableTurnV1 RunAll()
+        {
+            AttoDurableTurnV1 last = new(Durable.Idle);
+            for (var shard = 0; shard < _shards; shard++)
+                for (AttoDurableTurnV1 turn; (turn = Table.DispatchNext(shard)).Status != Durable.Idle; last = turn)
+                    if (turn.Status is not (Durable.Ok or Durable.Stopped)) throw new Exception("durable: " + turn);
+            return last;
+        }
+
+        public string Other(int shard) => Table.Placement(shard).Owner == "a" ? "b" : "a";
+        public int Actors() => _nodes.Sum(node => node.Host.ActorsForTest(node.Isolate).Length);
+        public void Dispose() { Table.Dispose(); _sqlite.Dispose(); }
+    }
+
+    private static void Refused<T>(Action action, string label) where T : Exception
+    {
+        try { action(); }
+        catch (T) { return; }
+        throw new Exception("durable: not refused: " + label);
+    }
+
+    private static void StateAndUnreadMessagesSurviveARestart()
+    {
+        var file = NewFile();
+        var all = Replies(("m1", 5), ("m2", -7), ("m3", 9), ("m4", 1));
+        using (var h = new Host(file)) {
+            Equal(Durable.Ok, h.Table.Tell("k", "m1", 5), "m1");
+            Equal(Durable.Ok, h.Table.Tell("k", "m2", -7), "m2");
+            Equal(Durable.Duplicate, h.Table.Tell("k", "m1", 5), "a repeat");
+            h.RunAll();
+            Equal(Durable.Duplicate, h.Table.Tell("k", "m1", 5), "a repeat after it ran");
+            Equal(Durable.Idle, h.RunAll().Status, "does not run again");
+            Refused<ArgumentException>(() => h.Table.Tell("k", "m1", 6), "an id reused with another value");
+            Equal(Durable.Ok, h.Table.Tell("k", "m3", 9), "m3"); // stored, not run
+            Require(h.Of("k").SequenceEqual(all.Take(2)), "replies");
+        }
+        using (var h = new Host(file)) {
+            Equal(Key.Idle, h.Table.KeyStatus("k").State, "not touched yet");
+            Equal(Durable.Ok, h.Table.Tell("k", "m4", 1), "m4");
+            h.RunAll();
+            Require(h.Of("k").SequenceEqual(all.Skip(2)),
+                "counts on: " + string.Join(' ', h.Of("k")));
+            Equal(1, h.Actors(), "one actor");
+            h.Table.Dispose();
+            Equal(0, h.Actors(), "dispose retires it");
+            Equal(Durable.Closed, h.Table.Tell("k", "m5"), "closed");
+            Equal(Durable.Closed, h.Table.DispatchNext(0).Status, "closed to turns");
+        }
+    }
+
+    private static void AMoveKeepsStateAndOrder()
+    {
+        using var h = new Host(NewFile());
+        var keys = Enumerable.Range(0, 20).Select(i => "key-" + i).ToArray();
+        foreach (var key in keys) h.Table.Tell(key, "m1", 1);
+        h.RunAll();
+        foreach (var key in keys) h.Table.Tell(key, "m2", 2);
+        for (var shard = 0; shard < 4; shard++) {
+            var to = h.Other(shard);
+            Equal(new(Durable.Ok, 2), h.Table.Move(shard, to, 1), "move");
+            Equal(new(shard, to, 2, false), h.Table.Placement(shard), "placement");
+            Equal(new(Durable.Ok, 2), h.Table.Move(shard, to, 2), "already there");
+            Equal(new(Durable.StaleEpoch, 2), h.Table.Move(shard, to, 1), "stale move");
+        }
+        foreach (var key in keys) h.Table.Tell(key, "m3", 3);
+        h.RunAll();
+        foreach (var key in keys) Require(h.Of(key).SequenceEqual(Replies(("m1", 1), ("m2", 2), ("m3", 3))), key);
+        Equal(keys.Length, h.Actors(), "one actor per key, none left behind");
+    }
+
+    /// <summary>The handler hangs in "hang" mode, so a test can act while a message runs.</summary>
+    private static ActorCodeGenerationV1 Hanging(ManualResetEventSlim entered, ManualResetEventSlim release, StrongBoxBool hang) =>
+        Counter with { Dispatch = scope => {
+            var reply = Counter.Dispatch(scope);
+            if (!Volatile.Read(ref hang.Value)) return reply;
+            entered.Set();
+            Require(release.Wait(30_000), "released");
+            return reply;
+        } };
+
+    private sealed class StrongBoxBool { public bool Value; }
+
+    private static void ATakeoverRunsTheUnfinishedMessageAgain()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var hang = new StrongBoxBool { Value = true };
+        using var h = new Host(NewFile(), Hanging(entered, release, hang), shards: 1, deadline: TimeSpan.FromMilliseconds(50));
+        h.Table.Tell("k", "m1", 1);
+        var stuck = Task.Run(() => h.Table.DispatchNext(0));
+        Require(entered.Wait(30_000), "running");
+        Volatile.Write(ref hang.Value, false);
+        Equal(Durable.Busy, h.Table.DispatchNext(0).Status, "one message at a time");
+        Equal(new(Durable.Busy, 1), h.Table.Move(0, "b", 1), "a move waits, and gives up");
+        Equal(new(Durable.Ok, 2), h.Table.TakeOver(0, "b", 1), "a takeover does not wait");
+        // On the new owner, while the old one is still in its handler.
+        Equal(new(Durable.Ok, "k"), h.Table.DispatchNext(0), "the message runs again");
+        Equal(Durable.Ok, h.Table.Tell("k", "m2", 2), "a new message");
+        Equal(new(Durable.Ok, "k"), h.Table.DispatchNext(0), "runs too");
+        release.Set();
+        Equal(new(Durable.StaleEpoch, "k"), stuck.GetAwaiter().GetResult(), "the old owner's turn is void");
+        Require(h.Of("k").SequenceEqual(Replies(("m1", 1), ("m2", 2))), string.Join(' ', h.Of("k")));
+        Equal(1, h.Actors(), "the old actor is retired when its handler returns");
+    }
+
+    private static void AReplacedProcessCannotSaveOrSend()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var file = NewFile();
+        using var old = new Host(file, Hanging(entered, release, new() { Value = true }), shards: 1);
+        old.Table.Tell("k", "m1", 1);
+        var late = Task.Run(() => old.Table.DispatchNext(0));
+        Require(entered.Wait(30_000), "running");
+        using var next = new Host(file, shards: 1);
+        next.Table.Resume("k", Resume.Retry);
+        next.RunAll();
+        release.Set();
+        Equal(Durable.Stopped, late.GetAwaiter().GetResult().Status, "the late commit is refused");
+        Equal(0, old.Of("k").Length, "and its reply does not leave");
+        Require(old.Table.KeyStatus("k").Reason.Contains("no longer owns"), old.Table.KeyStatus("k").Reason);
+        next.Table.Tell("k", "m2", 2);
+        next.RunAll();
+        Require(next.Of("k").SequenceEqual(Replies(("m1", 1), ("m2", 2))), string.Join(' ', next.Of("k")));
+    }
+
+    private static void ACrashStopsOnlyItsKey()
+    {
+        var code = Counter with { Dispatch = scope => scope.Mail == 13 ? throw new DivideByZeroException() : Counter.Dispatch(scope) };
+        using var h = new Host(NewFile(), code, shards: 1);
+        h.Table.Tell("bad", "m1", 1);
+        h.Table.Tell("bad", "m2", 13);
+        h.Table.Tell("bad", "m3", 3);
+        h.Table.Tell("good", "m1", 1);
+        Require(h.RunAll() is { Status: Durable.Stopped, Key: "bad", Failure: DivideByZeroException }, "reported");
+        Equal(Key.Stopped, h.Table.KeyStatus("bad").State, "stopped");
+        Equal(Durable.Ok, h.Table.Tell("bad", "m4", 4), "still accepts");
+        Equal(Durable.Idle, h.RunAll().Status, "but does not run");
+        Equal(1, h.Actors(), "the crashed actor is retired");
+        h.Table.Resume("bad", Resume.Retry);
+        Equal(Durable.Stopped, h.RunAll().Status, "a retry crashes again");
+        h.Table.Resume("bad", Resume.Discard);
+        h.RunAll();
+        Require(h.Of("bad").SequenceEqual(Replies(("m1", 1), ("m3", 3), ("m4", 4))), string.Join(' ', h.Of("bad")));
+        Equal(1, h.Of("good").Length, "its neighbour ran");
+        Equal(Durable.Ok, h.Table.Resume("never seen", Resume.Discard), "nothing to resume");
+        Equal(Durable.Idle, h.RunAll().Status, "nothing to run");
+    }
+
+    /// <summary>Whatever fails, a message is applied once, and a reply is repeated only with the same id and value.</summary>
+    private static void FailuresAroundTheCommitNeitherLoseNorRepeatAMessage()
+    {
+        foreach (var (arm, repeated, label) in new (Action<Host>, bool, string)[] {
+            (h => h.Store.BeforeCommit = true, false, "before the commit"),
+            (h => h.Store.AfterCommit = true, false, "after the commit"),
+            (h => h.Store.Acknowledging = true, true, "after delivery"),
+            (h => h.OnOutput = (_, _) => { h.OnOutput = null; throw new IOException("receiver is gone"); }, true, "in the sink") }) {
+            using var h = new Host(NewFile(), shards: 1);
+            h.Table.Tell("k", "m1", 1);
+            h.Table.Tell("k", "m2", 2);
+            h.Table.Tell("k", "m3", 3);
+            h.Table.DispatchNext(0);
+            arm(h);
+            Equal(Durable.Stopped, h.RunAll().Status, label);
+            Equal(0, h.Actors(), label + ": retired");
+            h.Table.Resume("k", Resume.Retry);
+            h.RunAll();
+            var (one, two, three) = (Replies(("m1", 1), ("m2", 2), ("m3", 3)) is [var x, var y, var z]) ? (x, y, z) : default;
+            string[] expected = repeated ? [one, two, two, three] : [one, two, three];
+            Require(h.Of("k").SequenceEqual(expected), label + ": " + string.Join(' ', h.Of("k")));
+            Equal(3, h.Store.Commits, label + ": commits");
+        }
+    }
+
+    private static void TheSinkMaySendAndTakeOver()
+    {
+        var file = NewFile();
+        using (var h = new Host(file, shards: 1)) {
+            h.OnOutput = (_, _) => {
+                Equal(Durable.Busy, h.Table.DispatchNext(0).Status, "a turn inside a turn");
+                Equal(new(Durable.Busy, 1), h.Table.Move(0, "b", 1), "a move inside a turn");
+                h.OnOutput = null;
+                h.Table.Tell("k", "m2", 2);
+                Equal(new(Durable.Ok, 2), h.Table.TakeOver(0, "b", 1), "a takeover inside a turn");
+            };
+            h.Table.Tell("k", "m1", 1);
+            h.RunAll();
+            Require(h.Of("k").SequenceEqual(Replies(("m1", 1), ("m2", 2))), string.Join(' ', h.Of("k")));
+            Equal(1, h.Actors(), "the first actor is retired");
+            h.Store.Acknowledging = true; // leaves m3's reply to the next owner
+            h.Table.Tell("k", "m3", 3);
+            h.RunAll();
+        }
+        using (var h = new Host(file, shards: 1)) {
+            // The key has no message, only an unsent reply. The sink answers it with a message.
+            h.OnOutput = (_, _) => { h.OnOutput = null; h.Table.Tell("k", "m4", 4); };
+            h.Table.Resume("k", Resume.Retry);
+            h.RunAll();
+            Require(h.Of("k").SequenceEqual(Replies(("m1", 1), ("m2", 2), ("m3", 3), ("m4", 4)).Skip(2)), string.Join(' ', h.Of("k")));
+        }
+    }
+
+    private static void StateOfAnotherSchemaIsRefusedAndKept()
+    {
+        var file = NewFile();
+        using (var h = new Host(file)) { h.Table.Tell("k", "m1", 1); h.RunAll(); }
+        using (var h = new Host(file, Counter_M2.Generation)) {
+            h.Table.Tell("k", "m2", 2);
+            Require(h.RunAll() is { Status: Durable.Stopped } stopped && stopped.Failure!.Message.Contains("another state schema"), "refused");
+        }
+        using (var h = new Host(file)) {
+            h.Table.Resume("k", Resume.Retry);
+            h.RunAll();
+            Require(h.Of("k").SequenceEqual(Replies(("m1", 1), ("m2", 2)).Skip(1)), "the old code still reads it");
+        }
+        using var sqlite = new AttoSqliteActorStoreV1(NewFile());
+        var host = new OresVmHost(maxTenants: 1);
+        var isolate = host.CreateIsolate("n");
+        AttoShardNodeV1 Node(string name, ActorCodeGenerationV1 code) => new(name, host, host.CreateTrustedScheduler(), isolate, code);
+        void Open(string type, params AttoShardNodeV1[] nodes) => new AttoDurableKeyedActorsV1(sqlite, "t", "d", type, 1, nodes, (_, _, _) => { });
+        Refused<ArgumentException>(() => Open("Counter"), "no nodes");
+        Refused<ArgumentException>(() => Open("Other", Node("a", Counter)), "other type");
+        Refused<ArgumentException>(() => Open("Counter", Node("a", Counter), Node("a", Counter)), "duplicate node");
+        Refused<ArgumentException>(() => Open("Counter", Node("a", Counter), Node("b", Counter_M2.Generation)), "unequal code");
+    }
+
+    /// <summary>
+    /// What Java's AttoDurableKeyedActorsV1 stored for v1.atto after the messages
+    /// 6 and -7 (atto-source.java 64cc6994). The same messages must store the same
+    /// here, and this table must continue from Java's bytes.
+    /// </summary>
+    private static void SavedStateIsTheSameAsJavas()
+    {
+        const string schema = "state:990eb764f3ae2e6c4594bc3d46d62fb23f21a743645bd55abc2f3d6118515009";
+        var state = Convert.FromHexString("4154544F41533031000000030005746F74616C01FFFFFFFFFFFFFFFF0005636F756E7401"
+            + "0000000000000002000773637261746368010000000000000007");
+        AttoDurableAddressV1 At(string key) => new("tenant", "test", "Counter", key);
+        var file = NewFile();
+        using (var h = new Host(file)) { h.Table.Tell("k", "m1", 6); h.Table.Tell("k", "m2", -7); h.RunAll(); }
+        using (var store = new AttoSqliteActorStoreV1(file)) {
+            var saved = store.Activate(At("k"));
+            Equal((schema, 2L, 2L), (saved.Snapshot.Schema, saved.Snapshot.Version, saved.Epoch), "schema, version, epoch");
+            Require(saved.Snapshot.State.SequenceEqual(state), "state " + Convert.ToHexString(saved.Snapshot.State));
+            Require(store.Bootstrap(At("j"), schema, state) && !store.Bootstrap(At("j"), schema, []), "first state stands");
+            store.Enqueue(At("j"), new("m3", Convert.FromHexString("490000000000000003")));
+            Refused<InvalidOperationException>(() => store.Commit(At("k"), 1, "m3", saved.Snapshot, []), "an old epoch");
+        }
+        using (var h = new Host(file)) {
+            h.Table.Resume("j", Resume.Retry);
+            h.RunAll();
+            Require(h.Of("j").SequenceEqual(["m3/0=2037"]), string.Join(' ', h.Of("j"))); // total 2, count 3
+        }
+    }
+
+    /// <summary>Senders, two carriers and a mover race over one file. Every reply arrives once, in order.</summary>
+    private static void NothingIsLostRepeatedOrReorderedWhileShardsMove()
+    {
+        using var h = new Host(NewFile());
+        var keys = Enumerable.Range(0, 8).Select(i => "key-" + i).ToArray();
+        const int each = 12;
+        var sending = 2;
+        var senders = Enumerable.Range(0, 2).Select(half => Task.Run(() => {
+            for (var n = 1; n <= each; n++)
+                for (var k = half; k < keys.Length; k += 2) Equal(Durable.Ok, h.Table.Tell(keys[k], "m" + n, n), "accepted");
+            Interlocked.Decrement(ref sending);
+        })).ToArray();
+        var expected = Replies(Enumerable.Range(1, each).Select(n => ("m" + n, (long)n)).ToArray());
+        int Count() { lock (h.Out) return h.Out.Count; }
+        var clock = Stopwatch.StartNew();
+        bool Done() => Count() >= keys.Length * each || clock.Elapsed > TimeSpan.FromSeconds(60);
+        var carriers = Enumerable.Range(0, 2).Select(_ => Task.Run(() => {
+            while (!Done()) for (var s = 0; s < 4; s++) h.Table.DispatchNext(s);
+        })).ToArray();
+        var moves = 0;
+        for (var i = 0; !Done(); i++) {
+            var epoch = h.Table.Placement(i % 4).Epoch;
+            var move = i % 3 == 0 ? h.Table.TakeOver(i % 4, h.Other(i % 4), epoch) : h.Table.Move(i % 4, h.Other(i % 4), epoch);
+            if (move.Status == Durable.Ok) moves++;
+            Thread.Sleep(1);
+        }
+        Require(Task.WaitAll([.. senders, .. carriers], 60_000), "finished");
+        foreach (var key in keys) Require(h.Of(key).SequenceEqual(expected), key + ": " + string.Join(' ', h.Of(key)));
+        Require(moves > 10, $"shards moved while busy: {moves}");
+        for (var s = 0; s < 4; s++) h.Table.DispatchNext(s);
+        Require(h.Actors() <= keys.Length, "no actor left behind: " + h.Actors());
+    }
+
+    /// <summary>
+    /// The owning process is killed at random moments. Afterwards every message
+    /// was applied once, in order: the replies, without repeats, are the model's.
+    /// </summary>
+    private static void KilledAtRandomMomentsNoMessageIsLostOrAppliedTwice(int kills, int seed)
+    {
+        const int messages = 300;
+        var (file, log) = (NewFile(), Path.Combine(_folder, "replies.log"));
+        var random = new Random(seed);
+        var killed = 0;
+        for (var run = 0; ; run++) {
+            Require(run < kills + 1, "the child finishes, seed " + seed);
+            var start = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true };
+            foreach (var argument in new[] { ChildFlag, file, log, messages.ToString() }) start.ArgumentList.Add(argument);
+            using var child = Process.Start(start)!;
+            if (killed < kills) {
+                Equal("ready", child.StandardOutput.ReadLine(), "child starts");
+                if (!child.WaitForExit(random.Next(5, 60))) { child.Kill(); killed++; } // SIGKILL
+            }
+            Require(child.WaitForExit(60_000), "child ends");
+            if (child.ExitCode == 0) break;
+            Equal(137, child.ExitCode, "killed, not failed");
+        }
+        var model = Replies(Enumerable.Range(1, messages).Select(n => ("m" + n, (long)n)).ToArray());
+        // A kill can cut a line short; the reply is then delivered again in full.
+        var seen = File.ReadAllLines(log).Where(line => line.EndsWith(';')).Select(line => line[..^1]).ToArray();
+        foreach (var key in new[] { "x", "y" }) {
+            var replies = seen.Where(line => line.StartsWith(key + " ")).Select(line => line[2..]).ToArray();
+            Require(replies.Distinct().SequenceEqual(model), $"{key} after {killed} kills, seed {seed}");
+        }
+        Equal(kills, killed, "kills before the work was done, seed " + seed);
+    }
+
+    /// <summary>The process that gets killed.</summary>
+    public static void Child(string file, string log, int messages)
+    {
+        using var writer = new StreamWriter(new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
+        writer.Write("\n");
+        using var h = new Host(file);
+        h.OnOutput = (key, id) => writer.Write($"{key} {h.Out[^1].Output};\n");
+        Console.WriteLine("ready");
+        foreach (var key in new[] { "x", "y" }) h.Table.Resume(key, Resume.Retry);
+        for (var n = 1; n <= messages; n++) {
+            foreach (var key in new[] { "x", "y" }) h.Table.Tell(key, "m" + n, n);
+            if (n % 3 == 0) h.RunAll();
+        }
+        h.RunAll();
+    }
+
+    /// <param name="kills">Needs <see cref="Child"/> to be reachable from the program's arguments, so 0 elsewhere.</param>
+    public static void Run(int kills = 0, int seed = 0)
+    {
+        _folder = Directory.CreateTempSubdirectory("atto-durable-").FullName;
+        try {
+            StateAndUnreadMessagesSurviveARestart();
+            AMoveKeepsStateAndOrder();
+            ATakeoverRunsTheUnfinishedMessageAgain();
+            AReplacedProcessCannotSaveOrSend();
+            ACrashStopsOnlyItsKey();
+            FailuresAroundTheCommitNeitherLoseNorRepeatAMessage();
+            TheSinkMaySendAndTakeOver();
+            StateOfAnotherSchemaIsRefusedAndKept();
+            SavedStateIsTheSameAsJavas();
+            NothingIsLostRepeatedOrReorderedWhileShardsMove();
+            if (kills > 0) KilledAtRandomMomentsNoMessageIsLostOrAppliedTwice(kills, seed);
+        }
+        finally { Directory.Delete(_folder, recursive: true); }
+        Console.WriteLine($"PASS AttoDurableKeyedActorsChecks kills={kills}");
+    }
+}

@@ -1,0 +1,69 @@
+name: Physical task scope reference (MODEL ONLY)
+on:
+  pull_request:
+    paths:
+      - 'formal/ResearchTaskScopePhysicalJoinV2.mjs'
+      - 'formal/PhysicalJoinInductiveV1.smt2'
+      - '.github/workflows/physical-task-scope-reference.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'formal/ResearchTaskScopePhysicalJoinV2.mjs'
+      - 'formal/PhysicalJoinInductiveV1.smt2'
+      - '.github/workflows/physical-task-scope-reference.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: physical-task-scope-reference-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact revision and execute bounded model with mutations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+          file=formal/ResearchTaskScopePhysicalJoinV2.mjs
+          test "$(git hash-object "$file")" = f5e122623c45a741a4b132c938281d0743125cf5
+          timeout 60s node "$file" > "$RUNNER_TEMP/physical-join.json"
+          node --input-type=commonjs - "$RUNNER_TEMP/physical-join.json" <<'NODE'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          assert.deepEqual(r.baseline, {
+            states:351, transitions:11934,
+            witnesses:['closed-drain','foreign-or-stale-denial','join-blocked','join-complete','physical-before-refund','ticket-exhaustion','two-live-children']
+          });
+          assert.deepEqual(r.mutants.map(x=>[x.name,x.bad]), [
+            ['ignore_ticket','admission'],['early_dispose','join-before-dispose'],
+            ['spawn_closed','admission'],['wrap','monotonicity'],
+            ['logical_refund','phase-refinement'],['early_settle','admission']
+          ]);
+          for(const m of r.mutants) assert.ok(Array.isArray(m.trace) && m.trace.length);
+          console.log('MODEL_ONLY physical_join states=351 transitions=11934 witnesses=7 mutants=6');
+          NODE
+      - name: Install distribution solver and check exact inductive obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          file=formal/PhysicalJoinInductiveV1.smt2
+          test "$(git hash-object "$file")" = fb33a5101714d4aafe91da8a177b23cc63e6a8c4
+          timeout 60s z3 -smt2 "$file" > "$RUNNER_TEMP/physical-join-smt.out" 2> "$RUNNER_TEMP/physical-join-smt.err"
+          test ! -s "$RUNNER_TEMP/physical-join-smt.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/physical-join-smt.out"
+          cat "$RUNNER_TEMP/physical-join-smt.out"
