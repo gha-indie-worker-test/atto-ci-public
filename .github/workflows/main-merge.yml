@@ -1,10 +1,10 @@
-name: cleanup at restart and failure a26e4c761
+name: cleanup at restart and failure fbf09b0c0
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: 436f63e195776287f191c83073d372307228c48e
-  LL_SHA: a26e4c7615c7d374e6f5de462558561db62221a9
+  CL_SHA: 45f3f4c074159708fe30b16582d6eeeb89a0e082
+  LL_SHA: fbf09b0c0ff92750116ca686d9e53367382ef3a7
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
@@ -15,12 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [exc-cranelift, exc-llvm, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, runtime]
+        part: [exc-cranelift, exc-llvm, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, runtime, programs-cranelift, programs-llvm]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 436f63e195776287f191c83073d372307228c48e, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 45f3f4c074159708fe30b16582d6eeeb89a0e082, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: a26e4c7615c7d374e6f5de462558561db62221a9, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: fbf09b0c0ff92750116ca686d9e53367382ef3a7, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -41,6 +41,8 @@ jobs:
             mail-llvm) ll; mail llvm ;;
             unit-cranelift) cd cl; cargo test --no-fail-fast ;;
             unit-llvm) cd ll; cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast; cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast ;;
+            programs-cranelift) cl; cp ll/tests/fixtures/actor-tasks-v1/pass/*.atto cl/tests/fixtures/actor-tasks-v1/pass/; cp ll/tests/fixtures/tasks-v1/pass/*.atto cl/tests/fixtures/tasks-v1/pass/; cd cl; for s in 0 1; do SANITIZE=$s ATTO_LLVM_ROOT=$OLDPWD/ll scripts/test-native-programs.sh $C $RUNNER_TEMP/p$s tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 task-scope-v1 if-forms-v1 expect-v1; done ;;
+            programs-llvm) ll; cd ll; for s in 0 1; do SANITIZE=$s scripts/test-native-programs.sh $C $RUNNER_TEMP/p$s tasks-v1 actor-pools-v1 actor-tasks-v1 task-scope-v1; done ;;
             runtime) cd ll; rc=0; for t in actor-reply actor-state-v2 channel-probe-v2 cli-root http-root-exit pipe-v1 transfer-v2; do if bash scripts/test-native-source-$t.sh >$RUNNER_TEMP/$t.log 2>&1; then echo "ok $t"; else echo "FAIL $t"; tail -20 $RUNNER_TEMP/$t.log; rc=1; fi; done; exit $rc ;;
           esac
   language:
@@ -51,16 +53,16 @@ jobs:
       matrix: { part: [actors, language, library] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "a26e4c7615c7d374e6f5de462558561db62221a9", persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: "fbf09b0c0ff92750116ca686d9e53367382ef3a7", persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "436f63e195776287f191c83073d372307228c48e", path: _cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: "0db069ad19f397a97c19eae753600709bd69a6df", path: _cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, ref: "60b0b163f4fcf3e950bee3526b5dec3dc937e8b9", path: _common, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev zlib1g-dev
       - name: Build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "a26e4c7615c7d374e6f5de462558561db62221a9"
+          test "$(git rev-parse HEAD)" = "fbf09b0c0ff92750116ca686d9e53367382ef3a7"
           cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bins
           L=$(find nominal-compiler/target target -name atto-llvm -path "*debug/atto-llvm" 2>/dev/null | head -1 || true); test -x "$L"
           echo "ATTO_LLVM=$(realpath "$L")" >> "$GITHUB_ENV"
@@ -131,7 +133,7 @@ jobs:
       matrix: { shard: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: a26e4c7615c7d374e6f5de462558561db62221a9, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: fbf09b0c0ff92750116ca686d9e53367382ef3a7, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 ninja-build
       - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > /dev/null && cmake --build build --parallel 4 -- -k 0 | tail -3
       - run: |
@@ -148,8 +150,8 @@ jobs:
     env: { SANITIZE: '${{ matrix.sanitize }}' }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 436f63e195776287f191c83073d372307228c48e, persist-credentials: false }
-      - run: git init -q "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native" && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm a26e4c7615c7d374e6f5de462558561db62221a9 && git checkout -q FETCH_HEAD
+        with: { repository: atto-lang/atto-source.cranelift, ref: 45f3f4c074159708fe30b16582d6eeeb89a0e082, persist-credentials: false }
+      - run: git init -q "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native" && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm fbf09b0c0ff92750116ca686d9e53367382ef3a7 && git checkout -q FETCH_HEAD
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev clang && cargo build --locked --bin attoc-cranelift
       - run: cp "$RUNNER_TEMP"/native/tests/fixtures/actor-tasks-v1/pass/*.atto tests/fixtures/actor-tasks-v1/pass/ && cp "$RUNNER_TEMP"/native/tests/fixtures/tasks-v1/pass/*.atto tests/fixtures/tasks-v1/pass/
       - run: ATTO_LLVM_ROOT="$RUNNER_TEMP/native" scripts/test-native-threads.sh target/debug/attoc-cranelift "$RUNNER_TEMP/threads"
