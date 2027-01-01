@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - {backend: rs, repo: atto-lang/atto-source.rs, ref: 3636156bcee4ffb9bc8bad5ca82b470d03d86279}
-          - {backend: net, repo: atto-lang/atto-source.net, ref: 46352716c8528ad7791c6bd867ae48301e71eb88}
+          - {backend: rsnominal, repo: atto-lang/atto-source.rs, ref: 3636156bcee4ffb9bc8bad5ca82b470d03d86279}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: '${{ matrix.repo }}', ref: '${{ matrix.ref }}', persist-credentials: false, path: compiler}
@@ -28,6 +28,7 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD
           if [ '${{ matrix.backend }}' = rs ]; then cargo build --locked --release --bin attoc
+          elif [ '${{ matrix.backend }}' = rsnominal ]; then cargo build --locked --release --manifest-path nominal/wasm/Cargo.toml --target-dir target
           else
             dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
             dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
@@ -37,7 +38,7 @@ jobs:
           set +e -uo pipefail
           contract=conformance/contracts/arrow-borrow-v1.json
           key=$(jq -r 'if has("cases") then "cases" else "programs" end' $contract)
-          cat > run.js <<'JS'
+          cat > run.cjs <<'JS'
           const fs = require('node:fs');
           const module = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
           const imports = {};
@@ -53,7 +54,10 @@ jobs:
             jq -j --arg id "$id" ".$key[]|select(.id==\$id).source" $contract > $d/main.atto
             if [ '${{ matrix.backend }}' = rs ]; then
               compiler/target/release/attoc $d/main.atto -o $d/out.wasm > $d/log 2>&1; built=$?
-              run="node run.js $d/out.wasm"
+              run="node run.cjs $d/out.wasm"
+            elif [ '${{ matrix.backend }}' = rsnominal ]; then
+              compiler/target/release/atto-nominal-wasm $d/main.atto -o $d/out.wasm > $d/log 2>&1; built=$?
+              run="node compiler/nominal/run.mjs $d/out.wasm"
             else
               sh compiler/scripts/compile-shared-program.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" $d/main.atto $d/out > $d/log 2>&1; built=$?
               run="$d/out"
