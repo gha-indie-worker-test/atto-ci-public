@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.\${{ matrix.part }}, ref: "\${{ matrix.part == 'llvm' && '$1' || '$2' }}", persist-credentials: false }
+        with: { repository: "atto-lang/atto-source.\${{ matrix.part }}", ref: "\${{ matrix.part == 'llvm' && '$1' || '$2' }}", persist-credentials: false }
       - run: sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
       - run: |
           set -o pipefail
