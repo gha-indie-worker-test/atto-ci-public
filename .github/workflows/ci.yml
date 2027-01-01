@@ -1,0 +1,58 @@
+name: isolate-stdio
+on: { push: { branches: ['mirror/isolate-stdio-5'] } }
+permissions: { contents: read }
+jobs:
+  isolate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 4c0f30254d2464a881c4a2cd34eedb9f67659e84, persist-credentials: false }
+      - name: Install GraalVM 25.3
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "GRAALVM_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - run: mvn -B -ntp -q -Daether.connector.http.retryHandler.count=6 -Pnative-isolate -DskipTests package
+      - name: Run
+        run: |
+          lib=$PWD/$(find target -maxdepth 1 -type f \( -name oresvm.so -o -name liboresvm.so \) | head -n1); bad=0
+          printf 'pub susp routine main(): void {\n  await process.sleep_async(20);\n  stdio.println(5);\n  return;\n}\n' > examples/sleep.atto
+          for p in together.ores sleep.atto native-core-library.ores strict-root-await.ores strict-actor-output.atto strict-actor-output.atto strict-actor-output.atto; do
+            echo "=== $p"; timeout 60s mvn -B -ntp -q -Dpolyglot.engine.IsolateLibrary=$lib -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux examples/$p" 2>&1 | grep -v WARNING | tail -30; r=${PIPESTATUS[0]}; echo "exit $r"; [ $r = 0 ] || bad=1
+          done; exit $bad
+  aot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 4c0f30254d2464a881c4a2cd34eedb9f67659e84, persist-credentials: false }
+      - name: Install GraalVM 25.3
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "GRAALVM_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - run: mvn -B -ntp -q -Daether.connector.http.retryHandler.count=6 -Pnative-aot -DskipTests package
+      - run: for p in together.ores native-core-library.ores strict-actor-output.atto; do ./target/ores-aot --mode=aot --platform=linux examples/$p; done
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 4c0f30254d2464a881c4a2cd34eedb9f67659e84, persist-credentials: false }
+      - name: Install GraalVM 25.3
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "GRAALVM_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - run: mvn -B -ntp -Dtest='*Stdio*,ActorTurnWatchdogTest,*Timer*' -Dsurefire.failIfNoSpecifiedTests=false test 2>&1 | tail -60
+        shell: bash
