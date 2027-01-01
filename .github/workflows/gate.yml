@@ -1,0 +1,29 @@
+name: llthreads 65e7aec0
+on: {push: {branches: ["mirror/llthreads-65e7aec0"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "65e7aec0e75fad6882a6942b8425cf16a7a12bd9"}
+jobs:
+  runtime:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: ['0', '1']}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env: {SANITIZE: "${{ matrix.sanitize }}"}
+    steps:
+      - &src
+        run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev && sudo sysctl -w vm.mmap_rnd_bits=28
+      - working-directory: src
+        run: |
+          rc=0
+          for t in cli-root pipe-v1 channel-probe-v2 actor-reply actor-state-v2 transfer-v2 http-root-exit; do
+            timeout 600 bash scripts/test-native-source-$t.sh > /tmp/log 2>&1 && echo "PASS $t" || { rc=1; echo "FAIL $t"; tail -40 /tmp/log; }
+          done; exit $rc
+      - if: always()
+        working-directory: src
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS=/tmp/objects node tests/general_actor_upgrade_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize $SANITIZE
+          node tests/general_actor_heap_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize $SANITIZE
