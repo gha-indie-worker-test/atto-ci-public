@@ -1,0 +1,35 @@
+name: combined .NET pull request check, trial on PR 1318
+on: [push]
+permissions: {contents: read}
+jobs:
+  combined:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy: {fail-fast: false, max-parallel: 3, matrix: {shard: [0, 1, 2, 3, 4]}}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            10.0.100
+      - name: Build the tool and check out the tested commit
+        run: |
+          git clone -q https://github.com/atto-lang/atto-automated-jobs.git /home/runner/tool
+          git -C /home/runner/tool checkout -q aff7cae45abb44c1280e5f0690acdfc629bc8e78
+          cd /home/runner/tool/tools/workflow-replay
+          cargo build --release --locked
+          git clone -q --no-tags --depth 1 https://github.com/atto-lang/atto-source.net.git /home/runner/src
+          cd /home/runner/src
+          git fetch -q --depth 1 origin 5097e626d04098cfa154dbe6b7a6b5c468b67dfa
+          git checkout -qf 5097e626d04098cfa154dbe6b7a6b5c468b67dfa
+      - name: Run the checks
+        run: |
+          tool=/home/runner/tool/tools/workflow-replay/target/release/workflow-replay
+          cd /home/runner
+          $tool plan --source src --changed-files "$GITHUB_WORKSPACE/changed.txt" --base main --out plan.json
+          $tool run --plan plan.json --source src --repository atto-lang/atto-source.net \
+            --sha 5097e626d04098cfa154dbe6b7a6b5c468b67dfa --shard ${{ matrix.shard }}/5 \
+            --strict --fresh-target --step-minutes 90 --budget-minutes 200 --summary "$GITHUB_STEP_SUMMARY"
