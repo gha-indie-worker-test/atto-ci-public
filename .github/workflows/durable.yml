@@ -1,0 +1,34 @@
+name: Java durable Counter compiled JVM and GraalVM guest
+on: push
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: durable-counter-jvm-native-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  jvm-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Build exact source compiler and execute generated JVM and Native Image guests
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD^{tree}
+          mvn -B -ntp -DskipTests package
+          mvn -B -ntp -q dependency:build-classpath -Dmdep.outputFile=target/conformance-classpath.txt
+          ATTO_JAVA_CP="target/classes:$(cat target/conformance-classpath.txt)" ATTO_TEST_NATIVE_IMAGE=1 node tests/durable_counter_jvm_native.mjs
+          ATTO_JAVA_CP="target/classes:$(cat target/conformance-classpath.txt)" ATTO_TEST_CLI=1 ATTO_TEST_NATIVE_IMAGE=1 node tests/durable_scalar_codec_jvm.mjs
