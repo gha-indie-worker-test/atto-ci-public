@@ -1,86 +1,82 @@
-name: "graal: suite, guests, node"
+name: "rs: suite, guests, size, node"
 on:
   push:
-    branches: ["mirror/graal-import-shared-1"]
+    branches: ["mirror/rs-import-shared-1"]
 concurrency:
-  group: "graal-import-shared-1"
+  group: "rs-import-shared-1"
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        side: ["ab8337306cc3fc5ab99d5b1e4d52c7bdd4defde6", "2b62474d10a9350a299156c596b6f4d8fd7317b2"]
-        part: [0, 1, 2, 3, 4, 5, 6, 7]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.graal, ref: "${{ matrix.side }}", persist-credentials: false }
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
-        with: { java-version: '25', distribution: graalvm }
-      - name: Corpora and solver
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends z3 >/dev/null
-          mkdir -p target
-          node contracts/queue-delivery-v1/materialize-boundaries.mjs target/queue-lease-portable
-          curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-platform-conformance/d61f481a5351fd4411cedb7458aaaf19cf1c2499/fixtures/nested-closure-checked-v1/corpus.mjs -o "$RUNNER_TEMP/nested-corpus.mjs"
-          node --input-type=module - "$RUNNER_TEMP/nested-corpus.mjs" <<'JS' > "$RUNNER_TEMP/nested.tsv"
-          import {pathToFileURL} from 'node:url';
-          const {nestedCases,sourceFor}=await import(pathToFileURL(process.argv[2]));
-          for(const row of nestedCases())for(const profile of ['direct-angle','direct-bullet'])console.log([row.id+'-'+profile,row.expected.outcome==='trap'?'trap':row.expected.value,sourceFor(row,profile)].join('\t'));
-          JS
-      - name: Tests
-        run: |
-          set +e
-          git ls-files src/test/java | grep -E 'Test(s|Case)?\.java$' | sed 's#^src/test/java/##' | sort | awk 'NR % 8 == ${{ matrix.part }}' > "$RUNNER_TEMP/list"
-          echo "TOTAL files $(wc -l < "$RUNNER_TEMP/list")"
-          mvn -B -ntp -Dores.runtime.carriers=native -Datto.nested.closure.corpus="$RUNNER_TEMP/nested.tsv" \
-            -Dsurefire.includesFile="$RUNNER_TEMP/list" -Dsurefire.failIfNoSpecifiedTests=false test > log.txt 2>&1
-          echo "TOTAL suite rc=$?"
-          grep -aE 'Tests run:.*[0-9]$' log.txt | tail -1 | sed 's/^/TOTAL /'
-          grep -aE '^\[ERROR\] +[A-Za-z].*(:[0-9]+|»|expected)|COMPILATION ERROR|The forked VM|OutOfMemory|There was a timeout' log.txt | cut -c1-400 | sort -u | sed 's/^/FAILURE /' | head -60
-          tail -3 log.txt | cut -c1-300
-  library:
-    runs-on: ubuntu-24.04
     timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.graal, ref: "ab8337306cc3fc5ab99d5b1e4d52c7bdd4defde6", path: java, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: "08944878aae73494c9464f62ad14d3efd80bd914", path: common, persist-credentials: false }
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
-        with: { java-version: '25', distribution: graalvm }
-      - run: |
-          set -euo pipefail
-          (cd java && mvn -B -ntp -q -Dmaven.test.skip=true compile dependency:build-classpath -Dmdep.outputFile=target/cp)
-          cp="$GITHUB_WORKSPACE/java/target/classes:$(cat java/target/cp)"
-          cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-          cd common
-          for library in staged built-in; do
-            "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend java --compiler "java --enable-native-access=ALL-UNNAMED -Dpolyglot.engine.WarnInterpreterOnly=false -cp $cp dev.oreslang.launcher.OresMain" --revision "ab8337306cc3fc5ab99d5b1e4d52c7bdd4defde6" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
-            sed "s/^/GUESTS $library /" guests.log | cut -c1-300
-          done
-  node:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        side: ["ab8337306cc3fc5ab99d5b1e4d52c7bdd4defde6", "2b62474d10a9350a299156c596b6f4d8fd7317b2"]
+        side: ["8892a8bcdf20393d8ca5cb76d90e04c54b97fddd", "8c07dbd6a00016565ca03c3d4a8c35bf30b9bd5d"]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.graal, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
-        with: { java-version: '25', distribution: graalvm }
+        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: '24' }
-      - run: |
+      - env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+          CARGO_PROFILE_TEST_DEBUG: 0
+        run: |
+          set +e -uo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup component add clippy --toolchain 1.85.1 && rustup default 1.85.1
+          args=""; i=0
+          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 4)) = "${{ matrix.shard }}" ]; then args="$args --test $t"; fi; i=$((i+1)); done
+          if [ "${{ matrix.shard }}" = 0 ]; then args="$args --lib --bins"; fi
+          cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
+          grep -E '^error' log.txt | head -20
+          echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6}} END {print p" passed "f" failed"}') rc=$rc"
+          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
+          if [ "${{ matrix.shard }}" = 1 ]; then cargo clippy --locked --all-targets -- -D warnings > clippy.txt 2>&1; echo "TOTAL clippy rc=$?"; grep -E '^error' clippy.txt | sort | uniq -c | sed 's/^/FAILURE clippy /' | head; fi
+          grep -q '^test result' log.txt
+  rest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["8892a8bcdf20393d8ca5cb76d90e04c54b97fddd", "8c07dbd6a00016565ca03c3d4a8c35bf30b9bd5d"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.side }}", path: rs, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: "08944878aae73494c9464f62ad14d3efd80bd914", path: common, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24' }
+      - name: Guests
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.85.1
+          (cd rs && cargo build --locked --release --bin attoc)
+          cd common
+          for library in staged built-in; do
+            "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend rs --compiler "$GITHUB_WORKSPACE/rs/target/release/attoc" --runner "node tools/atto-guests/wasm-main.mjs" --revision "${{ matrix.side }}" --jobs 4 --timeout 60 --out "$RUNNER_TEMP/$library.tsv" 2>&1 | tail -1 | sed "s/^/GUESTS $library /" || true
+          done
+      - name: Libraries and Node
+        if: always()
+        working-directory: rs
+        run: |
           set +e
+          node tests/atto_libraries.mjs target/release/attoc | tail -1 | sed 's/^/TOTAL /'
           node --test tests/*.test.mjs > log.txt 2>&1
           grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
           grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
           test -s log.txt
+      - name: Size and browser
+        if: always()
+        working-directory: rs
+        run: |
+          set +e
+          cargo fetch --locked
+          bash ci/verify-rust-browser-wasm.sh > size.txt 2>&1; echo "TOTAL browser rc=$?"
+          grep -E 'COMPILER_SIZE|^PASS|^(#|ℹ) (pass|fail) ' size.txt | sed 's/^/TOTAL /'
+          tail -4 size.txt | cut -c1-300
