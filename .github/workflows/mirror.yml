@@ -7,11 +7,10 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 2
-      matrix: {part: [fixed, 3, 4, 5, 6, 7]}
+      matrix: {part: [fixed]}
     env:
-      BASE: 79c7cb42128dd5816ffc5c8ef4932a15d6ae2348
-      HEAD: 0cac6d156e1d54f206d8ceb230756cda22416517
+      BASE: 8af7b6b241fea93dff148a07f048221a72c9db42
+      HEAD: c656421d284ed66518d9925955aff622d7ae2abf
       REPOSITORY: atto-lang/atto-source.java
       REPOSITORY_URL: https://github.com/atto-lang/atto-source.java.git
       TOOL_COMMIT: 8555c086bb2a121a74c5aec67cafc236233bb4fe
@@ -46,15 +45,15 @@ jobs:
           git init -q --bare "$RUNNER_TEMP/history"
           git -C "$RUNNER_TEMP/history" fetch -q --filter=blob:none "$REPOSITORY_URL" "$BASE" "$HEAD"
           git -C "$RUNNER_TEMP/history" diff --name-only "$BASE...$HEAD" > "$RUNNER_TEMP/changed.txt"
-          "$RUNNER_TEMP/workflow-replay" plan --source . --changed-files "$RUNNER_TEMP/changed.txt" --base main --out "$RUNNER_TEMP/plan.json" | grep -v '^not started'
+          "$RUNNER_TEMP/workflow-replay" plan --source . --out "$RUNNER_TEMP/plan.json" | grep -v '^not started'
           replay() {
             "$RUNNER_TEMP/workflow-replay" run --plan "$RUNNER_TEMP/plan.json" --source . --repository "$REPOSITORY" --sha "$HEAD" \
               "$@" --strict --fresh-target --step-minutes 30 --budget-minutes 50 --summary "$GITHUB_STEP_SUMMARY" \
               --jdk "temurin-21=${{ steps.t21.outputs.path }}" --jdk "temurin-25=${{ steps.t25.outputs.path }}" \
               --jdk "graalvm-25=$GRAAL_PLAIN" --jdk "graalvm-25.3-25=$GRAAL_253"
           }
-          export GITHUB_HEAD_REF=feat/socket-reads-need-mut-20270101
+          export GITHUB_HEAD_REF=fix/outdated-pr-checks-20270101
           if [ "$PART" != fixed ]; then replay --shard "$PART/8"; exit; fi
           status=0
-          for only in numeric-guest-v1.yml synthetic-ci-runner-smoke.yml "ci.yml / polyglot-isolate" nested-extraction-exact-tree.yml; do replay --only "$only" || status=1; done
+          for only in actor-demo-native-guest.yml list-aot.yml shared-nested-recovery-v3.yml typed-effects-v1-strict-i32-guest-aot.yml; do replay --only "$only" || status=1; done
           exit $status
