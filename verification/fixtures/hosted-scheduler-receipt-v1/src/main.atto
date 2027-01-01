@@ -1,0 +1,84 @@
+define actor SharedProbe as
+  suspends checkpoint(): int {
+    rt cooperate;
+    return 1;
+  }
+  suspends receive(ActorMail<String> mail): void {
+    val request = http.claim(mail.value);
+    val int checkpoint = self.checkpoint();
+    if checkpoint == 1 do
+      request.set_header("X-Work-Verified", "1");
+    fi
+    await request.respond(200, "text/plain", "shared");
+    self.end();
+    return;
+  }
+end
+
+define isolated actor IsolatedProbe as
+  suspends checkpoint(): int {
+    rt cooperate;
+    return 1;
+  }
+  suspends receive(ActorMail<String> mail): void {
+    val request = http.claim(mail.value);
+    val int checkpoint = self.checkpoint();
+    if checkpoint == 1 do
+      request.set_header("X-Work-Verified", "1");
+    fi
+    await request.respond(200, "text/plain", "isolated");
+    self.end();
+    return;
+  }
+end
+
+// A separate straight-line timer receive tests actor-owned polling in each
+// domain without overclaiming the compiler's composed suspension profile.
+define actor SharedTimerProbe as
+  suspends receive(ActorMail<String> mail): void {
+    val request = http.claim(mail.value);
+    await sleep(2ms);
+    val Future<void> response = request.respond(200, "text/plain", "shared timer");
+    await response;
+    return;
+  }
+end
+
+define isolated actor IsolatedTimerProbe as
+  suspends receive(ActorMail<String> mail): void {
+    val request = http.claim(mail.value);
+    await sleep(2ms);
+    val Future<void> response = request.respond(200, "text/plain", "isolated timer");
+    await response;
+    return;
+  }
+end
+
+pub susp fnc main(): void {
+  val shared = http.handler("SharedProbe");
+  val isolated = http.handler("IsolatedProbe");
+  val shared_timer = http.handler("SharedTimerProbe").pooled(1);
+  val isolated_timer = http.handler("IsolatedTimerProbe").pooled(1);
+  val server = http.listen("127.0.0.1", 0, 32, 1024, 5000);
+  stdio.println(server.port);
+  loop {
+    val request = await server.accept();
+    if request.target eq "/shared" do
+      shared.dispatch(borrow! request);
+    elif request.target eq "/isolated" do
+      isolated.dispatch(borrow! request);
+    elif request.target eq "/shared-timer" do
+      shared_timer.dispatch(borrow! request);
+    elif request.target eq "/isolated-timer" do
+      isolated_timer.dispatch(borrow! request);
+    elif request.target eq "/__fail" do
+      await request.respond(200, "text/plain", "failing");
+      panic! new Error("GUEST RECEIPT FAILURE");
+    else
+      await request.respond(200, "text/plain", "stopping");
+      break;
+    fi
+  }
+  await server.shutdown(1000);
+  return;
+}

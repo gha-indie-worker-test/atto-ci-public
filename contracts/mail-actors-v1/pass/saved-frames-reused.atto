@@ -1,0 +1,21 @@
+// 20000 suspensions of at least 256 bytes: more than the actor's whole heap,
+// so this only finishes if the space of a finished suspension is used again.
+define actor Worker receives int as
+  susp receive(ActorMail<int> mail): void {
+    let String text = "0123456789012345678901234567890123456789012345678901234567890123456789";
+    text = text + text;
+    let int total = 0;
+    for (let i = 0; i < 5000; i++) {
+      await process.sleep_async(0);
+      total = total + mail.value;
+    }
+    if (text eq "") { stdio.println("lost"); }
+    stdio.println(total);
+    return;
+  }
+end
+pub fnc main(): int {
+  val worker = spawn Worker();
+  for (let i = 1; i < 5; i++) { worker.send(i); }
+  return 0;
+}

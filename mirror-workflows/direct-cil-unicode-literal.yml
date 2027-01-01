@@ -1,0 +1,40 @@
+name: Direct CIL supplementary and static pipe literal qualification
+on:
+  pull_request:
+    paths: ['compiler/Atto.Cil.Compiler/**','tests/direct-cil-unicode-literal.mjs','tests/direct-cil-pipe-template-static.mjs','verification/formal/utf16-surrogate-pair.smt2','.github/workflows/direct-cil-unicode-literal.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: direct-cil-unicode-literal-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  literal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact native and managed literal probes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(z3 -smt2 verification/formal/utf16-surrogate-pair.smt2)" = "$(printf '%s\n' unsat unsat unsat sat sat)"
+          node tests/direct-cil-unicode-literal.mjs
+          node tests/direct-cil-pipe-template-static.mjs
+          bash tests/direct-cil-static-stdio-v1.sh
+          git diff --exit-code HEAD --

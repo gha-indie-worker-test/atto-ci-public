@@ -1,0 +1,79 @@
+name: Compiler cache key envelope conformance
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler.Core/CompilerCacheKey.cs'
+      - 'verification/Ores.Net.Tests/CompilerCacheKeySelfTest.cs'
+      - 'compiler/Ores.Net.Compiler.Core/CompilerArtifactReceipt.cs'
+      - 'verification/Ores.Net.Tests/CompilerArtifactReceiptSelfTest.cs'
+      - 'compiler/Ores.Net.Compiler.Core/CompilerCacheLedger.cs'
+      - 'compiler/Ores.Net.Compiler.Core/FrozenCilSession.cs'
+      - 'compiler/Ores.Net.Compiler.Core/PersistentFrozenCilSession.cs'
+      - 'compiler/Ores.Net.Compiler.Core/LinuxCacheDirectory.cs'
+      - 'compiler/Ores.Net.Compiler.Core/CilEmitter.cs'
+      - 'compiler/Ores.Net.Compiler.Core/CfgCilEmitter.cs'
+      - 'verification/Ores.Net.Tests/FrozenDependencyGraphSelfTest.cs'
+      - 'verification/Ores.Net.Tests/CompilerCacheLedgerSelfTest.cs'
+      - '.github/workflows/compiler-cache-key.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: compiler-cache-key-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head and physical tree
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          git diff --quiet HEAD --
+          test -z "$(git ls-files --others --exclude-standard)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile production compiler and execute cache key tests
+        run: |
+          set -eu
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          dotnet new console --framework net10.0 --no-restore --output "$work"
+          dotnet add "$work" reference "$PWD/compiler/Ores.Net.Compiler.Core/Ores.Net.Compiler.Core.csproj"
+          cp verification/Ores.Net.Tests/CompilerCacheKeySelfTest.cs "$work/"
+          cmp verification/Ores.Net.Tests/CompilerCacheKeySelfTest.cs "$work/CompilerCacheKeySelfTest.cs"
+          cp verification/Ores.Net.Tests/CompilerArtifactReceiptSelfTest.cs "$work/"
+          cmp verification/Ores.Net.Tests/CompilerArtifactReceiptSelfTest.cs "$work/CompilerArtifactReceiptSelfTest.cs"
+          cp verification/Ores.Net.Tests/CompilerCacheLedgerSelfTest.cs "$work/"
+          cmp verification/Ores.Net.Tests/CompilerCacheLedgerSelfTest.cs "$work/CompilerCacheLedgerSelfTest.cs"
+          cp verification/Ores.Net.Tests/FrozenDependencyGraphSelfTest.cs "$work/"
+          cmp verification/Ores.Net.Tests/FrozenDependencyGraphSelfTest.cs "$work/FrozenDependencyGraphSelfTest.cs"
+          printf '%s\n' 'CompilerCacheKeySelfTest.Run();' 'CompilerArtifactReceiptSelfTest.Run();' 'CompilerCacheLedgerSelfTest.Run();' 'if(args.Length==1) FrozenDependencyGraphSelfTest.EmitCilCacheGuests(args[0]); else if(System.OperatingSystem.IsLinux()) FrozenDependencyGraphSelfTest.EmitPersistentCilGuests(args[0],args[1]); else throw new System.PlatformNotSupportedException();' > "$work/Program.cs"
+          dotnet run --project "$work" --configuration Release -- "$work/artifacts"
+          for lane in cold warm edit; do
+            dotnet run --project "$work" --configuration Release --no-build -- "$work/persistent" "$lane"
+          done
+          for cache in artifacts persistent; do
+          for lane in cold warm edit; do
+            host="$work/host-$cache-$lane"
+            mkdir -p "$host"
+            cp "$work/$cache/$lane.dll" "$host/OresGenerated.dll"
+            printf '%s\n' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><PublishAot>true</PublishAot><SelfContained>true</SelfContained><InvariantGlobalization>true</InvariantGlobalization></PropertyGroup><ItemGroup><Reference Include="OresGenerated"><HintPath>OresGenerated.dll</HintPath><Private>true</Private></Reference></ItemGroup></Project>' > "$host/Host.csproj"
+            printf '%s\n' 'return checked((int)Oreslang.Generated.OresProgram.Run());' > "$host/Program.cs"
+            dotnet publish "$host/Host.csproj" -c Release -r linux-x64 -o "$host/out"
+            rc=0; "$host/out/Host" || rc=$?
+            if [ "$lane" = edit ]; then test "$rc" = 43; else test "$rc" = 42; fi
+            echo "INCREMENTAL_NET_NATIVEAOT_CACHE|$cache|$lane|$rc"
+            if [ "$cache" = persistent ]; then echo "INCREMENTAL_NET_NATIVEAOT|$lane|$rc"; fi
+          done
+          done

@@ -1,0 +1,319 @@
+// Programs over InvertedArray. OwnedNominalInvertedTests.cs says what each function gives.
+define inverted class Particle as
+  pub let int x;
+  pub let int v;
+  pub val int id;
+  pub constructor(int x, int v, int id) { self.x = x; self.v = v; self.id = id; }
+  pub step(mut self)(int dt): void { self.x = self.x + self.v * dt; return; }
+  pub energy(): int { return self.v * self.v; }
+  pub twice(): int { return self.energy() * 2; }
+end
+define inverted class Point as
+  pub let int x;
+  pub let int y;
+  pub total(): int { return self.x + self.y; }
+  pub shift(mut self)(int by): void { self.x = self.x + by; return; }
+end
+fnc methods(): int { const mut ps = new InvertedArray<Particle>();
+ ps.push(new Particle(1, 2, 7)); ps.push(new Particle(10, 3, 8));
+ ps[0].step(5); ps[1].step(1);
+ return ps[0].x * 10000 + ps[1].x * 100 + ps[1].twice() + ps[0].id; }
+fnc loops(): int { const mut ps = new InvertedArray<Particle>();
+ for (let int i = 0; i < 5; i++) { ps.push(new Particle(i, i + 1, i)); }
+ for (borrow! mut p of ps) { if (p.id == 3) { continue; } p.step(10); }
+ let int sum = 0;
+ for (const p of ps) { set sum = sum + p.x; if (p.id == 3) { break; } }
+ for (borrow! mut p: Particle in ps) { p.x = p.x + 1; }
+ return sum * 1000 + ps[4].x; }
+fnc functions_speed(Particle p): int { return p.v; }
+fnc functions_gap(Particle a, int scale, Particle b): int { return (b.x - a.x) * scale; }
+fnc functions_push(borrow! mut Particle p, int by): void { p.x = p.x + by; p.step(1); return; }
+fnc functions(): int {
+  const mut ps = new InvertedArray<Particle>();
+  ps.push(new Particle(1, 2, 7)); ps.push(new Particle(10, 3, 8));
+  const lone = new Particle(100, 9, 1);
+  functions_push(borrow! ps[1], 5);
+  val named = functions_gap(b: ps[1], a: ps[0], scale: 2);
+  return functions_speed(ps[1]) * 1000000 + functions_gap(ps[0], 1, lone) * 1000 + named * 10 + functions_speed(lone);
+}
+fnc positional(): int { const mut ps = new InvertedArray<Point>();
+ ps.push(new Point(y: 2, x: 1)); ps.push(3, 4);
+ ps.set(0, x, 9); ps.set(1, new Point(5, 6)); ps[0] = new Point(ps[0].x, 7);
+ ps[1].y++;
+ return ps.get(0, x) * 1000 + ps[0].y * 100 + ps[1].x * 10 + ps[1].y; }
+fnc outside_methods(): int {
+  const mut ps = InvertedArray<Point>.with_capacity(4);
+  ps.push(1, 2); ps.push(3, 4);
+  for (borrow! mut p of ps) { p.shift(10); }
+  return ps[0].total() * 1000 + ps[1].total() * 2;
+}
+define class OrdinaryArrayCell as
+  pub let int n; pub val String name; pub val bool live;
+  pub constructor(int n, String name, bool live) { self.n = n; self.name = name; self.live = live; }
+  pub grow(mut self)(int by): void { if (self.live) { self.n = self.n + by; } return; }
+end
+fnc ordinary_array(): int {
+  const mut cells = new Array<OrdinaryArrayCell>();
+  cells.add(new OrdinaryArrayCell(1, "ab", true)); cells.add(new OrdinaryArrayCell(2, "cdef", false));
+  for (borrow! mut c of cells) { c.grow(5); }
+  let int sum = 0;
+  for (const c of cells) { set sum = sum * 100 + c.n * 10 + c.name.length; }
+  return sum * 10 + cells.size;
+}
+define class OrdinaryColumnsCell as
+  pub let int n; pub val String name; pub val bool live;
+  pub constructor(int n, String name, bool live) { self.n = n; self.name = name; self.live = live; }
+  pub grow(mut self)(int by): void { if (self.live) { self.n = self.n + by; } return; }
+end
+fnc ordinary_columns(): int {
+  const mut cells = new InvertedArray<OrdinaryColumnsCell>();
+  cells.add(new OrdinaryColumnsCell(1, "ab", true)); cells.add(new OrdinaryColumnsCell(2, "cdef", false));
+  for (borrow! mut c of cells) { c.grow(5); }
+  let int sum = 0;
+  for (const c of cells) { set sum = sum * 100 + c.n * 10 + c.name.length; }
+  return sum * 10 + cells.size;
+}
+fnc snapshots(): int { const mut ps = new InvertedArray<Particle>();
+ ps.push(new Particle(1, 2, 7));
+ const mut a = ps.snapshot(0); val b = ps[0].snapshot();
+ a.step(100); ps[0].step(1);
+ const mut whole = new Array<int>(); whole.add(b.x);
+ ps.push(take! a);
+ return ps[1].x * 100 + ps[0].x * 10 + whole[0]; }
+fnc erase_swap(): int { const mut ps = new InvertedArray<Point>();
+ ps.push(1, 10); ps.push(2, 20); ps.push(3, 30);
+ ps.erase_swap(0); val n = ps.size; ps.push(4, 40); ps.erase_swap(2);
+ return n * 100000 + ps[0].x * 10000 + ps[0].y * 100 + ps[1].y + ps.size; }
+fnc growing_grow(borrow! mut InvertedArray<Particle> ps, int by): int {
+  let int before = ps[0].x;
+  ps[0].x = before + 1;
+  for (let int i = 0; i < by; i++) {
+    val x = ps[0].x; val last = ps.size;
+    ps.push(new Particle(x, 1, last));
+    ps[last].step(x);
+    ps[0].x = ps[0].x + 1;
+  }
+  return before * 10000 + ps[0].x * 100 + ps.size;
+}
+fnc growing(): int {
+  const mut ps = new InvertedArray<Particle>();
+  ps.push(new Particle(3, 2, 0));
+  ps[0].step(1);
+  val int seen = growing_grow(borrow! mut ps, 9);
+  let int sum = 0;
+  for (const p of ps) { set sum = sum + p.x; }
+  return seen * 1000 + sum + ps[9].id;
+}
+define inverted class ReceiversBall as
+  pub let int x;
+  pub constructor(int x) { self.x = x; }
+  pub twice(): int { return self.x * 2; }
+  pub move(int by): void { self.x = self.x + by; return; }
+  pub jump(): void { self.move(100); return; }
+  pub shrink(int by): void { self.x = self.x - by; return; }
+end
+define class ReceiversWorld as
+  val mut InvertedArray<ReceiversBall> balls;
+  pub constructor() { self.balls = new InvertedArray<ReceiversBall>(); }
+  pub add(int x): void { self.balls.push(new ReceiversBall(x)); return; }
+  pub tick(): void {
+    for (borrow! mut b of self.balls) { b.jump(); }
+    self.balls[0].shrink(1);
+    return;
+  }
+  pub sum(): int {
+    let int total = 0;
+    for (const b of self.balls) { set total = total + b.twice(); }
+    return total;
+  }
+end
+fnc receivers(): int { const mut w = new ReceiversWorld(); w.add(1); w.add(2); w.tick(); return w.sum(); }
+define inverted class GenericsPair<T, U> as
+  pub let T first;
+  pub let U second;
+  pub constructor(T first, U second) { self.first = first; self.second = second; }
+  pub replace(mut self)(T first): void { self.first = first; return; }
+  pub unused(T a, T b): T { return a + b; }
+  pub get(): T { return self.first; }
+end
+fnc generics(): int {
+  const mut ints = new InvertedArray<GenericsPair<int, bool>>();
+  const mut flags = new InvertedArray<GenericsPair<bool, int>>();
+  for (let int i = 0; i < 4; i++) {
+    ints.push(new GenericsPair<int, bool>(i, i > 1));
+    flags.push(new GenericsPair<bool, int>(i == 3, i * 10));
+  }
+  for (borrow! mut p of ints) { if (p.second) { const int next = p.first + 100; p.replace(next); } }
+  let int sum = 0;
+  for (const p of ints) { set sum = sum + p.first; }
+  for (const p of flags) { if (p.first) { set sum = sum + p.second * 1000; } }
+  return sum + ints[1].get() * 100000;
+}
+define class OrderLog as
+  pub let int n = 0;
+  pub next(mut self)(int d): int { self.n = self.n * 10 + d; return d; }
+end
+fnc order_sum(Point p, int k): int { return p.x + p.y + k; }
+fnc order(): int {
+  const mut log = new OrderLog();
+  const mut ps = new InvertedArray<Point>();
+  ps.push(new Point(y: log.next(1), x: log.next(2)));
+  ps.push(log.next(3), log.next(4));
+  ps[log.next(1)].x = log.next(5);
+  val s = order_sum(ps[log.next(0)], log.next(6));
+  return log.n * 100 + s * 10 + ps[1].x;
+}
+define inverted class ConstructorUsesSelfNode as
+  pub let int a; pub let int b = 3;
+  pub constructor(int a) { self.a = a; self.grow(); }
+  grow(mut self)(): void { self.a = self.a * self.b; self.b = 4; return; }
+end
+fnc constructor_uses_self(): int {
+  const mut ns = new InvertedArray<ConstructorUsesSelfNode>();
+  ns.push(new ConstructorUsesSelfNode(5)); ns.push(new ConstructorUsesSelfNode(ns[0].a));
+  return ns[0].a * 1000 + ns[1].a * 10 + ns[1].b;
+}
+define class FieldsAndParametersWorld as
+  val mut InvertedArray<Particle> ps = new InvertedArray<Particle>();
+  let int time = 0;
+  pub add(mut self)(int x, int v): void { self.ps.push(new Particle(x, v, self.ps.size)); return; }
+  pub tick(mut self)(int dt): void {
+    for (borrow! mut p of self.ps) { p.step(dt); }
+    self.time = self.time + dt; return;
+  }
+  pub sum(): int { return fields_and_parameters_total(self.ps) + self.time; }
+end
+fnc fields_and_parameters_total(InvertedArray<Particle> ps): int {
+  let int sum = 0; for (const p of ps) { set sum = sum + p.x; } return sum;
+}
+fnc fields_and_parameters_fill(borrow! mut InvertedArray<Particle> ps): void { ps.push(new Particle(4, 0, 0)); return; }
+fnc fields_and_parameters(): int {
+  const mut world = new FieldsAndParametersWorld(); world.add(1, 2); world.add(3, 4); world.tick(10);
+  const mut own = new InvertedArray<Particle>(); fields_and_parameters_fill(borrow! own); fields_and_parameters_fill(borrow! own);
+  return world.sum() * 100 + fields_and_parameters_total(own);
+}
+define enum EnumsKind as Idle, Busy end
+define interface EnumsSized as size_of(): int; end
+define inverted class EnumsJob implements EnumsSized as
+  pub let EnumsKind kind; pub val int cost;
+  pub constructor(EnumsKind kind, int cost) { self.kind = kind; self.cost = cost; }
+  pub size_of(): int { return self.cost; }
+end
+fnc enums(): int {
+  const mut jobs = new InvertedArray<EnumsJob>();
+  jobs.push(new EnumsJob(EnumsKind.Idle, 4)); jobs.push(new EnumsJob(EnumsKind.Busy, 5));
+  jobs[0].kind = EnumsKind.Busy;
+  let int busy = 0;
+  for (const j of jobs) { if (j.kind == EnumsKind.Busy) { set busy = busy + j.size_of(); } }
+  return busy;
+}
+fnc accepts_ownership_bump(mut Point p): int { p.x = p.x + 10; return p.x; }
+fnc accepts_ownership_grow(mut InvertedArray<Point> all): int { all.push(7, 8); return all.size; }
+fnc accepts_ownership(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2);
+ val a = accepts_ownership_bump(borrow! mut ps[0]); val b = accepts_ownership_bump(new Point(3, 4));
+ val c = accepts_ownership_grow(borrow! mut ps);
+ return a * 10000 + b * 100 + c * 10 + ps[1].x - ps[0].x + 11; }
+define interface RecursionTotal as total(int k): int; end
+define class RecursionGrid implements RecursionTotal as
+  val mut InvertedArray<Point> ps = new InvertedArray<Point>();
+  pub fill(mut self)(int n): void { for (let int i = 0; i < n; i++) { self.ps.push(i, i * 2); } return; }
+  pub total(int k): int { return recursion_down(self.ps, k); }
+end
+fnc recursion_down(InvertedArray<Point> ps, int i): int {
+  if (i < 0) { return 0; }
+  return ps[i].y + recursion_down(ps, i - 1);
+}
+fnc recursion_climb(Point p, InvertedArray<Point> all, int i): int {
+  if (i == all.size) { return p.x; }
+  return all[i].x * p.y + recursion_climb(all[i], all, i + 1);
+}
+fnc recursion_mix(int a, Point p, InvertedArray<Point> all, Point q): int {
+  return a * 1000 + p.x * 100 + all[1].y * 10 + q.y;
+}
+fnc recursion_made(int n): InvertedArray<Point> {
+  const mut ps = new InvertedArray<Point>(); ps.push(n, n + 1); return take! ps;
+}
+fnc recursion_first(InvertedArray<Point> ps): int { return ps[0].x * 10 + ps[0].y; }
+fnc recursion(): int {
+  const mut grid = new RecursionGrid(); grid.fill(4);
+  const mut ps = new InvertedArray<Point>(); ps.push(1, 2); ps.push(3, 4);
+  val named = recursion_mix(q: ps[1], all: ps, a: 1, p: ps[0]);
+  val climbed = recursion_climb(ps[0], ps, 0);
+  val held = recursion_made(5);
+  let int again = 0;
+  for (let int i = 0; i < 3; i++) { val turn = recursion_made(i); set again = again * 10 + turn[0].y; }
+  val any: RecursionTotal = new RecursionGrid();
+  return named * 100000000 + grid.total(3) * 1000000 + climbed * 10000 + recursion_first(held) * 100 + again + any.total(0 - 1);
+}
+define class IndexLoopsTwo as
+  val mut InvertedArray<Point> a = new InvertedArray<Point>();
+  val mut InvertedArray<Point> b = new InvertedArray<Point>();
+  pub fill(mut self)(int n): void {
+    for (let int i = 0; i < n; i++) { self.a.push(i, 1); self.b.push(i * 10, 2); }
+    return;
+  }
+  pub mix(mut self)(): void {
+    for (let int i = 0; i < self.a.size; i++) {
+      self.a[i].x = self.a[i].x + self.b[i].x;
+      self.b[i].y = self.a[i].y + i;
+    }
+    return;
+  }
+  pub sum(): int { return index_loops_cross(b: self.a, a: self.b) * 100 + index_loops_cross(self.a, self.b); }
+end
+fnc index_loops_cross(InvertedArray<Point> a, InvertedArray<Point> b): int {
+  let int sum = 0;
+  for (let int i = 0; i < a.size; i++) {
+    for (let int j = 0; j < b.size; j++) { set sum = sum + a[i].x * b[j].y; }
+  }
+  return sum;
+}
+fnc index_loops(): int {
+  const mut pair = new IndexLoopsTwo(); pair.fill(3); pair.mix();
+  const mut ps = new InvertedArray<Point>(); ps.push(5, 6);
+  for (let int i = 0; i < ps.size; i++) {
+    if (ps.size < 4) { ps.push(ps[i].x + 1, i); }
+    ps[i].y = ps[i].y + ps.size;
+  }
+  let int total = 0;
+  for (let int turn = 0; turn < 2; turn++) {
+    const mut fresh = new InvertedArray<Point>(); fresh.push(turn, 7);
+    for (let int i = 0; i < fresh.size; i++) { set total = total * 10 + fresh[i].x + fresh[i].y; }
+  }
+  return pair.sum() * 1000000 + ps[3].x * 10000 + ps[3].y * 100 + total;
+}
+fnc local_row(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); ps.push(10, 20);
+  let int t = 0;
+  if (ps.size == 2) { val Point p = ps[1]; p.shift(2); set t = p.x * 100; }
+  ps[0].x += 2;
+  return t + ps[0].x; }
+fnc inferred_generic_same<T>(T value, int n): int { return n; }
+fnc inferred_generic(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); return inferred_generic_same(ps[0], 7); }
+fnc missing1(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); return ps[1].x; }
+fnc missing2(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); return ps[0 - 1].x; }
+fnc missing3(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); ps[1].x = 4; return 0; }
+fnc missing4(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); ps.erase_swap(1); return 0; }
+fnc missing5(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); ps.set(1, new Point(1, 2)); return 0; }
+fnc missing6(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); val p = ps[1]; return 0; }
+fnc missing7(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); val p = ps.snapshot(1); return 0; }
+fnc missing8_touch(Point p): void { return; }
+fnc missing8(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); missing8_touch(ps[1]); return 0; }
+fnc missing9(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); ps.erase_swap(0); return ps.get(0, x); }
+fnc missing10(): int { const mut ps = new InvertedArray<Point>(); ps.push(1, 2); val n = 0 - ps.size; val q = InvertedArray<Point>.with_capacity(n); return 0; }
+define inverted class LambdasPoint as
+  pub let int x;
+  pub let int y;
+  pub constructor(int x, int y) { self.x = x; self.y = y; }
+  pub apply((fnc(int) => int) f): int { return f(self.x) + f(self.y); }
+  pub change(mut self)((fnc(int) => int) f): void { self.x = f(self.x); return; }
+  pub scaled(int by): int { val x = self.x; val g = |int n| -> n * by + x; return g(self.y); }
+  pub counted(): int { let mut int n = self.x; val g = || : int -> { set n <- n + 1; return n; }; return g() + g(); }
+end
+fnc lambdas_on(LambdasPoint p, (fnc(int) => int) f): int { return f(p.x); }
+fnc lambdas_move(mut LambdasPoint p, (fnc(int) => int) f): void { p.y = f(p.y); return; }
+fnc lambdas(): int { const mut ps = new InvertedArray<LambdasPoint>(); ps.push(new LambdasPoint(3, 4)); const mut q = new LambdasPoint(3, 4);
+ if (ps[0].apply(|int n| -> n * 2) != 14 || ps[0].scaled(10) != 43) { return 1; }
+ if (ps[0].counted() != 9 || q.counted() != 9) { return 2; }
+ ps[0].change(|int n| -> n * 10); lambdas_move(borrow! mut ps[0], |int n| -> n + 20);
+ return lambdas_on(ps[0], |int n| -> n + 1) * 100 + ps[0].y; }
+pub fnc main(): int { return methods(); }
