@@ -1,0 +1,38 @@
+// DESIGN PATTERN — pinned browser guest
+// Data transformation pipeline — Clean raw sensor readings, convert them to Celsius and average them. Faulty readings are dropped and counted.
+// Each stage is a small function with one job. The loop only connects the stages.
+// Expect 20. Try replacing `on 2 -> 999,` with `on 2 -> 86,` to get 22.
+
+// Raw readings in Fahrenheit. The sensor reports 999 when it fails.
+fnc raw(int index): int {
+  return match index over
+    on 0 -> 59,
+    on 1 -> 68,
+    on 2 -> 999,
+    on 3 -> 77,
+    on _ -> -500,
+  end;
+}
+fnc plausible(int fahrenheit): bool { return fahrenheit > -60 && fahrenheit < 140; }
+fnc celsius(int fahrenheit): int { return (fahrenheit - 32) * 5 / 9; }
+fnc average(int sum, int count): int {
+  if count <= 0 do return 0; fi
+  return sum / count;
+}
+
+pub fnc main(): int {
+  let int sum = 0;
+  let int kept = 0;
+  for (let index = 0; index < 5; index++) do
+    val reading = raw(index);
+    if plausible(reading) do
+      val degrees = celsius(reading);
+      stdio.println(degrees);
+      set sum <- sum + degrees;
+      set kept <- kept + 1;
+    else
+      stdio.println("dropped");
+    fi
+  done
+  return average(sum, kept);
+}

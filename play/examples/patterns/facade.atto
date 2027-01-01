@@ -1,0 +1,67 @@
+// DESIGN PATTERN — pinned browser guest
+// Facade — Place an order through one method that checks stock, prices the goods and picks a shipping rate.
+// The caller sees only Checkout. The warehouse, price list and courier stay behind it.
+// Expect 6300. Try replacing `place(Item.Lamp, 2)` with `place(Item.Lamp, 9)` to get 1500.
+
+define enum Item as
+  Lamp
+  Cable
+  Sofa
+end
+fnc item_name(Item item): string {
+  return match item over
+    on Item.Lamp -> "lamp",
+    on Item.Cable -> "cable",
+    on Item.Sofa -> "sofa",
+  end;
+}
+
+define class Warehouse as
+  pub stock(Item item): int {
+    return match item over
+      on Item.Lamp -> 5,
+      on Item.Cable -> 40,
+      on Item.Sofa -> 0,
+    end;
+  }
+end
+define class PriceList as
+  pub cents(Item item): int {
+    return match item over
+      on Item.Lamp -> 2400,
+      on Item.Cable -> 300,
+      on Item.Sofa -> 45000,
+    end;
+  }
+end
+define class Courier as
+  pub fee(int goods): int {
+    if goods >= 3000 do return 0; fi
+    return 300;
+  }
+end
+
+define class Checkout as
+  pub place(Item item, int count): int {
+    val warehouse = new Warehouse();
+    if warehouse.stock(item) < count do
+      stdio.println(item_name(item) + ": not enough stock");
+      return 0;
+    fi
+    val prices = new PriceList();
+    val courier = new Courier();
+    val goods = prices.cents(item) * count;
+    val fee = courier.fee(goods);
+    stdio.print(item_name(item) + ": goods ");
+    stdio.print(goods);
+    stdio.print(", shipping ");
+    stdio.println(fee);
+    return goods + fee;
+  }
+end
+
+pub fnc main(): int {
+  val checkout = new Checkout();
+  // Four cables cost 1200 and are too cheap for free shipping.
+  return checkout.place(Item.Lamp, 2) + checkout.place(Item.Cable, 4) + checkout.place(Item.Sofa, 1);
+}

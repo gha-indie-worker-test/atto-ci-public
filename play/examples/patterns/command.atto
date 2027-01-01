@@ -1,0 +1,41 @@
+// DESIGN PATTERN — pinned browser guest
+// Command — Run three account commands and undo them in reverse order. A refused withdrawal is never undone.
+// Each command stores its amount and knows its own inverse. The call stack serves as the undo history.
+// Expect 100. Try replacing `run(0, 100)` with `run(0, 600)` to get 600.
+
+define class Transfer as
+  final int amount;
+  constructor(int amount) { self.amount = amount; }
+  pub allowed(int balance): bool { return balance + self.amount >= 0; }
+  pub execute(int balance): int { return balance + self.amount; }
+  pub undo(int balance): int { return balance - self.amount; }
+end
+
+fnc amount(int step): int {
+  return match step over
+    on 0 -> 50,
+    on 1 -> -500,
+    on _ -> -30,
+  end;
+}
+fnc log(string action, int balance): void {
+  stdio.print(action);
+  stdio.println(balance);
+}
+
+fnc run(int step, int balance): int {
+  if step eq 3 do return balance; fi
+  val command = new Transfer(amount(step));
+  if !command.allowed(balance) do
+    log("refused, still ", balance);
+    return run(step + 1, balance);
+  fi
+  val posted = command.execute(balance);
+  log("balance ", posted);
+  // Everything that ran after this command is undone before it is.
+  val restored = command.undo(run(step + 1, posted));
+  log("undo to ", restored);
+  return restored;
+}
+
+pub fnc main(): int { return run(0, 100); }

@@ -1,0 +1,51 @@
+// DESIGN PATTERN — pinned browser guest
+// Publish / subscribe — Route shop messages by topic to billing, a warehouse and an audit log. A message without a subscriber is reported.
+// Publishers name a topic and never a receiver. This model delivers synchronously.
+// Expect 5. Try replacing `on 2 -> Topic.Refunded` with `on 2 -> Topic.Ordered` to get 6.
+
+define enum Topic as
+  Ordered
+  Refunded
+  Viewed
+end
+
+fnc billing(Topic topic): bool { return topic eq Topic.Ordered || topic eq Topic.Refunded; }
+fnc warehouse(Topic topic): bool { return topic eq Topic.Ordered; }
+fnc audit(Topic topic): bool { return topic neq Topic.Viewed; }
+
+fnc topic_name(Topic topic): string {
+  return match topic over
+    on Topic.Ordered -> "ordered",
+    on Topic.Refunded -> "refunded",
+    on Topic.Viewed -> "viewed",
+  end;
+}
+fnc deliver(bool subscribed, string receiver): int {
+  if !subscribed do return 0; fi
+  stdio.println("  to " + receiver);
+  return 1;
+}
+fnc publish(Topic topic): int {
+  stdio.println(topic_name(topic));
+  val delivered = deliver(billing(topic), "billing")
+    + deliver(warehouse(topic), "warehouse")
+    + deliver(audit(topic), "audit");
+  if delivered eq 0 do stdio.println("  no subscriber"); fi
+  return delivered;
+}
+fnc message(int index): Topic {
+  return match index over
+    on 0 -> Topic.Ordered,
+    on 1 -> Topic.Viewed,
+    on 2 -> Topic.Refunded,
+    on _ -> Topic.Viewed,
+  end;
+}
+
+pub fnc main(): int {
+  let int delivered = 0;
+  for (let index = 0; index < 3; index++) do
+    set delivered <- delivered + publish(message(index));
+  done
+  return delivered;
+}

@@ -1,0 +1,29 @@
+// A paused worker can wake up after its lease moved on. The store rejects its older token.
+// Expect 70. Try replacing `late_token = 1` with `late_token = 3` to get 10.
+// Distributed systems • fencing token
+define class Store as
+  pub let int value = 0;
+  pub let int newest = 0;
+end
+
+fnc accepts(int newest, int token): bool { return token >= newest; }
+
+pub fnc main(): int {
+  val late_token = 1;
+  let mut store = new Store();
+  // Worker 2 holds the current lease and writes first.
+  if accepts(store.newest, 2) do
+    store.newest = 2;
+    store.value = 70;
+    stdio.println("token 2 stored");
+  fi
+  // Worker 1 resumes and tries to write the balance it read earlier.
+  if accepts(store.newest, late_token) do
+    store.newest = late_token;
+    store.value = 10;
+    stdio.println("late write stored");
+  else
+    stdio.println("late write rejected");
+  fi
+  return store.value;
+}

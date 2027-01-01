@@ -1,0 +1,25 @@
+// WebSocket stores short lengths in the header itself. Longer payloads add two or eight bytes.
+// Expect 8. Try replacing `payload = 5000` with `payload = 70000` to get 14.
+// Wire formats • WebSocket header
+fnc length_marker(int payload): int {
+  if payload <= 125 do return payload; fi
+  if payload <= 65535 do return 126; fi
+  return 127;
+}
+
+fnc header_bytes(int payload, bool masked): int {
+  let bytes = 2;
+  val marker = length_marker(payload);
+  if marker eq 126 do set bytes <- bytes + 2; fi
+  if marker eq 127 do set bytes <- bytes + 8; fi
+  // Browsers must mask what they send, which adds a four-byte key.
+  if masked do set bytes <- bytes + 4; fi
+  return bytes;
+}
+
+pub fnc main(): int {
+  val payload = 5000;
+  stdio.println(length_marker(payload));
+  stdio.println(header_bytes(payload, false));
+  return header_bytes(payload, true);
+}

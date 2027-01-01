@@ -1,0 +1,89 @@
+// DESIGN PATTERN — pinned browser guest
+// Interpreter — Walk the syntax tree of a pricing formula. One pass prints it and another evaluates it.
+// Each node is a number in a small table of kinds and children. Evaluation recurses into the children first.
+// Expect 25. Try replacing `people = 2` with `people = 5` to get 10.
+
+define enum Kind as
+  Variable
+  Add
+  Multiply
+  Divide
+end
+
+// Node 0 is the root of (price * quantity + shipping) / people.
+fnc kind(int node): Kind {
+  return match node over
+    on 0 -> Kind.Divide,
+    on 1 -> Kind.Add,
+    on 2 -> Kind.Multiply,
+    on _ -> Kind.Variable,
+  end;
+}
+fnc left(int node): int {
+  return match node over
+    on 0 -> 1,
+    on 1 -> 2,
+    on _ -> 3,
+  end;
+}
+fnc right(int node): int {
+  return match node over
+    on 0 -> 6,
+    on 1 -> 5,
+    on _ -> 4,
+  end;
+}
+fnc variable(int node): string {
+  return match node over
+    on 3 -> "price",
+    on 4 -> "quantity",
+    on 5 -> "shipping",
+    on _ -> "people",
+  end;
+}
+
+fnc symbol(Kind kind): string {
+  return match kind over
+    on Kind.Variable -> "",
+    on Kind.Add -> " + ",
+    on Kind.Multiply -> " * ",
+    on Kind.Divide -> " / ",
+  end;
+}
+
+fnc show(int node): string {
+  if kind(node) eq Kind.Variable do return variable(node); fi
+  return "(" + show(left(node)) + symbol(kind(node)) + show(right(node)) + ")";
+}
+
+fnc divide(int total, int people): int {
+  if people <= 0 do return -1; fi
+  return total / people;
+}
+
+fnc evaluate(int node, int people): int {
+  if kind(node) eq Kind.Variable do
+    return match node over
+      on 3 -> 12,
+      on 4 -> 3,
+      on 5 -> 14,
+      on _ -> people,
+    end;
+  fi
+  val a = evaluate(left(node), people);
+  val b = evaluate(right(node), people);
+  if kind(node) eq Kind.Add do return a + b; fi
+  if kind(node) eq Kind.Multiply do return a * b; fi
+  if b <= 0 do stdio.println("error: nobody to split the bill"); fi
+  return divide(a, b);
+}
+
+pub fnc main(): int {
+  val people = 2;
+  stdio.println(show(0));
+  val share = evaluate(0, people);
+  stdio.println(share);
+  // The same tree with nobody at the table reports an error.
+  guard evaluate(0, 0) eq -1 { return -2; }
+  return share;
+}

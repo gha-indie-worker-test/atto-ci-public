@@ -1,0 +1,30 @@
+// Two running sums detect swapped bytes, which one plain sum cannot.
+// Expect 1. Try replacing `second = 7` with `second = 3` to get 0.
+// Wire formats • Fletcher checksum
+fnc plain(int a, int b, int c): int {
+  return Integer.mod(a + b + c, 255);
+}
+
+fnc fletcher(int a, int b, int c): int {
+  let low = 0;
+  let high = 0;
+  for (let i = 0; i < 3; i++) do
+    let byte = c;
+    if i eq 0 do set byte <- a; fi
+    if i eq 1 do set byte <- b; fi
+    set low <- Integer.mod(low + byte, 255);
+    set high <- Integer.mod(high + low, 255);
+  done
+  return high * 256 + low;
+}
+
+pub fnc main(): int {
+  val first = 3;
+  val second = 7;
+  // Compare a packet with a copy whose first two bytes were swapped.
+  if plain(first, second, 9) != plain(second, first, 9) do return -1; fi
+  stdio.println(fletcher(first, second, 9));
+  stdio.println(fletcher(second, first, 9));
+  if fletcher(first, second, 9) != fletcher(second, first, 9) do return 1; fi
+  return 0;
+}

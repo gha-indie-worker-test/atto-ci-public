@@ -1,0 +1,48 @@
+// DESIGN PATTERN — pinned browser guest
+// Template Method — Print one stock report as plain text and as a Markdown table. The base class owns the order of the steps.
+// Subclasses override only the heading and row steps. They cannot skip an item or miscount.
+// Expect 2. Try replacing `item eq 1` with `item neq 1` to get 1.
+
+define class Report as
+  pub heading(): string { return "STOCK REPORT"; }
+  pub row(string name, string status): string { return name + ": " + status; }
+
+  // The fixed algorithm: heading, one row per item, then the count of missing items.
+  pub publish(int items): int {
+    stdio.println(self.heading());
+    let int missing = 0;
+    for (let item = 0; item < items; item++) do
+      if in_stock(item) do
+        stdio.println(self.row(item_name(item), "in stock"));
+      else
+        stdio.println(self.row(item_name(item), "sold out"));
+        set missing <- missing + 1;
+      fi
+    done
+    return missing;
+  }
+end
+define class Markdown extends Report as
+  pub override heading(): string { return "| Item | Status |"; }
+  pub override row(string name, string status): string {
+    return "| " + name + " | " + status + " |";
+  }
+end
+
+fnc item_name(int item): string {
+  return match item over
+    on 0 -> "tea",
+    on 1 -> "coffee",
+    on _ -> "sugar",
+  end;
+}
+fnc in_stock(int item): bool { return item eq 1; }
+
+pub fnc main(): int {
+  val plain = new Report();
+  val table = new Markdown();
+  val missing = plain.publish(3);
+  // Both formats must agree on the facts.
+  guard table.publish(3) eq missing { return -1; }
+  return missing;
+}

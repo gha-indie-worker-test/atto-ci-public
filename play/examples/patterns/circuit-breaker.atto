@@ -1,0 +1,33 @@
+// DESIGN PATTERN — pinned browser guest
+// Circuit breaker — Stop calling a failing service after three errors in a row. Probe it once after a pause and close again when it recovers.
+// Each tick is one request. While the breaker is open, requests fail fast and never reach the service.
+// Expect 7. Try replacing `val threshold = 3` with `val threshold = 9` to get 9.
+
+// The service is down from tick 1 to tick 5.
+fnc service(int tick): bool { return tick < 1 || tick > 5; }
+
+pub fnc main(): int {
+  val threshold = 3;
+  val pause = 2;
+  let int failures = 0;
+  let int retry_at = 0;
+  let int calls = 0;
+  for (let tick = 0; tick < 9; tick++) do
+    stdio.print(tick);
+    if failures >= threshold && tick < retry_at do
+      stdio.println(" open: rejected");
+    else
+      set calls <- calls + 1;
+      if service(tick) do
+        stdio.println(" ok");
+        set failures <- 0;
+      else
+        stdio.println(" error");
+        set failures <- failures + 1;
+        set retry_at <- tick + pause;
+      fi
+    fi
+  done
+  // Calls that reached the service.
+  return calls;
+}

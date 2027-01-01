@@ -1,0 +1,56 @@
+// DESIGN PATTERN — pinned browser guest
+// Visitor — Run two separate reports over the same basket. The basket items know nothing about prices or parcels.
+// A new report is a new visitor. Each one must handle every kind of item or it does not compile.
+// Expect 1790. Try replacing `on Item.Lamp -> 900` with `on Item.Lamp -> 700` to get 1590.
+
+define enum Item as
+  Book
+  Lamp
+  Card
+end
+define interface Visitor as
+  mtd visit(Item item): int;
+end
+define class PriceReport implements Visitor as
+  pub visit(Item item): int {
+    return match item over
+      on Item.Book -> 640,
+      on Item.Lamp -> 900,
+      on Item.Card -> 250,
+    end;
+  }
+end
+define class ParcelReport implements Visitor as
+  pub visit(Item item): int {
+    return match item over
+      on Item.Book -> 400,
+      on Item.Lamp -> 2100,
+      on Item.Card -> 10,
+    end;
+  }
+end
+fnc item_at(int index): Item {
+  return match index over
+    on 0 -> Item.Book,
+    on 1 -> Item.Lamp,
+    on _ -> Item.Card,
+  end;
+}
+
+pub fnc main(): int {
+  val prices = new PriceReport();
+  val parcels = new ParcelReport();
+  let cents = 0;
+  let grams = 0;
+  let index = 0;
+  while index < 3 do
+    set cents <- cents + prices.visit(item_at(index));
+    set grams <- grams + parcels.visit(item_at(index));
+    set index <- index + 1;
+  done
+  stdio.print("price in cents: ");
+  stdio.println(cents);
+  stdio.print("weight in grams: ");
+  stdio.println(grams);
+  return cents;
+}

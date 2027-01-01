@@ -1,0 +1,37 @@
+// Send more traffic to a new version only when evidence allows it. Missing evidence rolls back.
+// Expect 3. Try replacing `failures = 0` with `failures = 2` to get 0.
+// Deployment • canary rollout
+define enum Decision as
+  Hold
+  Advance
+  Rollback
+end
+
+// Failure beats success, and enough evidence beats the deadline.
+fnc decide(int failures, int samples, int elapsed): Decision {
+  if failures > 1 do return Decision.Rollback; fi
+  if samples >= 100 do return Decision.Advance; fi
+  if elapsed >= 30 do return Decision.Rollback; fi
+  return Decision.Hold;
+}
+
+pub fnc main(): int {
+  val failures = 0;
+  let steps = 0;
+  let percent = 1;
+  for (let tick = 1; tick <= 12; tick++) do
+    // Forty successful requests arrive on every tick of a step.
+    val decision = decide(failures, Integer.mod(tick, 4) * 40, tick);
+    if decision eq Decision.Rollback do
+      stdio.println("rollback");
+      return 0;
+    fi
+    if decision eq Decision.Advance do
+      set steps <- steps + 1;
+      set percent <- percent * 5;
+      if percent > 100 do set percent <- 100; fi
+      stdio.println(percent);
+    fi
+  done
+  return steps;
+}

@@ -1,0 +1,32 @@
+// DESIGN PATTERN — pinned browser guest
+// Observer — per-call subscribers — Tell price watchers about each new price. Every watcher decides alone whether to buy.
+// The subject takes its subscribers as arguments, so nobody has to unsubscribe later.
+// Expect 3. Try replacing `new Watcher("Ben", 30)` with `new Watcher("Ben", 40)` to get 4.
+
+define class Watcher as
+  final string name;
+  final int limit;
+  constructor(string name, int limit) { self.name = name; self.limit = limit; }
+  pub price_changed(int price): int {
+    if price > self.limit do return 0; fi
+    stdio.println("  " + self.name + " buys");
+    return 1;
+  }
+end
+define class Ticker as
+  pub publish(int price, Watcher first, Watcher second): int {
+    stdio.print("price is now ");
+    stdio.println(price);
+    return first.price_changed(price) + second.price_changed(price);
+  }
+end
+
+pub fnc main(): int {
+  val ticker = new Ticker();
+  val ana = new Watcher("Ana", 40);
+  val ben = new Watcher("Ben", 30);
+  // Passing an object moves it, so all but the last call pass a copy.
+  return ticker.publish(52, copy!! ana, copy!! ben)
+    + ticker.publish(38, copy!! ana, copy!! ben)
+    + ticker.publish(24, ana, ben);
+}

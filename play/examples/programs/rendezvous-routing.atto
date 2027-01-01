@@ -1,0 +1,32 @@
+// Score every node for a key and pick the highest. Removing a node moves only the keys it held.
+// Expect 7. Try replacing `removed = 3` with `removed = 9` to get 0.
+// Distributed systems • rendezvous routing
+fnc score(int key, int node): int {
+  return Integer.mod((key * 31 + node * 17 + 7) * 48271, 65521);
+}
+
+fnc route(int key, int removed): int {
+  let best = -1;
+  let owner = -1;
+  for (let node = 0; node < 4; node++) do
+    val points = score(key, node);
+    if node != removed && points > best do
+      set best <- points;
+      set owner <- node;
+    fi
+  done
+  return owner;
+}
+
+pub fnc main(): int {
+  val removed = 3;
+  let moved = 0;
+  for (let key = 0; key < 16; key++) do
+    val before = route(key, -1);
+    val after = route(key, removed);
+    if before != after do set moved <- moved + 1; fi
+    // A key may move only when its own node went away.
+    if before != after && before != removed do return -1; fi
+  done
+  return moved;
+}

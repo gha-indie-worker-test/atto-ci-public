@@ -1,0 +1,19 @@
+// SYNTAX PREVIEW — NOT browser-lowered. Race a work queue against cancellation.
+// A winning read supplies the job size. Cancellation wins with a distinct result.
+// The losing read must release its registration without consuming an item.
+pub susp fnc nextJob(Channel<int> queue, Channel<bool> cancelled): int {
+  return await select<int> {
+    when readch queue: int size -> size,
+    when readch cancelled: bool signal -> -1
+  };
+}
+
+pub susp fnc main(): Result<int, IoError> using io, suspend {
+  val queue = new Channel<int>(1)?;
+  val cancelled = new Channel<bool>(1)?;
+  // Replace the send with (cancelled << true)? to exercise cancellation.
+  (queue << 12)?;
+  return Ok(nextJob(queue, cancelled));
+}
+// INVALID: consuming both channel items after selecting one winner.
+// INVALID: leaving a pending registration alive after cancellation.

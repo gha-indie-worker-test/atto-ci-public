@@ -1,0 +1,31 @@
+// UTF-8 uses one to four bytes per character. Surrogates and values past 1114111 are not characters.
+// Expect 10. Try replacing `rocket = 128640` with `rocket = 55296` to get -1.
+// Text • UTF-8 width
+fnc utf8_width(int scalar): Result<int, string> {
+  if scalar < 0 || scalar > 1114111 do return Err("out of range"); fi
+  if scalar >= 55296 && scalar <= 57343 do return Err("surrogate"); fi
+  if scalar < 128 do return Ok(1); fi
+  if scalar < 2048 do return Ok(2); fi
+  if scalar < 65536 do return Ok(3); fi
+  return Ok(4);
+}
+
+fnc total(int rocket): Result<int, string> {
+  // Letter A, e with an acute accent, the euro sign, then a rocket.
+  val letter: int = utf8_width(65)?;
+  val accent: int = utf8_width(233)?;
+  val euro: int = utf8_width(8364)?;
+  val last: int = utf8_width(rocket)?;
+  return Ok(letter + accent + euro + last);
+}
+
+pub fnc main(): int {
+  val rocket = 128640;
+  match total(rocket) over
+    on Ok(bytes) -> { return bytes; }
+    on Err(message) -> {
+      stdio.println(message);
+      return -1;
+    }
+  end
+}

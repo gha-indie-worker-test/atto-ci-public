@@ -1,0 +1,32 @@
+// DESIGN PATTERN — pinned browser guest
+// Command — concrete receiver — Post deposits as objects that can run and undo themselves, then take the last one back.
+// Each command stores what it needs. The account code runs or reverses it without knowing the amount.
+// Expect 54. Try replacing `new Deposit(12)` with `new Deposit(8)` to get 50.
+
+define interface Command as
+  mtd execute(int balance): int;
+  mtd undo(int balance): int;
+end
+define class Deposit implements Command as
+  final int amount;
+  constructor(int amount) { self.amount = amount; }
+  pub execute(int balance): int { return balance + self.amount; }
+  pub undo(int balance): int { return balance - self.amount; }
+end
+
+fnc show(string step, int balance): int {
+  stdio.print(step + ": ");
+  stdio.println(balance);
+  return balance;
+}
+fnc post(Deposit command, int balance): int { return show("post", command.execute(balance)); }
+fnc take_back(Deposit command, int balance): int { return show("undo", command.undo(balance)); }
+
+pub fnc main(): int {
+  val wages = new Deposit(12);
+  val mistake = new Deposit(500);
+  val opening = show("open", 42);
+  val paid = post(wages, opening);
+  val wrong = post(copy!! mistake, paid);
+  return take_back(mistake, wrong);
+}

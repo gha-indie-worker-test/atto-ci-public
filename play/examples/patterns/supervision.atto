@@ -1,0 +1,35 @@
+// DESIGN PATTERN — pinned browser guest
+// Supervision / restart policy — Restart a crashed worker, but give up when it crashes three times within ten seconds. Isolated crashes are tolerated.
+// The supervisor counts recent crashes instead of all crashes. A slow leak and a crash loop get different answers.
+// Expect 31. Try replacing `val window = 10` with `val window = 4` to get -1.
+
+// Seconds at which the worker crashes.
+fnc crash(int index): int {
+  return match index over
+    on 0 -> 5,
+    on 1 -> 14,
+    on 2 -> 25,
+    on 3 -> 28,
+    on _ -> 31,
+  end;
+}
+
+// Returns the time of giving up, or -1 when the worker survives.
+fnc supervise(int window): int {
+  for (let index = 0; index < 5; index++) do
+    stdio.print("crash at ");
+    stdio.print(crash(index));
+    // Give up when this crash and the two before it fall inside the window.
+    if index >= 2 && crash(index) - crash(index - 2) <= window do
+      stdio.println(": giving up");
+      return crash(index);
+    fi
+    stdio.println(": restarted");
+  done
+  return -1;
+}
+
+pub fnc main(): int {
+  val window = 10;
+  return supervise(window);
+}

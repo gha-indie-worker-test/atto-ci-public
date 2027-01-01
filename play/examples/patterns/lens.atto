@@ -1,0 +1,45 @@
+// DESIGN PATTERN — pinned browser guest
+// Lens — Move a window by reading and replacing one field while the rest of the window stays as it was.
+// A getter and a setter for the same field make a pair. Code that uses them needs no other field.
+// Expect 45. Try replacing `moved(copy!! window, 25)` with `moved(copy!! window, 60)` to get 80.
+
+define class Window as
+  pub final int x;
+  pub final int width;
+  pub final int height;
+  constructor(int x, int width, int height) {
+    self.x = x;
+    self.width = width;
+    self.height = height;
+  }
+end
+
+// The lens on x.
+fnc get_x(Window window): int { return window.x; }
+fnc set_x(Window window, int x): Window {
+  return new Window(x, window.width, window.height);
+}
+// Built from the lens alone.
+fnc moved(Window window, int by): Window {
+  val x = get_x(copy!! window);
+  return set_x(window, x + by);
+}
+
+fnc show(string label, Window window): void {
+  stdio.print(label + ": x ");
+  stdio.print(window.x);
+  stdio.print(", size ");
+  stdio.print(window.width);
+  stdio.print(" by ");
+  stdio.println(window.height);
+  return;
+}
+
+pub fnc main(): int {
+  val window = new Window(20, 640, 480);
+  val after = moved(copy!! window, 25);
+  show("before", copy!! window);
+  show("after", copy!! after);
+  guard after.width eq window.width { return -1; }
+  return get_x(after);
+}

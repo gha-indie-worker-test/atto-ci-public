@@ -1,0 +1,42 @@
+// DESIGN PATTERN — pinned browser guest
+// Strategy — Price each basket with two discount rules and charge the cheaper one. A voucher below its minimum spend changes nothing.
+// Both rules answer the same question, so checkout compares them without knowing how they work.
+// Expect 3400. Try replacing `Voucher(500, 2000)` with `Voucher(500, 5000)` to get 3600.
+
+define interface Discount as
+  mtd price(int cents): int;
+end
+define class Percent implements Discount as
+  final int percent;
+  constructor(int percent) { self.percent = percent; }
+  pub price(int cents): int { return cents - cents * self.percent / 100; }
+end
+define class Voucher implements Discount as
+  final int value;
+  final int minimum;
+  constructor(int value, int minimum) { self.value = value; self.minimum = minimum; }
+  pub price(int cents): int {
+    if cents < self.minimum do return cents; fi
+    return cents - self.value;
+  }
+end
+
+fnc checkout(int cents): int {
+  val percent = new Percent(10);
+  val voucher = new Voucher(500, 2000);
+  val reduced = percent.price(cents);
+  val redeemed = voucher.price(cents);
+  if redeemed < reduced do
+    stdio.println("voucher wins");
+    stdio.println(redeemed);
+    return redeemed;
+  fi
+  stdio.println("percentage wins");
+  stdio.println(reduced);
+  return reduced;
+}
+
+pub fnc main(): int {
+  // The small basket misses the voucher's minimum spend.
+  return checkout(1000) + checkout(3000);
+}

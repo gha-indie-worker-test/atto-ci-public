@@ -1,0 +1,35 @@
+// A bucket holds a limited number of tokens. Bursts are allowed until it runs dry.
+// Expect 6. Try replacing `refill = 1` with `refill = 2` to get 8.
+// Rate limiting • token bucket
+define state container Bucket as
+  state {
+    let int tokens: 4;
+  }
+
+  pub add(int amount): void {
+    handle_state(critical-write |s| -> {
+      s.tokens = s.tokens + amount;
+    });
+  }
+
+  pub available(): int {
+    return handle_state(critical-read |s| -> s.tokens);
+  }
+end
+
+pub fnc main(): int {
+  val refill = 1;
+  val bucket = new Bucket();
+  let accepted = 0;
+  // Three ticks, each with four requests. Refill once at the start of later ticks.
+  for (let tick = 0; tick < 3; tick++) do
+    if tick > 0 do bucket.add(refill); fi
+    for (let request = 0; request < 4; request++) do
+      if bucket.available() > 0 do
+        bucket.add(-1);
+        set accepted <- accepted + 1;
+      fi
+    done
+  done
+  return accepted;
+}

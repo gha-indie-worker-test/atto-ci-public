@@ -1,0 +1,34 @@
+// DESIGN PATTERN — pinned browser guest
+// CQRS — Book seats through commands that can be refused, and read occupancy through queries that change nothing.
+// Commands return the new state. Queries only calculate from it, so a page can call them as often as it likes.
+// Expect 90. Try replacing `book(second, 4)` with `book(second, 1)` to get 75.
+
+fnc capacity(): int { return 20; }
+
+// Commands
+fnc book(int taken, int seats): int {
+  if seats <= 0 || taken + seats > capacity() do
+    stdio.println("booking refused");
+    return taken;
+  fi
+  stdio.println("booking accepted");
+  return taken + seats;
+}
+
+// Queries
+fnc occupancy(int taken): int { return taken * 100 / 20; }
+fnc notice(int taken): string {
+  if taken eq capacity() do return "sold out"; fi
+  if occupancy(taken) >= 80 do return "almost full"; fi
+  return "seats available";
+}
+
+pub fnc main(): int {
+  val first = book(0, 14);
+  stdio.println(notice(first));
+  // Seven more seats do not fit, so the state stays the same.
+  val second = book(first, 7);
+  val third = book(second, 4);
+  stdio.println(notice(third));
+  return occupancy(third);
+}

@@ -1,0 +1,55 @@
+// DESIGN PATTERN — pinned browser guest
+// Observer — Publish cold-room temperatures to a display and an alarm. The alarm reacts only when a reading crosses its limit.
+// The room announces every change once. Each observer decides for itself what matters.
+// Expect 2. Try replacing `Alarm(8)` with `Alarm(12)` to get 0.
+
+define interface Observer as
+  mtd changed(int before, int now): int;
+end
+define class Display implements Observer as
+  pub changed(int before, int now): int {
+    stdio.print("display ");
+    stdio.println(now);
+    return 0;
+  }
+end
+define class Alarm implements Observer as
+  final int limit;
+  constructor(int limit) { self.limit = limit; }
+  // Staying above the limit is not news. Only a crossing is.
+  pub changed(int before, int now): int {
+    if before <= self.limit && now > self.limit do
+      stdio.println("alarm: too warm");
+      return 1;
+    fi
+    if before > self.limit && now <= self.limit do stdio.println("alarm: recovered"); fi
+    return 0;
+  }
+end
+define class ColdRoom as
+  pub publish(int before, int now, Display display, Alarm alarm): int {
+    // An unchanged reading notifies nobody.
+    if before eq now do return 0; fi
+    return display.changed(before, now) + alarm.changed(before, now);
+  }
+end
+
+fnc reading(int minute): int {
+  return match minute over
+    on 0 -> 4,
+    on 1 -> 9,
+    on 2 -> 11,
+    on 3 -> 11,
+    on 4 -> 6,
+    on _ -> 10,
+  end;
+}
+
+pub fnc main(): int {
+  val room = new ColdRoom();
+  let int alarms = 0;
+  for (let minute = 1; minute <= 5; minute++) do
+    set alarms <- alarms + room.publish(reading(minute - 1), reading(minute), new Display(), new Alarm(8));
+  done
+  return alarms;
+}

@@ -1,0 +1,41 @@
+// DESIGN PATTERN — pinned browser guest
+// Monad (Option bind) — Look up a customer, their account and its credit limit. The first missing link ends the chain.
+// Each lookup needs the result of the one before. The ? operator passes a missing value on without nested checks.
+// Expect 500. Try replacing `credit(1)` with `credit(2)` to get 0.
+
+fnc account(int customer): Option<int> {
+  return match customer over
+    on 1 -> Some(71),
+    on 2 -> Some(72),
+    on _ -> None,
+  end;
+}
+fnc limit(int account_id): Option<int> {
+  if account_id eq 71 do return Some(500); fi
+  return None;
+}
+fnc credit(int customer): Option<int> {
+  val account_id: int = account(customer)?;
+  stdio.print("account ");
+  stdio.println(account_id);
+  val amount: int = limit(account_id)?;
+  return Some(amount);
+}
+fnc shown(Option<int> amount): int {
+  match amount over
+    on Some(value) -> {
+      stdio.println("credit approved");
+      return value;
+    }
+    on None -> {
+      stdio.println("no credit");
+      return 0;
+    }
+  end
+}
+
+pub fnc main(): int {
+  // Customer 9 is unknown, so no account is looked up.
+  guard shown(credit(9)) eq 0 { return -1; }
+  return shown(credit(1));
+}

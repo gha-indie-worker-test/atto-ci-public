@@ -1,0 +1,44 @@
+// DESIGN PATTERN — pinned browser guest
+// Entity component system (ECS) — Move three game entities and remove the one that leaves the field. A wall has a position but no speed.
+// Systems work on components and never ask what kind of entity they belong to.
+// Expect 2. Try replacing `val field = 20;` with `val field = 50;` to get 3.
+
+// Components are looked up by entity number.
+fnc start(int entity): int {
+  return match entity over
+    on 0 -> 5,
+    on 1 -> 12,
+    on _ -> 9,
+  end;
+}
+fnc has_speed(int entity): bool { return entity neq 2; }
+fnc speed(int entity): int {
+  if entity eq 0 do return 3; fi
+  return 6;
+}
+
+// The movement system skips entities without a speed.
+fnc position(int entity, int tick): int {
+  if !has_speed(entity) do return start(entity); fi
+  return start(entity) + speed(entity) * tick;
+}
+// The bounds system needs only a position.
+fnc inside(int place, int field): bool { return place <= field; }
+
+pub fnc main(): int {
+  val field = 20;
+  let int alive = 0;
+  for (let entity = 0; entity < 3; entity++) do
+    val place = position(entity, 2);
+    stdio.print(entity);
+    stdio.print(" at ");
+    stdio.print(place);
+    if inside(place, field) do
+      stdio.println("");
+      set alive <- alive + 1;
+    else
+      stdio.println(" removed");
+    fi
+  done
+  return alive;
+}

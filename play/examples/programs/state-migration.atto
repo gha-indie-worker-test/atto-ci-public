@@ -1,0 +1,35 @@
+// Upgrade an actor's saved state in order. Each version knows only how to read the one before it.
+// Expect 1250. Try replacing `new CounterV1(12)` with `new CounterV1(3)` to get 350.
+// Deployment • state migration
+define class CounterV1 as
+  pub final int dollars;
+  constructor(int dollars) { self.dollars = dollars; }
+end
+
+define class CounterV2 as
+  pub final int cents;
+  constructor(int cents) { self.cents = cents; }
+end
+
+define class CounterV3 as
+  pub final int cents;
+  pub final int credit;
+  constructor(int cents, int credit) {
+    self.cents = cents;
+    self.credit = credit;
+  }
+  pub balance(): int { return self.cents + self.credit; }
+end
+
+fnc to_v2(int dollars): int { return dollars * 100; }
+
+pub fnc main(): int {
+  val first = new CounterV1(12);
+  val second = new CounterV2(to_v2(first.dollars));
+  // Version 3 adds a field, so the migration supplies its starting value.
+  val third = new CounterV3(second.cents, 50);
+  stdio.println(first.dollars);
+  stdio.println(second.cents);
+  stdio.println(third.balance());
+  return third.balance();
+}

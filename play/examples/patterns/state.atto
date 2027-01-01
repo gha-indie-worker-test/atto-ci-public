@@ -1,0 +1,76 @@
+// DESIGN PATTERN — pinned browser guest
+// State — Run an order through payment, shipping and cancellation. Illegal moves are refused and leave it unchanged.
+// The current state decides what each event means. All transitions live in one function.
+// Expect 3. Try replacing `Order.Pending, Event.Pay` with `Order.Pending, Event.Cancel` to get 4.
+
+define enum Order as
+  Pending
+  Paid
+  Shipped
+  Cancelled
+end
+define enum Event as
+  Pay
+  Ship
+  Cancel
+end
+
+fnc allowed(Order state, Event event): bool {
+  return match state over
+    on Order.Pending -> event eq Event.Pay || event eq Event.Cancel,
+    on Order.Paid -> event eq Event.Ship || event eq Event.Cancel,
+    on Order.Shipped -> false,
+    on Order.Cancelled -> false,
+  end;
+}
+fnc target(Event event): Order {
+  return match event over
+    on Event.Pay -> Order.Paid,
+    on Event.Ship -> Order.Shipped,
+    on Event.Cancel -> Order.Cancelled,
+  end;
+}
+fnc order_name(Order state): string {
+  return match state over
+    on Order.Pending -> "pending",
+    on Order.Paid -> "paid",
+    on Order.Shipped -> "shipped",
+    on Order.Cancelled -> "cancelled",
+  end;
+}
+fnc event_name(Event event): string {
+  return match event over
+    on Event.Pay -> "pay",
+    on Event.Ship -> "ship",
+    on Event.Cancel -> "cancel",
+  end;
+}
+
+fnc handle(Order state, Event event): Order {
+  val step = order_name(state) + " + " + event_name(event);
+  if !allowed(state, event) do
+    stdio.println(step + ": refused");
+    return state;
+  fi
+  val next = target(event);
+  stdio.println(step + " -> " + order_name(next));
+  return next;
+}
+fnc code(Order state): int {
+  return match state over
+    on Order.Pending -> 1,
+    on Order.Paid -> 2,
+    on Order.Shipped -> 3,
+    on Order.Cancelled -> 4,
+  end;
+}
+
+pub fnc main(): int {
+  // Shipping an unpaid order is refused, so the order stays pending.
+  val unpaid = handle(Order.Pending, Event.Ship);
+  guard unpaid eq Order.Pending { return -1; }
+  val paid = handle(Order.Pending, Event.Pay);
+  val shipped = handle(paid, Event.Ship);
+  // A parcel that has left the building cannot be cancelled.
+  return code(handle(shipped, Event.Cancel));
+}
