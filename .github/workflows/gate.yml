@@ -1,0 +1,74 @@
+name: net drain policy
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        suite: [upgrade-atto-deploy, upgrade-test-client, upgrade-8, upgrade-2, saved-deploy, saved-general, saved-image, shared-a, shared-b]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "c11266aaadb2bb11a948ae62b8e6f26f65ed4b83", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "2e677965aba8caf5232f912b3b69e871312660c7", path: client, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - name: Client
+        if: startsWith(matrix.suite, 'upgrade') && matrix.suite != 'upgrade-test-client'
+        run: cd client && cargo build --release --locked --workspace
+      - name: Upgrades (upgrade-atto-deploy)
+        if: matrix.suite == 'upgrade-atto-deploy'
+        run: |
+          export ATTO_DEPLOY="$PWD/client/target/release/atto-deploy"
+          bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/up"
+      - name: Upgrades (upgrade-test-client)
+        if: matrix.suite == 'upgrade-test-client'
+        run: |
+          export ATTO_DEPLOY=
+          bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/up"
+      - name: Upgrades (upgrade-8)
+        if: matrix.suite == 'upgrade-8'
+        run: |
+          export ATTO_DEPLOY="$PWD/client/target/release/atto-deploy"
+          export DOTNET_PROCESSOR_COUNT=8
+          bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/up"
+      - name: Upgrades (upgrade-2)
+        if: matrix.suite == 'upgrade-2'
+        run: |
+          export ATTO_DEPLOY="$PWD/client/target/release/atto-deploy"
+          export DOTNET_PROCESSOR_COUNT=2
+          bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/up"
+      - name: Saved actors (saved-deploy)
+        if: matrix.suite == 'saved-deploy'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+          bash ci/test-durable-deploy.sh
+      - name: Saved actors (saved-general)
+        if: matrix.suite == 'saved-general'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+          bash ci/test-durable-general-actors.sh
+      - name: Saved actors (saved-image)
+        if: matrix.suite == 'saved-image'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+          bash ci/test-actor-image.sh
+      - name: Shared programs
+        if: startsWith(matrix.suite, 'shared')
+        run: |
+          set -e
+          dotnet build compiler/Ores.Net.Compiler -c Release -o "$RUNNER_TEMP/compiler" --nologo -v q
+          dotnet build runtime/Ores.Net.Runtime.Http -c Release -o "$RUNNER_TEMP/runtime" --nologo -v q
+          all=$(for d in fixtures/*/pass; do basename "$(dirname "$d")"; done | grep -E "actor|task|cleanup|async|throw|try|stop")
+          half=${{ matrix.suite == 'shared-a' && '1' || '0' }}
+          suites=$(echo "$all" | awk -v h=$half 'NR % 2 == h')
+          echo $suites
+          bash ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" $suites
