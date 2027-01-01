@@ -1,0 +1,24 @@
+name: remb 52fb71ad
+on: {push: {branches: ["mirror/remb-52fb71ad"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.cranelift", SHA: "52fb71adad2a1b10f8ada4e4099a25e78a65e562"}
+jobs:
+  base:
+    strategy: {fail-fast: false, matrix: {backend: [cranelift, llvm]}}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env: {BACKEND: "${{ matrix.backend }}"}
+    steps:
+      - run: |
+          set -euo pipefail
+          get() { git init -q "$1"; git -C "$1" fetch -q --depth 1 "https://github.com/atto-lang/$2.git" "$3"; git -C "$1" checkout -q "$3"; test "$(git -C "$1" rev-parse HEAD)" = "$3"; }
+          get cranelift atto-source.cranelift 52fb71adad2a1b10f8ada4e4099a25e78a65e562
+          get llvm atto-source.llvm d58e788c800fc16f0f7d1cf2469f7c890d64ed91
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld libsqlite3-dev
+          export CC=clang CXX=clang++ CLANG=clang JOBS=4
+          if [ "$BACKEND" = cranelift ]; then
+            (cd cranelift && cargo build --locked --bin orescranelift); compiler=$PWD/cranelift/target/debug/orescranelift
+          else
+            (cd llvm/nominal-compiler && cargo build --locked); compiler=$(find "$PWD/llvm" -path '*/debug/atto-llvm' -type f | head -1)
+          fi
+          bash cranelift/tests/native_exception_control.sh "$BACKEND" "$compiler" "$PWD/llvm/scripts/build-native-source-cli.sh" "$PWD/work"
