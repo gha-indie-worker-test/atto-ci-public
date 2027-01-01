@@ -1,0 +1,34 @@
+name: actor heap stress 2e495470
+on: push
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        backend: [llvm, cranelift]
+        config: ["30 16 0", "30 1 0", "5 4 1", "5 4 thread"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-platform-conformance, ref: 2e495470e1f8a3a4bd9a6bf3b562b1316f471694, path: conf, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: e833d421f13c41ca9764ed80b5cf2ad0b3738264, path: llvm, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.backend == 'cranelift'
+        with: {repository: atto-lang/atto-source.cranelift, ref: a8dd8f4ca34e4bb384ae2307e4bba6639bd11408, path: cranelift, persist-credentials: false}
+      - name: compiler
+        run: |
+          set -euo pipefail
+          if [ ${{ matrix.backend }} = llvm ]; then cargo build --locked --release --manifest-path llvm/nominal-compiler/Cargo.toml 2>&1 | tail -2; cp llvm/nominal-compiler/target/release/atto-llvm compiler
+          else (cd cranelift && cargo build --locked --release --bin attoc-cranelift 2>&1 | tail -2); cp cranelift/target/release/attoc-cranelift compiler; fi
+      - name: runs
+        run: |
+          set +e; set -uo pipefail
+          nproc; clang --version | head -1
+          set -- ${{ matrix.config }}; echo "## rounds $1 carriers $2 sanitize $3"
+          node conf/fixtures/actor-heap-v1/run.mjs --jobs 2 --rounds $1 native.mjs ${{ matrix.backend }} ./compiler ./llvm $2 $3
+          r=$?; echo "suite exit $r"; [ $r = 0 ] || [ $r = 2 ]
