@@ -1,62 +1,29 @@
-name: llvm ctest, stack vs main
+name: cranelift cargo tests, branch vs main
 on:
   push:
-    branches: ["mirror/llvm-adopt"]
+    branches: ["mirror/cranelift-adopt"]
 permissions:
   contents: read
 jobs:
-  suite:
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        side: [branch, main]
-        shard: [1, 2, 3]
         include:
-          - { side: branch, ref: a3e5e84d8ab1f11c843db2e5fcd817c84a97a9a5 }
-          - { side: main, ref: efd562aeb2843d3591554ad9515d4a80dda7719a }
+          - { side: branch, ref: 9e298008d972dd8f02f6db1b99196a7a357718d2 }
+          - { side: main, ref: 92b1fdd484e7902692c87a592e4431df42ac5ffe }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.llvm
-          ref: ${{ matrix.ref }}
-          persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3
-      - name: Build and run this shard
-        shell: bash
+        with: { repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - shell: bash
         run: |
-          set +e -uo pipefail
+          set -uo pipefail
           test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
-          mkdir -p out
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > out/configure.log 2>&1 || { tail -40 out/configure.log; exit 1; }
-          cmake --build build --parallel 4 > out/build.log 2>&1 || { grep -E "error|Error" out/build.log | head -40; exit 1; }
-          ctest --test-dir build -I ${{ matrix.shard }},,3 --timeout 240 --parallel 4 --output-on-failure --output-junit "$PWD/out/junit.xml" > out/ctest.log 2>&1
-          echo "ctest=$?" | tee out/rc
-          grep -E "tests passed|tests failed" out/ctest.log
-          perl -0ne 'while(/<testcase name="([^"]*)"[^>]*status="([^"]*)"/g){print "$1\t$2\n"}' out/junit.xml | LC_ALL=C sort > out/tests.tsv
-          cut -f2 out/tests.tsv | sort | uniq -c
-          exit "$(sed s/ctest=// out/rc)"
+          cargo test --locked --all-targets --no-fail-fast > log.txt 2>&1; rc=$?
+          grep -E "^test .* \.\.\. " log.txt | sort > tests.txt
+          grep -cE "ok$" tests.txt; grep -E "FAILED" tests.txt; grep -E "^error" log.txt | head; exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
-        with:
-          name: ${{ matrix.side }}-${{ matrix.shard }}
-          path: out/
-          retention-days: 3
-
-  rust:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: a3e5e84d8ab1f11c843db2e5fcd817c84a97a9a5, persist-credentials: false }
-      - run: |
-          test "$(git rev-parse HEAD)" = a3e5e84d8ab1f11c843db2e5fcd817c84a97a9a5
-          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev z3
-          rustup toolchain install 1.97.0 --profile minimal --no-self-update
-      - run: python3 frontend/nominal_shared/tools/check_upstream_delta.py && python3 tests/test_nominal_upstream_delta.py
-      - run: cargo +1.97.0 test --locked --manifest-path frontend/nominal_shared/Cargo.toml
-      - if: always()
-        run: cargo +1.97.0 test --locked --manifest-path nominal-compiler/Cargo.toml --no-fail-fast
-      - if: always()
-        run: cargo +1.97.0 test --locked --no-fail-fast
+        with: { name: "${{ matrix.side }}", path: "*.txt", retention-days: 3 }
