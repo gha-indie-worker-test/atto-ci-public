@@ -1,0 +1,53 @@
+name: graal sync 2bedd8723a5bcc96d1914ef437191a0e826dfa46
+on:
+  push:
+    branches: ["mirror/graal-sync-2bedd872"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        include:
+          - { side: head, ref: 2bedd8723a5bcc96d1914ef437191a0e826dfa46 }
+          - { side: base, ref: a2c7e1591890bca89e063215b01c0ce89b2b746f }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.graal
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Run this shard's classes
+        shell: bash
+        run: |
+          set -uo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
+          mkdir -p out
+          (cd src/test/java && find . -name '*Test.java' -o -name 'Test*.java' -o -name '*Tests.java' -o -name '*TestCase.java') | sed 's|^\./||' | LC_ALL=C sort -u | awk -v s=${{ matrix.shard }} 'NR % 8 == s' > out/classes.txt
+          wc -l out/classes.txt
+          for n in 1 2 3 4 5 6; do mvn -B -ntp -q test-compile 2>&1 | tail -40 && break; [ $n = 6 ] && exit 1; sleep $((n * 30)); done
+          timeout 2700 mvn -B -ntp -Dstyle.color=never -Dmaven.test.failure.ignore=true -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.includesFile="$PWD/out/classes.txt" surefire:test 2>&1 | head -c 100000000 > mvn.log
+          echo "mvn=${PIPESTATUS[0]}" | tee out/rc
+          grep -aE '^\[(ERROR|WARNING|INFO)\] Tests run: [0-9]+, F[^-]*$' mvn.log | tail -1
+          tail -c 200000 mvn.log > out/mvn-tail.log
+          perl -0ne 'my $f=$_; while($f=~/<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(?:\/>|>(.*?)<\/testcase>)/sg){my($n,$c,$b)=($1,$2,$3//"");print "$c#$n\t".($b=~/<(failure|error)/?"FAIL":$b=~/<skipped/?"SKIP":"PASS")."\n"}' target/surefire-reports/TEST-*.xml | LC_ALL=C sort -u > out/tests.tsv
+          cut -f2 out/tests.tsv | sort | uniq -c
+          grep -aP "\tFAIL$" out/tests.tsv | sed "s|^|FAILED |" || true; test -s out/tests.tsv
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ matrix.side }}-${{ matrix.shard }}
+          path: out/
+          retention-days: 3
