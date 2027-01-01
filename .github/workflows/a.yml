@@ -1,0 +1,23 @@
+name: carrier affinity on main and branch
+on:
+  push:
+    branches: ["mirror/llvm-affinity-caf2554f"]
+permissions:
+  contents: read
+jobs:
+  affinity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 373fdd097019ce5ba6d72013f570bfdeb3880c37, path: base, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: caf2554f4ba5348751c8ff50f7514c3b831fdecc, path: head, persist-credentials: false }
+      - shell: bash
+        run: |
+          set +e -uo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y -qq build-essential cmake clang llvm-dev >/dev/null
+          for s in base head; do cmake -S $s -B b-$s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null; cmake --build b-$s --parallel 4 --target oreslang-native-actor-carrier-affinity-test 2>&1 | tail -1; done
+          declare -A p f; p[base]=0; p[head]=0; f[base]=0; f[head]=0
+          for i in $(seq 1 40); do for s in base head; do x=$(find b-$s -name oreslang-native-actor-carrier-affinity-test -type f | head -1); if timeout 20 $x > o.$s 2>&1; then p[$s]=$((p[$s]+1)); else f[$s]=$((f[$s]+1)); tail -1 o.$s | cut -c1-160; fi; done; done
+          for s in base head; do echo "AFFINITY $s PASS ${p[$s]} FAIL ${f[$s]}"; done
