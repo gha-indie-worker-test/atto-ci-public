@@ -1,0 +1,22 @@
+name: rs value arms 06bfc8d15
+on: push
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: { ref: [06bfc8d15d7d372a92a217f3049349c44e6657d2, 98e00e6c36a24fcb48b358a82d2f6923fabf75e4] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - run: |
+          set -uo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          export RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+          cargo build --bin attoc 2>&1 | tail -1 || exit 1
+          cargo test --no-fail-fast > "$RUNNER_TEMP/log" 2>&1 || true
+          echo "tests passed: $(grep -cE '^test .* ok$' "$RUNNER_TEMP/log")"
+          echo "== failed"; grep -E '^test .* FAILED|^error' "$RUNNER_TEMP/log" | sort | uniq
+          for t in pure-conditionals conditional-return-browser ifnot_unless_browser_compiler; do ATTOC=$PWD/target/debug/attoc node --test tests/$t.mjs > "$RUNNER_TEMP/n" 2>&1 && echo "node ok $t" || { echo "node FAIL $t"; tail -5 "$RUNNER_TEMP/n"; }; done
