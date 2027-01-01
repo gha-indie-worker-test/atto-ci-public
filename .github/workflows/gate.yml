@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: 81dea97e0309e9ceae09547b661751c1cfc42a35
+          ref: 10d293839d946fb1bbf360aed3bf7f3e12025f57
           submodules: recursive
           persist-credentials: false
       - run: |
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: 81dea97e0309e9ceae09547b661751c1cfc42a35
+          ref: 10d293839d946fb1bbf360aed3bf7f3e12025f57
           submodules: recursive
           persist-credentials: false
       - run: |
@@ -56,5 +56,15 @@ jobs:
           cargo +1.97.0 build --locked --manifest-path nominal-compiler/Cargo.toml --bins
           cd common
           cargo build --release --manifest-path tools/atto-guests/Cargo.toml
-          tools/atto-guests/target/release/atto-guests run --backend llvm-nominal --compiler "sh $GITHUB_WORKSPACE/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/nominal-compiler/target/debug/atto-llvm" --revision 81dea97e0309e9ceae09547b661751c1cfc42a35 --out $RUNNER_TEMP/guests.tsv | tail -12
+          tools/atto-guests/target/release/atto-guests run --backend llvm-nominal --compiler "sh $GITHUB_WORKSPACE/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/nominal-compiler/target/debug/atto-llvm" --revision 10d293839d946fb1bbf360aed3bf7f3e12025f57 --out $RUNNER_TEMP/guests.tsv | tail -12
           tools/atto-guests/target/release/atto-guests gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results $RUNNER_TEMP/guests.tsv
+      - if: ${{ !cancelled() }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: a245d0c3dc7e31a2e2df20e0751d0e72409aa049
+          path: cranelift
+          persist-credentials: false
+      - name: Run the throw and cleanup programs
+        if: ${{ !cancelled() }}
+        run: CXX=clang++ bash cranelift/tests/native_exception_control.sh llvm nominal-compiler/target/debug/atto-llvm scripts/build-native-source-cli.sh $RUNNER_TEMP/control
