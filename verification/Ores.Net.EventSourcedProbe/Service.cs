@@ -1,0 +1,385 @@
+// The .NET form of tests/event_sourced_service_v1_host.cpp in atto-source.llvm, so its tests
+// for killed processes and power cuts can run EventSourcedServiceV1.
+//   host check DIRECTORY          runs all checks and prints one line for each
+//   host run DATABASE ACTORS      moves money in every account until it is killed, and prints
+//                                 "open|ack|lost ACCOUNT COMMANDS BALANCE"
+//   host settle DATABASE ACTORS   only sends the effects that are left, and then ends
+using System.Runtime.InteropServices;
+using Ores.Net.Runtime;
+using Ores.Net.Runtime.EventSourcing;
+using static Atto.Generated.EventSourced_BankAccount;
+using Bank = Ores.Net.Runtime.EventSourcing.EventSourcedAsyncActorV1<
+    Atto.Generated.EventSourced_BankAccount.Account, Atto.Generated.EventSourced_BankAccount.Command, Atto.Generated.EventSourced_BankAccount.Receipt>;
+using Reply = Ores.Net.Runtime.EventSourcing.EventSourcedReplyV1<Atto.Generated.EventSourced_BankAccount.Account>;
+using Status = Ores.Net.Runtime.EventSourcing.EventSourcedStatusV1;
+
+switch (args)
+{
+    case ["check", var directory]:
+        await Checks.RunAsync(directory);
+        return 0;
+    case ["run" or "settle", var file, var count]:
+        await Workload.RunAsync(file, int.Parse(count), commands: args[0] == "run");
+        return 0;
+    default:
+        return 64;
+}
+
+/// <summary>One carrier for actors, and the one of the storage actor.</summary>
+internal sealed class Host : IAsyncDisposable
+{
+    public readonly ActorRuntime Runtime = new(new() { Dispatcher = new() { SharedWorkers = 1, PrivateWorkers = 1, UntrustedWorkers = 1 } });
+    public readonly EventSourcedStoreV1 Store;
+    public readonly EventSourcedServiceV1 Service;
+
+    public Host(string file, int queue = 1024)
+    {
+        Store = new(file, "tenant-a");
+        Service = new(Runtime, Store, queue);
+    }
+    public Task<Bank> Open(string key) => OpenAsync(Service, key);
+
+    public async ValueTask DisposeAsync()
+    {
+        await Service.DisposeAsync();
+        await Runtime.DisposeAsync();
+        Store.Dispose();
+    }
+}
+
+internal static class Workload
+{
+    public static async Task RunAsync(string file, int count, bool commands)
+    {
+        await using var host = new Host(file);
+        var collector = await host.Open("collector");
+        await collector.SubmitAsync("open", new Command.Open { owner = "collector" });
+        var names = Enumerable.Range(0, count).Select(i => $"account-{i}").ToArray();
+        var accounts = await Task.WhenAll(names.Select(host.Open));
+        // The driver counts lines before it kills, so these come first.
+        foreach (var (name, account) in names.Zip(accounts)) Console.WriteLine($"open {name} {Done(account)} {account.State.balance}");
+        await Task.WhenAll(names.Zip(accounts, (name, account) => Task.Run(() => AccountAsync(name, account))));
+
+        // The event type is stored with the first command, so that one ends at version 2.
+        static long Done(Bank account) => Math.Max(account.Version - 1, 0);
+
+        async Task AccountAsync(string name, Bank account)
+        {
+            var done = Done(account);
+            var sent = SendAsync(account, Task.CompletedTask);
+            while (commands)
+            {
+                var n = done + 1;
+                var reply = await account.SubmitAsync($"op-{n}",
+                    n == 1 ? new Command.Open { owner = name } : n % 3 != 0 ? new Command.Deposit { amount = n } : new Command.Withdraw { amount = 1 });
+                if (reply.Status is Status.OutcomeUnknown or Status.Unavailable or Status.Stale)
+                {
+                    // The journal failed. The driver decides if that is right.
+                    Console.Error.WriteLine($"{name}: {reply.Detail}");
+                    Console.WriteLine($"lost {name} {n} 0");
+                    await Task.Delay(Timeout.Infinite);
+                }
+                Checks.Is(reply, Status.Committed, n + 1);
+                Console.WriteLine($"ack {name} {n} {reply.State!.balance}");
+                done = n;
+                sent = SendAsync(account, sent);
+            }
+            await sent;
+        }
+
+        // The collector adds up what the accounts withdraw. It knows an effect by its ID, so it counts it once.
+        async Task SendAsync(Bank account, Task before)
+        {
+            var effects = account.TakeEffects();
+            await before;
+            foreach (var effect in effects)
+            {
+                var stored = await collector.SubmitAsync(effect.Id, new Command.Deposit { amount = effect.Value.amount });
+                if (stored.Status == Status.Committed && (await account.ConfirmAsync(effect)).Status == Status.Committed) continue;
+                if (!commands) throw new InvalidOperationException("an effect is lost: " + stored.Detail);
+                await Task.Delay(Timeout.Infinite); // The disk failed.
+            }
+        }
+    }
+}
+
+internal static class Checks
+{
+    public static async Task RunAsync(string directory)
+    {
+        (string Name, Func<string, Task> Run)[] checks =
+        [
+            ("other actors run while one waits for the disk", OtherActorsRun),
+            ("an actor takes one command at a time, in order", OneAtATime),
+            ("a full queue refuses", FullQueue),
+            ("a closed actor finishes its queue and can open again", Closed),
+            ("only the newest owner writes", NewestOwner),
+            ("effects are sent until they are confirmed", Effects),
+            ("many callers share an actor", ManyCallers),
+            ("closing the service finishes the queues", ClosedService),
+            ("a runtime that ends first answers everybody", EndedRuntimes),
+            ("an actor that cannot start says why", CannotStart),
+        ];
+        for (var i = 0; i < checks.Length; i++)
+        {
+            await checks[i].Run($"{directory}/check-{i}.db").WaitAsync(TimeSpan.FromMinutes(2));
+            Console.WriteLine("ok " + checks[i].Name);
+        }
+    }
+
+    public static void That(bool holds, string what)
+    {
+        if (!holds) throw new InvalidOperationException("not true: " + what);
+    }
+    public static void Is(Reply reply, Status status, long version, bool duplicate = false) =>
+        That(reply.Status == status && reply.Version == version && reply.Duplicate == duplicate, $"{status} {version} {duplicate}, but {reply}");
+
+    private static Command Opening(string owner) => new Command.Open { owner = owner };
+    private static Command Deposit(long amount) => new Command.Deposit { amount = amount };
+    private static Command Withdraw(long amount) => new Command.Withdraw { amount = amount };
+
+    /// <summary>Holds the disk before this command is written. Dispose lets it go.</summary>
+    private sealed class Gate : IDisposable
+    {
+        public Gate(string operation) => TestLibrary.Gate(operation);
+        public static async Task Held()
+        {
+            while (TestLibrary.Held() == 0) await Task.Delay(1);
+        }
+        public void Dispose() => TestLibrary.Gate("");
+    }
+
+    private static async Task OtherActorsRun(string file)
+    {
+        await using var host = new Host(file);
+        var (ada, bob) = (await host.Open("ada"), await host.Open("bob"));
+        Is(await ada.SubmitAsync("open", Opening("Ada")), Status.Committed, 2);
+        var (pings, all) = (0, new TaskCompletionSource());
+        var plain = host.Runtime.Spawn(ActorKind.Shared, (_, _) => { if (++pings == 1000) all.SetResult(); });
+        Task<Reply> slow, queued;
+        using (new Gate("slow"))
+        {
+            slow = ada.SubmitAsync("slow", Deposit(5));
+            await Gate.Held();
+            queued = bob.SubmitAsync("open", Opening("Bob"));
+            // The only carrier for actors is free while the disk is busy.
+            for (var i = 0; i < 1000; i++) host.Runtime.Send(plain, default);
+            await all.Task;
+            That(!slow.IsCompleted && !queued.IsCompleted, "nothing is answered before it is on disk");
+        }
+        Is(await slow, Status.Committed, 3);
+        Is(await queued, Status.Committed, 2);
+        That(host.Runtime.StartedCarrierThreads == 2, $"two threads, but {host.Runtime.StartedCarrierThreads}");
+    }
+
+    private static async Task OneAtATime(string file)
+    {
+        await using var host = new Host(file);
+        var account = await host.Open("ada");
+        var open = account.SubmitAsync("open", Opening("Ada"));
+        var deposits = Enumerable.Range(0, 50).Select(i => account.SubmitAsync($"d{i}", Deposit(1))).ToArray();
+        Is(await open, Status.Committed, 2);
+        for (var i = 0; i < deposits.Length; i++)
+        {
+            var reply = await deposits[i];
+            Is(reply, Status.Committed, i + 3);
+            That(reply.State!.balance == i + 1, "the balance after each command");
+        }
+        That(account.State == new Account { owner = "Ada", balance = 50 } && account.Version == 52, "the state after the last reply");
+        Is(await account.SubmitAsync("d0", Deposit(1)), Status.Committed, 3, duplicate: true);
+        That((await account.SubmitAsync("d0", Deposit(2))).Status == Status.Conflict, "another command with the same ID");
+        foreach (var duplicate in new[] { false, true })
+        {
+            var refused = await account.SubmitAsync("w", Withdraw(1000));
+            That(refused.Status == Status.Refused && refused.Detail == "not enough money" && refused.Duplicate == duplicate && !refused.HasState, "a refusal");
+        }
+        That((await account.SubmitEncodedAsync("bad", new byte[] { 9 })).Status == Status.Fault, "bytes that are no command");
+    }
+
+    private static async Task FullQueue(string file)
+    {
+        await using var host = new Host(file, queue: 3);
+        var account = await host.Open("ada");
+        Task<Reply> first;
+        Task<Reply>[] queued;
+        using (new Gate("open"))
+        {
+            first = account.SubmitAsync("open", Opening("Ada"));
+            await Gate.Held();
+            queued = [.. Enumerable.Range(0, 3).Select(i => account.SubmitAsync($"d{i}", Deposit(1)))];
+            var full = await account.SubmitAsync("d3", Deposit(1));
+            That(full.Status == Status.Unavailable && full.Detail == "FULL", "a fourth command does not wait");
+        }
+        Is(await first, Status.Committed, 2);
+        for (var i = 0; i < 3; i++) Is(await queued[i], Status.Committed, i + 3);
+        Is(await account.SubmitAsync("d3", Deposit(1)), Status.Committed, 6);
+    }
+
+    private static async Task Closed(string file)
+    {
+        await using var host = new Host(file);
+        var account = await host.Open("ada");
+        var open = account.SubmitAsync("open", Opening("Ada"));
+        var last = account.SubmitAsync("d", Deposit(7));
+        var (one, two) = (account.DisposeAsync(), account.DisposeAsync());
+        var late = await account.SubmitAsync("late", Deposit(1));
+        That(late.Status == Status.Unavailable && late.Detail == "CLOSED", "a closed actor takes nothing");
+        await one;
+        await two;
+        That(open.IsCompleted && last.IsCompleted, "the queue is finished");
+        Is(await last, Status.Committed, 3);
+        var again = await host.Open("ada");
+        That(again.Version == 3 && again.State.balance == 7 && again.Epoch == 2, "the next owner has everything");
+    }
+
+    private static async Task NewestOwner(string file)
+    {
+        await using var host = new Host(file);
+        var old = await host.Open("ada");
+        Is(await old.SubmitAsync("open", Opening("Ada")), Status.Committed, 2);
+        var now = await host.Open("ada");
+        That((await old.SubmitAsync("d", Deposit(1))).Status == Status.Stale, "the old owner hears it");
+        That((await old.SubmitAsync("e", Deposit(1))).Status == Status.Unavailable, "the old owner is stopped");
+        Is(await now.SubmitAsync("d", Deposit(1)), Status.Committed, 3);
+    }
+
+    private static async Task Effects(string file)
+    {
+        await using var host = new Host(file);
+        var old = await host.Open("ada");
+        await old.SubmitAsync("open", Opening("Ada"));
+        await old.SubmitAsync("in", Deposit(10));
+        await old.SubmitAsync("out-1", Withdraw(3));
+        await old.SubmitAsync("out-2", Withdraw(4));
+        var sent = old.TakeEffects();
+        That(sent.Count == 2 && sent[0].Value == new Receipt { owner = "Ada", amount = 3, balance = 7 } && sent[1].Operation == "out-2", "two effects");
+        That(old.TakeEffects().Count == 0, "one owner gives an effect once");
+        That((await old.ConfirmAsync(sent[0])).Status == Status.Committed, "the first is stored");
+        // The next owner gives the other one again, with the same ID.
+        var now = await host.Open("ada");
+        var again = now.TakeEffects();
+        That(again.Count == 1 && again[0].Id == sent[1].Id && again[0].Value == sent[1].Value, "the second comes again");
+        That((await old.ConfirmAsync(sent[1])).Status == Status.Stale, "an old owner cannot confirm");
+        That((await now.ConfirmAsync(again[0])).Status == Status.Committed, "the second is stored");
+        That((await host.Open("ada")).TakeEffects().Count == 0, "nothing is left");
+    }
+
+    private static async Task ManyCallers(string file)
+    {
+        await using var host = new Host(file);
+        var account = await host.Open("ada");
+        await account.SubmitAsync("open", Opening("Ada"));
+        // These need no disk, so the queue gets empty and starts again all the time.
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+        {
+            for (var i = 0; i < 20_000; i++)
+                That((await account.SubmitEncodedAsync("bad", new byte[] { 9 })).Status == Status.Fault, "each call gets its own answer");
+        })));
+        var replies = await Task.WhenAll(Enumerable.Range(0, 8).Select(caller => Task.Run(async () =>
+        {
+            var versions = new List<long>();
+            for (var i = 0; i < 20; i++) versions.Add((await account.SubmitAsync($"{caller}-{i}", Deposit(1))).Version);
+            That(versions.SequenceEqual(versions.Order()), "one caller's commands stay in order");
+            return versions;
+        })));
+        That(replies.SelectMany(version => version).Order().SequenceEqual(Enumerable.Range(3, 160).Select(version => (long)version)), "each command has its own version");
+        That(account.State.balance == 160, "each command counts once");
+    }
+
+    private static async Task ClosedService(string file)
+    {
+        var host = new Host(file);
+        var accounts = await Task.WhenAll(new[] { "a", "b", "c", "d" }.Select(host.Open));
+        var replies = accounts.SelectMany(account => Enumerable.Range(0, 20).Select(i => account.SubmitAsync($"d{i}", Deposit(1)))).ToArray();
+        await host.DisposeAsync();
+        That(replies.All(reply => reply.IsCompletedSuccessfully && reply.Result.Status == Status.Committed), "everything that was accepted is stored");
+        That((await accounts[0].SubmitAsync("late", Deposit(1))).Detail == "CLOSED", "nothing more is accepted");
+        try { await host.Open("a"); }
+        catch (ObjectDisposedException) { return; }
+        That(false, "no actor opens any more");
+    }
+
+    // Who notices the end first differs between rounds.
+    private static async Task EndedRuntimes(string file)
+    {
+        var rounds = new List<(Status Wrote, int Committed, int Unknown, int Refused)>();
+        for (var round = 0; round < 20; round++) rounds.Add(await EndedRuntime($"{file}-{round}", others: round % 2 == 0));
+        // Often storage has got nothing for the first refused command, and then the answer must say so.
+        That(rounds.Any(round => round is { Wrote: Status.Committed, Unknown: 0, Refused: > 0 }), "an exact refusal in " + string.Join(' ', rounds));
+        Console.WriteLine("written, waiting commands stored, unknown, refused: " + string.Join(' ', rounds));
+    }
+
+    private static async Task<(Status Wrote, int Committed, int Unknown, int Refused)> EndedRuntime(string file, bool others)
+    {
+        var host = new Host(file);
+        var (ada, bob) = (await host.Open("ada"), await host.Open("bob"));
+        await ada.SubmitAsync("open", Opening("Ada"));
+        Task<Reply> writing, other = Task.FromResult(default(Reply)!);
+        Task<Reply>[] queued;
+        Task ended;
+        using (new Gate("d"))
+        {
+            writing = ada.SubmitAsync("d", Deposit(3));
+            await Gate.Held();
+            queued = [.. Enumerable.Range(0, 50).Select(i => ada.SubmitAsync($"e-{i}", Deposit(4)))];
+            // Keeps storage busy after the first one.
+            if (others) other = bob.SubmitAsync("open", Opening("Bob"));
+            ended = Task.Factory.StartNew(host.Runtime.Dispose, TaskCreationOptions.LongRunning);
+            await Task.Delay(50);
+        }
+        await ended;
+        // Everybody gets an answer, and it is true.
+        var wrote = (await writing).Status;
+        var waited = (await Task.WhenAll(queued)).Select(reply => reply.Status).ToArray();
+        await other;
+        That(wrote is Status.Committed or Status.OutcomeUnknown, $"the command that was written, but {wrote}");
+        var committed = waited.TakeWhile(status => status == Status.Committed).Count();
+        var unknown = waited.Skip(committed).TakeWhile(status => status == Status.OutcomeUnknown).Count();
+        That(unknown <= (wrote == Status.Committed ? 1 : 0) && (committed == 0 || wrote == Status.Committed)
+            && waited.Skip(committed + unknown).All(status => status == Status.Unavailable), $"{wrote}, then {string.Join(' ', waited)}");
+        var late = await ada.SubmitAsync("f", Deposit(1));
+        That(late.Status == Status.Unavailable && late.Detail == "STOPPED", $"nothing is accepted any more, but {late}");
+        await host.Service.DisposeAsync();
+        host.Store.Dispose();
+
+        await using var next = new Host(file);
+        var again = await next.Open("ada");
+        var stored = again.Version - 3;
+        That(stored >= committed && stored <= committed + unknown, $"{stored} are stored, {committed} and maybe {unknown} should be");
+        Is(await again.SubmitAsync("d", Deposit(3)), Status.Committed, 3, duplicate: true);
+        for (var i = 0; i < queued.Length; i++) Is(await again.SubmitAsync($"e-{i}", Deposit(4)), Status.Committed, 4 + i, duplicate: i < stored);
+        return (wrote, committed, unknown, waited.Length - committed - unknown);
+    }
+
+    private static async Task CannotStart(string file)
+    {
+        await using (var host = new Host(file))
+        {
+            foreach (var key in new[] { "", "\n" })
+            {
+                try { await host.Open(key); }
+                catch (EventSourcedExceptionV1 error) when (error.Code == "INVALID_NAME") { continue; }
+                That(false, "an invalid key is refused");
+            }
+            TestLibrary.Fail(1, 0);
+            try
+            {
+                await host.Open("ada");
+                That(false, "the disk failed");
+            }
+            catch (EventSourcedExceptionV1) { }
+            Is(await (await host.Open("ada")).SubmitAsync("open", Opening("Ada")), Status.Committed, 2);
+        }
+    }
+}
+
+/// <summary>What tests/event_sourced_host_library.cpp adds to the library.</summary>
+internal static partial class TestLibrary
+{
+    [LibraryImport("atto_event_sourced", EntryPoint = "atto_event_sourced_test_fail")]
+    internal static partial void Fail(int count, int hide);
+    [LibraryImport("atto_event_sourced", EntryPoint = "atto_event_sourced_test_gate", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void Gate(string operation);
+    [LibraryImport("atto_event_sourced", EntryPoint = "atto_event_sourced_test_held")]
+    internal static partial int Held();
+}

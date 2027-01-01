@@ -1,0 +1,56 @@
+// Locals of every kind that an actor's heap can hold keep their values while
+// receives of one actor are suspended at the same time, in loops, in nested
+// helpers and inside one expression.
+define enum Zone { Hall, Garage }
+define enum Note { Text { zone: Zone, text: String, level: int }, Nothing }
+define actor Printer receives String as
+  receive(ActorMail<String> mail): void { stdio.println(mail.value); return; }
+end
+susp fnc twice(int n, String tag): int {
+  val String before = tag + "/";
+  await process.sleep_async(2);
+  val int doubled = n * 2;
+  await process.sleep_async(1);
+  if (before neq tag + "/") { return -1; }
+  return doubled;
+}
+susp fnc nested(int n, String tag): int {
+  val int first = await twice(n, tag);
+  val int second = await twice(first, tag + tag);
+  return first + second;
+}
+define actor Worker receives int as
+  val ActorRef<Printer> printer;
+  init(ActorRef<Printer> printer): void using state.write {
+    self.handle_state(critical-write |s| -> { set s.printer <- printer; });
+  }
+  susp receive(ActorMail<int> mail): void using state.read {
+    val int n = mail.value;
+    val out = self.handle_state(critical-read |s| -> s.printer);
+    val bool even = n eq 2 || n eq 4 || n eq 6 || n eq 8;
+    val String empty = "";
+    val String words = "é😀-" + to_string(n);
+    val zone = even ? Zone.Hall : Zone.Garage;
+    val note = Note.Text { zone: zone, text: words, level: 0 - n };
+    let int total = 0;
+    for (let i = 0; i < 5; i++) {
+      await process.sleep_async(1);
+      total = total + i * n;
+    }
+    val int sum = n + await nested(n, words) + n;
+    val String shown = match note over
+      on Text { text, level } -> text + to_string(level),
+      on Nothing -> "nothing",
+    end;
+    val bool same = zone eq (even ? Zone.Hall : Zone.Garage);
+    out.send(to_string(mail.value) + " " + to_string(even) + " " + to_string(same) + " [" + empty + "] " + shown
+      + " " + to_string(total) + " " + to_string(sum));
+    return;
+  }
+end
+pub fnc main(): int {
+  val printer = spawn Printer();
+  val worker = spawn Worker(printer);
+  for (let i = 1; i < 9; i++) { worker.send(i); }
+  return 0;
+}

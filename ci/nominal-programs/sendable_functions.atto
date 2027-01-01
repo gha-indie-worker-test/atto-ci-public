@@ -1,0 +1,74 @@
+// Functions that several tasks may call at once, and Futures made from other Futures.
+fnc fetch(int n): int { return n * 10; }
+susp fnc slow(int n): int { await sleep(1); return n + 1; }
+fnc later(int n): Future<int> { return task { await sleep(1); return n * 2; }; }
+fnc angry(int n): int { throw! new Error("no " + n.to_string()); }
+
+fnc run<T: Sendable, U: Sendable>(T item, Sendable<fnc(T) -> U> worker): Future<U> {
+  return task { return worker(item); };
+}
+
+// Two tasks hold the same function. It can also wait in a channel or a list.
+susp fnc both(Sendable<fnc(int) -> int> worker): int {
+  val Channel<Sendable<fnc(int) -> int>> box = Channel.new<Sendable<fnc(int) -> int>>(1);
+  writech box, worker;
+  val again = readch box;
+  val Future<int> a = task { return worker(1); };
+  val Future<int> b = task { return again(2); };
+  return await a * 100 + await b;
+}
+
+fnc apply<T: Sendable, U: Sendable>(Sendable<fnc(T) -> U> f, T item): Future<U> { return run<T, U>(item, susp |T x| -> f(x)); }
+
+fnc log(string text): void { stdio.println(text); }
+
+susp fnc tell(Sendable<fnc(string) -> void> say): void { say("told"); return; }
+
+pub susp fnc main(): int {
+  let mut int k = 3;
+  stdio.println(await run<int, int>(4, fetch));
+  stdio.println(await run<int, int>(4, slow));
+  stdio.println(await run<int, int>(4, later));
+  stdio.println(await run(4, |int x| -> x + k));
+  stdio.println(await run<int, int>(4, susp |int x| -> slow(x + k)));
+  set k = 100;
+  stdio.println(await both(|int x| -> x + k));
+  stdio.println(await apply<int, int>(fetch, 7));
+  await tell(log);
+
+  // settle turns a failure and a cancellation into a value.
+  val good = await Future.settle(run<int, int>(1, fetch));
+  val bad = await Future.settle(run<int, int>(5, angry));
+  val Future<int> stuck = task { await sleep(100000); return 1; };
+  stuck.cancel();
+  val gone = await Future.settle(take! stuck);
+  match good over
+    on Ok(v) -> { stdio.println(v); }
+    on Err(e) -> { stdio.println(e.message); }
+  end
+  match bad over
+    on Ok(v) -> { stdio.println(v); }
+    on Err(e) -> { stdio.println(e.message); }
+  end
+  stdio.println(gone.is_err());
+
+  // all gives the values in input order, and map changes one.
+  val List<Future<int>> several = [later(1), run<int, int>(2, slow), later(3)];
+  val List<int> values = await Future.all(several);
+  stdio.println(values[0] * 100 + values[1] * 10 + values[2]);
+  let mut List<Future<int>> none = [];
+  stdio.println((await Future.all(none)).length);
+  val Future<int> shared = later(10);
+  val Future<string> text = shared.map(|int n| -> "got " + n.to_string());
+  stdio.println(await text);
+
+  // The first failure ends `all`. The slow task is not waited for.
+  let mut List<Future<int>> failing = [run<int, int>(6, angry)];
+  val Future<int> slowest = task { await sleep(100000); return 1; };
+  failing.push(take! slowest);
+  match (await Future.settle(Future.all(failing))) over
+    on Ok(v) -> { stdio.println(v.length); }
+    on Err(e) -> { stdio.println(e.message); }
+  end
+  return 0;
+}

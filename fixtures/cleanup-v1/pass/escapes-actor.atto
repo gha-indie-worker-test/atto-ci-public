@@ -1,0 +1,24 @@
+// flags: --carriers 1
+// flags: --carriers 4
+// order: body 1 | body 2 | ended
+// says: actor Worker restarted after a failure
+// never: late
+// never: outer
+// In an actor that panic ends the receive, and the actor restarts.
+fnc fail(string text): int { throw! new Error(text); }
+define serial actor Worker as
+  susp receive(ActorMail<int> mail): void {
+    defer { if mail.value == 1 do stdio.println("outer"); fi };
+    defer { if mail.value == 1 do val n = fail("second"); stdio.println("late"); fi };
+    await process.sleep_async(1);
+    stdio.println("body " + to_string(mail.value));
+  }
+end
+pub susp fnc main(): int {
+  val w = await spawn Worker();
+  w.send(1); w.send(2);
+  stop! w;
+  await w.get_done();
+  stdio.println("ended");
+  return 42;
+}

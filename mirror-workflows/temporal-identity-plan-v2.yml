@@ -1,0 +1,28 @@
+name: Temporal identity and exception CFG analysis
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/TemporalIdentityPlanV2.cs','verification/TemporalIdentityPlanV2Probe/**','.github/workflows/temporal-identity-plan-v2.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: temporal-identity-plan-v2-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run --project verification/TemporalIdentityPlanV2Probe/TemporalIdentityPlanV2Probe.csproj -c Release
+          dotnet publish verification/TemporalIdentityPlanV2Probe/TemporalIdentityPlanV2Probe.csproj -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/temporal"
+          timeout 180 "$RUNNER_TEMP/temporal/TemporalIdentityPlanV2Probe"
+          git diff --exit-code HEAD --
