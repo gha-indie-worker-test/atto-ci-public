@@ -1,0 +1,21 @@
+name: atto-source.rs replay
+on: { push: { branches: ['ci/rs-replay-**'] } }
+permissions: { contents: read }
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy: { fail-fast: false, max-parallel: 3, matrix: { shard: [0, 1, 2] } }
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - shell: bash
+        run: |
+          git clone -q --depth 1 https://github.com/atto-lang/atto-automated-jobs.git tool
+          (cd tool/tools/workflow-replay && cargo build --release --locked)
+          R=$PWD/tool/tools/workflow-replay/target/release/workflow-replay
+          git clone -q https://github.com/atto-lang/atto-source.rs.git atto-source.rs
+          git -C atto-source.rs checkout -q 7a47638679ff302d327525ff5158e47339405926
+          git -C atto-source.rs diff --name-only c6969ee4793723985096219af62e0bacf620e6a1...7a47638679ff302d327525ff5158e47339405926 > changed.txt
+          $R plan --source atto-source.rs --changed-files changed.txt --base main --out plan.json | tail -30
+          $R run --plan plan.json --source atto-source.rs --repository atto-lang/atto-source.rs --sha 7a47638679ff302d327525ff5158e47339405926 --shard ${{ matrix.shard }}/3 --step-minutes 90 --summary "$GITHUB_STEP_SUMMARY"
