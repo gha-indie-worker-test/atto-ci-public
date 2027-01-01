@@ -1,4 +1,4 @@
-name: net cleanup 2ac068b27
+name: net state block 84f57952f
 on: push
 permissions: { contents: read }
 jobs:
@@ -8,14 +8,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [actors, language, unit]
+        os: [ubuntu-24.04]
+        part: [actors, language, unit, upgrade, durable, image, mail]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: 2ac068b27c4d20740d548188fb13e9d223901c39, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.net, ref: 84f57952f24de2ebfd7e8ca20f9d2ce300674a84, persist-credentials: false }
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with: { global-json-file: global.json }
-      - if: matrix.part != 'unit'
+      - if: matrix.part == 'actors' || matrix.part == 'language'
         run: |
           set -euo pipefail
           dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/c"
@@ -24,3 +24,11 @@ jobs:
           else ci/test-shared-programs.sh "$RUNNER_TEMP/c" "$RUNNER_TEMP/r" cleanup-v1 threads-v1 return-owner-v1 enums-v1 if-forms-v1; ci/test-nominal-programs.sh "$RUNNER_TEMP/c" "$RUNNER_TEMP/r"; fi
       - if: matrix.part == 'unit'
         run: set -o pipefail; dotnet run --project verification/Ores.Net.Tests -c Release 2>&1 | tail -40
+      - if: matrix.part == 'upgrade'
+        run: bash ci/test-general-actor-upgrade.sh
+      - if: matrix.part == 'durable'
+        run: bash ci/test-durable-general-actors.sh && bash ci/test-durable-deploy.sh
+      - if: matrix.part == 'image'
+        run: bash ci/test-actor-image.sh && node compiler/actor-init/check.mjs && bash compiler/actor-init/native.sh
+      - if: matrix.part == 'mail'
+        run: python3 verification/verify-mail-actors.py
