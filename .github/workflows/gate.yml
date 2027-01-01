@@ -1,0 +1,28 @@
+name: iso1 74d12d53
+on: {push: {branches: ["mirror/iso1-74d12d53"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.graal", SHA: "74d12d53bf26185a2c66ad438cb162368adf4c7e"}
+jobs:
+  isolate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "$SHA" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - name: GraalVM 25.3, checked by hash
+        run: |
+          set -euo pipefail; cd "$RUNNER_TEMP"; mkdir v253
+          curl -sSfL --retry 3 -o v253.tgz https://gds.oracle.com/api/20220101/artifacts/47B3692F0EC54D22A1DAC450AD7225D1/content
+          echo "814deac144a912035c4e824e05fa06a2e0c83821f0fb9d1084bc916e5eeef247  v253.tgz" | sha256sum -c
+          tar xzf v253.tgz -C v253 --strip-components 1
+          echo "JAVA_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "GRAALVM_HOME=$PWD/v253" >> "$GITHUB_ENV"; echo "$PWD/v253/bin" >> "$GITHUB_PATH"
+      - run: mvn -B -ntp -Pnative-isolate -DskipTests package
+      - name: Run programs in a strict isolate
+        run: |
+          set -euo pipefail
+          lib="$PWD/$(find target -maxdepth 1 -type f \( -name oresvm.so -o -name liboresvm.so \) | head -1)"; test -f "$lib"
+          go() { timeout 180s mvn -B -ntp -q -Dpolyglot.engine.IsolateLibrary="$lib" -DskipTests exec:java -Dexec.args="--strict-isolate --mode=hybrid --platform=linux $1" 2>&1 | tee out; }
+          go examples/together.ores; go examples/native-core-library.ores
+          for i in 1 2 3; do go examples/strict-root-await.ores; grep -x 42 out; go examples/strict-timer.atto; grep -x 5 out; done
