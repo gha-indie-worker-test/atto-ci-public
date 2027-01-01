@@ -1,0 +1,35 @@
+name: llnominal2 b1664f2d
+on: {push: {branches: ["mirror/llnominal2-b1664f2d"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "b1664f2d5cbcfc01e4d29aeba734f4520c4b24da"}
+jobs:
+  threads:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: ['0', '1', thread]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: {SANITIZE: "${{ matrix.sanitize }}"}
+    steps:
+      - &src
+        run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - &tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev && sudo sysctl -w vm.mmap_rnd_bits=28 && rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - working-directory: src
+        run: cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm && scripts/test-native-threads.sh nominal-compiler/target/debug/atto-llvm /tmp/threads
+  compiler:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - *src
+      - *tools
+      - working-directory: src
+        run: |
+          rc=0
+          python3 frontend/nominal_shared/tools/check_upstream_delta.py || rc=1
+          cargo test --locked --no-fail-fast --manifest-path frontend/nominal_shared/Cargo.toml || rc=1
+          cargo test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml || rc=1
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS=/tmp/objects node tests/general_actor_upgrade_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize 0 || rc=1
+          node tests/general_actor_heap_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize 0 || rc=1
+          exit $rc
