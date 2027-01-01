@@ -1,0 +1,21 @@
+name: lv7 11a8c492
+on: {push: {branches: ["mirror/lv7-11a8c492"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "11a8c492a7125a2ee539d0f82a63964c4fab634c"}
+jobs:
+  assembly:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPO.git" "$SHA" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang wabt cmake
+      - run: |
+          set -euo pipefail
+          cmake -S tests/tenant-vm -B build/assembly -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_ASSEMBLY=ON
+          cmake --build build/assembly -j 4 --target tenant_vm_assembly_suite
+          ctest --test-dir build/assembly --no-tests=error --output-on-failure -V -R '^tenant_vm_assembly'
+          cd tools/tenant-vm/lower-assembly && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
