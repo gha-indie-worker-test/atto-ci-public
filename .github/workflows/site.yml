@@ -1,0 +1,26 @@
+name: site suites
+on: { push: { branches: ['ci/site-**'] } }
+permissions: { contents: read }
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, scripts, browser, project, e2e]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { repository: atto-lang/atto-lang.github.io, ref: e75f87aaefc4ceb0c64ea63d8065b069d3584519, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - name: Run ${{ matrix.suite }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "e75f87aaefc4ceb0c64ea63d8065b069d3584519"
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          case "${{ matrix.suite }}" in
+            unit) node --test play/tests/*.test.mjs ;;
+            scripts) node --test .github/scripts/*.test.mjs ;;
+            *) cd play; npm run -s test:${{ matrix.suite }} ;;
+          esac
