@@ -1,0 +1,25 @@
+name: net-canary-restart
+on: push
+permissions: { contents: read }
+env: { DOTNET_CLI_TELEMETRY_OPTOUT: 1 }
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: 1f627aa6c7945053bec5dc162d8a0b5db8e85302, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 82973d3dfa7a4e026a81b0b87ca8d9fa13374339, path: cli, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: cargo build --release --workspace --manifest-path cli/Cargo.toml 2>&1 | tail -2
+      - run: |
+          set -eo pipefail
+          export ATTO_DEPLOY="$PWD/cli/target/release/atto-deploy" ATTO_DEPLOY_CRASH="$PWD/cli/target/release/atto-deploy-crash"
+          bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/work"
+          for i in 1 2 3 4 5 6 7 8 9 10; do dotnet "$RUNNER_TEMP/work/probe/Ores.Net.ActorUpgradeProbe.dll" "$RUNNER_TEMP/work" "restarts in the middle"; done
+          echo "EXECUTED gate and 10 repeats"
