@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "atto.tenant-vm-guest-v1.schema.json",
+  "$defs": {
+    "Sha256": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Sha256",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "GuestMode": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "GuestMode",
+      "description": "bounds: every memory access is checked. guard: only the cage protects, for tests of the cage.",
+      "type": "string",
+      "enum": ["bounds", "guard"]
+    },
+    "GuestAdmission": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "GuestAdmission",
+      "description": "What the admitted WebAssembly module has.",
+      "type": "object",
+      "properties": {
+        "table_slots": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "functions": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "exports": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["table_slots", "functions", "exports"],
+      "unevaluatedProperties": false
+    },
+    "GuestKinds": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "GuestKinds",
+      "description": "Actor kinds are numbered in source order from 0. Both are empty for a module that was not compiled from .atto.",
+      "type": "object",
+      "properties": {
+        "actors": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "main": {
+          "description": "The kind that runs the program's main. It comes after the actors.",
+          "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 4294967295 }, { "type": "null" }]
+        }
+      },
+      "required": ["actors", "main"],
+      "unevaluatedProperties": false
+    },
+    "GuestTools": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "GuestTools",
+      "type": "object",
+      "properties": { "clang": { "type": "string" }, "wasm2c": { "type": "string" } },
+      "required": ["clang", "wasm2c"],
+      "unevaluatedProperties": false
+    },
+    "GuestManifest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "GuestManifest",
+      "type": "object",
+      "properties": {
+        "schema": { "type": "string", "const": "ores-tenant-vm-guest-v1" },
+        "library": { "description": "In the same folder.", "type": "string", "enum": ["guest.so", "guest.dylib"] },
+        "sha256": { "description": "Of the library. A host loads exactly these bytes or nothing.", "$ref": "Sha256" },
+        "input": { "description": "Name of the source file, without its folder.", "type": "string", "pattern": "^[^/]+$" },
+        "input_sha256": { "$ref": "Sha256" },
+        "wasm_sha256": { "$ref": "Sha256" },
+        "mode": { "$ref": "GuestMode" },
+        "test_defines": {
+          "description": "Faults that were built in on purpose. Not empty means a test build, which must never serve a tenant.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "memory_bytes": {
+          "description": "Linear memory of one actor, in whole WebAssembly pages.",
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 268435456,
+          "multipleOf": 65536
+        },
+        "scratch_bytes": { "description": "Input and output of one turn.", "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "admission": { "$ref": "GuestAdmission" },
+        "kinds": { "$ref": "GuestKinds" },
+        "tools": { "$ref": "GuestTools" }
+      },
+      "required": [
+        "schema", "library", "sha256", "input", "input_sha256", "wasm_sha256", "mode", "test_defines", "memory_bytes",
+        "scratch_bytes", "admission", "kinds", "tools"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

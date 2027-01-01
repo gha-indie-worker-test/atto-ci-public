@@ -1,0 +1,284 @@
+#include <unistd.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include "oreslang/runtime/NativeActorScheduler.h"
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <sched.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"%d %s\n",__LINE__,#x); abort(); } } while (0)
+
+typedef struct {
+    OresNativeActorScheduler *s;
+    OresNativeActorRef target;
+    int tasks, retain;
+    OresNativeRetainedDataTicket retained;
+    atomic_int cancelled, entered, release, notices, peer, child;
+} Fixture;
+
+static void receive(void *ctx, size_t i, uint64_t msg) {
+    Fixture *f = ctx;
+    if (i == 2) { ++f->peer; return; }
+    CHECK(i == 1);
+    ++f->child;
+    if (msg == 1) {
+        if (f->tasks)
+            CHECK(ores_native_actor_scheduler_try_schedule_task(f->s, f->target, 41)
+                  == ORES_NATIVE_TASK_ACCEPTED);
+        if (f->retain)
+            CHECK(ores_native_actor_scheduler_retain_current_data(f->s, &f->retained));
+        f->entered = 1;
+        while (!f->release) sched_yield();
+        if (f->tasks)
+            CHECK(ores_native_actor_scheduler_try_schedule_task(f->s, f->target, 42)
+                  == ORES_NATIVE_TASK_STOPPED);
+    }
+}
+
+static void notice(void *ctx, size_t i, OresNativeActorTerminalFailure event) {
+    Fixture *f = ctx;
+    CHECK(i == 0 && event.child.actor_slot == 1);
+    CHECK(ores_native_actor_scheduler_try_send(f->s, event.child, 4)
+          == ORES_NATIVE_SEND_UNHEALTHY);
+    ++f->notices;
+}
+
+static void cancel_task(void *ctx, size_t i, uint64_t task) {
+    Fixture *f = ctx;
+    CHECK(i == 1 && task == 41);
+    ++f->cancelled;
+}
+
+static void run(int retired_parent, int tasks) {
+    Fixture f = {0};
+    f.tasks = tasks;
+    OresNativeActorSchedulerOptions opts = {
+        .actor_count = 3, .per_actor_capacity = 2, .workers = 3,
+        .on_message = receive, .on_control = receive, .on_panic = notice, .ctx = &f,
+        .on_task = tasks ? receive : NULL, .on_task_cancel = tasks ? cancel_task : NULL
+    };
+    f.s = ores_native_actor_scheduler_open_with_options(&opts);
+    CHECK(f.s);
+    OresNativeActorRef parent = ores_native_actor_scheduler_spawn(f.s, 0);
+    OresNativeActorRef child = ores_native_actor_scheduler_spawn(f.s, 1);
+    f.target = child;
+    OresNativeActorRef peer = ores_native_actor_scheduler_spawn(f.s, 2);
+    CHECK(ores_native_actor_scheduler_bind_supervisor(f.s, parent, child));
+    OresNativeActorTerminalFailure event = {.child=child, .kind=ORES_NATIVE_CONTROL_PANIC};
+    CHECK(!ores_native_actor_scheduler_publish_failure(f.s, peer, event));
+    ++event.child.generation;
+    CHECK(!ores_native_actor_scheduler_publish_failure(f.s, parent, event));
+    event.child = child;
+    CHECK(ores_native_actor_scheduler_send(f.s, child, 1));
+    while (!f.entered) sched_yield();
+    int accepted = 1;
+    while (ores_native_actor_scheduler_try_send(f.s, child, 2) == ORES_NATIVE_SEND_ACCEPTED)
+        CHECK(++accepted <= 3);
+    CHECK(ores_native_actor_scheduler_try_send(f.s, child, 3) == ORES_NATIVE_SEND_MAILBOX_FULL);
+    if (retired_parent) CHECK(ores_native_actor_scheduler_stop(f.s, parent));
+    CHECK(ores_native_actor_scheduler_publish_failure(f.s, parent, event) == !retired_parent);
+    CHECK(!ores_native_actor_scheduler_publish_failure(f.s, parent, event));
+    uint64_t receipt = 99;
+    CHECK(ores_native_actor_scheduler_try_send_receipted(f.s, child, 3, &receipt)
+          == ORES_NATIVE_SEND_UNHEALTHY && !receipt);
+    CHECK(ores_native_actor_scheduler_send(f.s, peer, 5));
+    while (!f.peer || (!retired_parent && !f.notices)) sched_yield();
+    f.release = 1;
+    CHECK(ores_native_actor_scheduler_drain(f.s));
+    CHECK(f.notices == !retired_parent && f.child == 1 && f.peer == 1);
+    CHECK(!ores_native_actor_scheduler_submit(f.s, 1, 6));
+    CHECK(!ores_native_actor_scheduler_send(f.s, child, 6));
+    CHECK(ores_native_actor_scheduler_stop(f.s, child));
+    CHECK(ores_native_actor_scheduler_wait_done(f.s, child));
+    OresNativeActorTerminalState terminal;
+    CHECK(ores_native_actor_scheduler_terminal_state(f.s, child, &terminal));
+    CHECK(accepted > 1 && terminal.accepted_user_messages == (uint64_t)accepted);
+    CHECK(terminal.processed_user_messages == 1);
+    CHECK(terminal.abandoned_user_messages == (uint64_t)(accepted - 1));
+    CHECK(f.cancelled == tasks);
+    if (!retired_parent && !tasks) {
+        CHECK(ores_native_actor_scheduler_reclaim_supervised_leaf_v1(f.s, child));
+        OresNativeActorRef next = ores_native_actor_scheduler_spawn(f.s, 1);
+        CHECK(next.generation != child.generation);
+        CHECK(ores_native_actor_scheduler_bind_supervisor(f.s, parent, next));
+        CHECK(!ores_native_actor_scheduler_publish_failure(f.s, parent, event));
+        CHECK(!ores_native_actor_scheduler_send(f.s, child, 7));
+        CHECK(ores_native_actor_scheduler_send(f.s, next, 8));
+        CHECK(ores_native_actor_scheduler_drain(f.s));
+        CHECK(f.child == 2 && f.notices == 1);
+    }
+    ores_native_actor_scheduler_retire(f.s);
+    CHECK(ores_native_actor_scheduler_try_destroy(f.s));
+}
+
+static int commit(void *ctx) {
+    ++*(int *)ctx;
+    return 1;
+}
+
+static void wake(void *ctx, size_t i, OresNativeWakeTicket ticket,
+                 OresNativeWakeOutcome outcome) {
+    Fixture *f = ctx;
+    CHECK(i == 2 && ticket.target.actor_slot == 1);
+    CHECK(outcome == ORES_NATIVE_WAKE_CANCELLED);
+    ++f->peer;
+}
+
+static int cleanup(void *ctx, size_t i, OresNativeRetainedDataTicket ticket) {
+    Fixture *f = ctx;
+    CHECK(i == 1 && f->release && ticket.execution_id == f->retained.execution_id);
+    CHECK(ores_native_actor_scheduler_is_current_retained_data(f->s, ticket));
+    ++f->cancelled;
+    return 1;
+}
+
+static void run_wakes(int retain) {
+    Fixture f = {0};
+    int pipefd[2], commits = 0;
+    CHECK(pipe(pipefd) == 0);
+    for (int i = 0; i < 2; ++i) {
+        int flags = fcntl(pipefd[i], F_GETFL);
+        CHECK(flags >= 0 && fcntl(pipefd[i], F_SETFL, flags | O_NONBLOCK) == 0);
+    }
+    f.s = ores_native_actor_scheduler_open_with_wakes(3, 2, 3, receive, receive, notice, wake, &f);
+    CHECK(f.s);
+    f.retain = retain;
+    if (retain) CHECK(ores_native_actor_scheduler_configure_retained_cleanup(f.s, cleanup));
+    CHECK(ores_native_actor_scheduler_configure_timers(f.s, 4));
+    CHECK(ores_native_actor_scheduler_configure_io(f.s, 4));
+    OresNativeActorRef parent = ores_native_actor_scheduler_spawn(f.s, 0);
+    OresNativeActorRef child = ores_native_actor_scheduler_spawn(f.s, 1);
+    OresNativeActorRef peer = ores_native_actor_scheduler_spawn(f.s, 2);
+    CHECK(ores_native_actor_scheduler_bind_supervisor(f.s, parent, child));
+    CHECK(ores_native_actor_scheduler_send(f.s, child, 1));
+    while (!f.entered) sched_yield();
+    OresNativeWakeTicket queued, late, io, reserved, remote, denied;
+#define RESERVE(a,b,k,t) ores_native_actor_scheduler_reserve_wake(f.s,a,b,k,1,1,1,&t)
+    CHECK(RESERVE(child,child,1,queued));
+    CHECK(RESERVE(child,peer,2,late));
+    CHECK(RESERVE(child,child,3,io));
+    CHECK(RESERVE(peer,child,4,reserved));
+    CHECK(RESERVE(peer,child,5,remote));
+    CHECK(ores_native_actor_scheduler_transfer_wake(f.s, queued));
+    CHECK(ores_native_actor_scheduler_transfer_wake(f.s, late));
+    CHECK(ores_native_actor_scheduler_transfer_wake(f.s, io));
+    CHECK(ores_native_actor_scheduler_transfer_wake(f.s, remote));
+    CHECK(ores_native_actor_scheduler_publish_wake(f.s, queued, ORES_NATIVE_WAKE_READY)
+          == ORES_NATIVE_WAKE_PUBLISHED);
+    CHECK(ores_native_actor_scheduler_arm_wake_io_timeout(f.s, io, pipefd[0],
+          ORES_NATIVE_IO_READABLE, UINT64_C(60000000000)));
+    CHECK(ores_native_actor_scheduler_pending_io_watches(f.s) == 1);
+    CHECK(ores_native_actor_scheduler_pending_timers(f.s) == 1);
+    CHECK(ores_native_actor_scheduler_retain_resource(f.s, child));
+    OresNativeActorTerminalFailure event = {.child=child, .kind=ORES_NATIVE_CONTROL_PANIC};
+    CHECK(ores_native_actor_scheduler_publish_failure(f.s, parent, event));
+    CHECK(!ores_native_actor_scheduler_pending_io_watches(f.s));
+    CHECK(!ores_native_actor_scheduler_pending_timers(f.s));
+    CHECK(!RESERVE(child,peer,6,denied));
+    CHECK(!RESERVE(peer,child,7,denied));
+#undef RESERVE
+    CHECK(!ores_native_actor_scheduler_transfer_wake(f.s, reserved));
+    CHECK(ores_native_actor_scheduler_cancel_wake(f.s, reserved));
+    CHECK(ores_native_actor_scheduler_publish_wake(f.s, late, ORES_NATIVE_WAKE_READY)
+          == ORES_NATIVE_WAKE_PRODUCER_RETIRED);
+    CHECK(ores_native_actor_scheduler_publish_wake(f.s, late, ORES_NATIVE_WAKE_READY)
+          == ORES_NATIVE_WAKE_INVALID);
+    CHECK(ores_native_actor_scheduler_publish_wake(f.s, remote, ORES_NATIVE_WAKE_READY)
+          == ORES_NATIVE_WAKE_TARGET_RETIRED);
+    CHECK(!ores_native_actor_scheduler_commit_if_both_live_v1(f.s, child, peer, commit, &commits));
+    CHECK(!ores_native_actor_scheduler_commit_if_both_live_v1(f.s, peer, child, commit, &commits));
+    CHECK(ores_native_actor_scheduler_commit_if_both_live_v1(f.s, peer, parent, commit, &commits));
+    CHECK(commits == 1);
+    CHECK(!ores_native_actor_scheduler_retain_resource(f.s, child));
+    CHECK(ores_native_actor_scheduler_release_resource(f.s, child));
+    f.release = 1;
+    CHECK(ores_native_actor_scheduler_drain(f.s));
+    CHECK(f.peer == 1 && f.notices == 1 && f.cancelled == retain);
+    CHECK(!ores_native_actor_scheduler_retained_data_count(f.s, child));
+    CHECK(ores_native_actor_scheduler_stop(f.s, child));
+    CHECK(ores_native_actor_scheduler_wait_done(f.s, child));
+    ores_native_actor_scheduler_retire(f.s);
+    CHECK(ores_native_actor_scheduler_try_destroy(f.s));
+    close(pipefd[0]);
+    close(pipefd[1]);
+}
+
+typedef struct {
+    OresNativeActorScheduler *scheduler;
+    OresNativeActorRef parent, child, peer;
+    int reclaimed;
+    atomic_int parent_controls;
+} NormalStopFixture;
+
+static void unexpected_data(void *ctx, size_t slot, uint64_t payload) {
+    (void)ctx; (void)slot; (void)payload;
+    CHECK(0);
+}
+
+static void unexpected_panic(void *ctx, size_t slot, OresNativeActorTerminalFailure failure) {
+    (void)ctx; (void)slot; (void)failure;
+    CHECK(0);
+}
+
+static void unexpected_wake(void *ctx, size_t slot, OresNativeWakeTicket ticket,
+                            OresNativeWakeOutcome outcome) {
+    (void)ctx; (void)slot; (void)ticket; (void)outcome;
+    CHECK(0);
+}
+
+static int unexpected_cleanup(void *ctx, size_t slot, OresNativeRetainedDataTicket ticket) {
+    (void)ctx; (void)slot; (void)ticket;
+    CHECK(0);
+    return 0;
+}
+
+static void reclaim_control(void *ctx, size_t slot, uint64_t should_reclaim) {
+    NormalStopFixture *f = ctx;
+    if (slot == 2) {
+        CHECK(!ores_native_actor_scheduler_reclaim_stopped_leaf_v1(f->scheduler, f->parent, f->child));
+        CHECK(!ores_native_actor_scheduler_reclaim_stopped_leaf_v1(f->scheduler, f->peer, f->child));
+        return;
+    }
+    CHECK(slot == 0);
+    f->reclaimed = ores_native_actor_scheduler_reclaim_stopped_leaf_v1(f->scheduler, f->parent, f->child);
+    CHECK(f->reclaimed == (int)should_reclaim);
+    ++f->parent_controls;
+}
+
+static void run_normal_stop_reclaim(void) {
+    NormalStopFixture f = {0};
+    f.scheduler = ores_native_actor_scheduler_open_with_wakes(3, 2, 1,
+        unexpected_data, reclaim_control, unexpected_panic, unexpected_wake, &f);
+    CHECK(f.scheduler);
+    CHECK(ores_native_actor_scheduler_configure_retained_cleanup(f.scheduler, unexpected_cleanup));
+    f.parent = ores_native_actor_scheduler_spawn(f.scheduler, 0);
+    f.child = ores_native_actor_scheduler_spawn(f.scheduler, 1);
+    f.peer = ores_native_actor_scheduler_spawn(f.scheduler, 2);
+    CHECK(ores_native_actor_scheduler_bind_supervisor(f.scheduler, f.parent, f.child));
+    CHECK(!ores_native_actor_scheduler_reclaim_stopped_leaf_v1(f.scheduler, f.parent, f.child));
+    CHECK(ores_native_actor_scheduler_publish_control(f.scheduler, f.parent, 0));
+    CHECK(ores_native_actor_scheduler_drain(f.scheduler));
+    CHECK(ores_native_actor_scheduler_retain_resource(f.scheduler, f.child));
+    CHECK(ores_native_actor_scheduler_stop(f.scheduler, f.child));
+    CHECK(ores_native_actor_scheduler_publish_control(f.scheduler, f.parent, 0));
+    while (f.parent_controls < 2) sched_yield();
+    CHECK(ores_native_actor_scheduler_release_resource(f.scheduler, f.child));
+    CHECK(ores_native_actor_scheduler_wait_done(f.scheduler, f.child));
+    CHECK(!ores_native_actor_scheduler_reclaim_stopped_leaf_v1(f.scheduler, f.parent, f.child));
+    CHECK(ores_native_actor_scheduler_publish_control(f.scheduler, f.peer, 0));
+    CHECK(ores_native_actor_scheduler_drain(f.scheduler));
+    CHECK(ores_native_actor_scheduler_publish_control(f.scheduler, f.parent, 1));
+    CHECK(ores_native_actor_scheduler_drain(f.scheduler));
+    CHECK(f.reclaimed);
+    OresNativeActorRef next = ores_native_actor_scheduler_spawn(f.scheduler, 1);
+    CHECK(next.scheduler_domain && next.generation != f.child.generation);
+    CHECK(!ores_native_actor_scheduler_send(f.scheduler, f.child, 7));
+    CHECK(ores_native_actor_scheduler_publish_control(f.scheduler, f.parent, 0));
+    CHECK(ores_native_actor_scheduler_drain(f.scheduler));
+    ores_native_actor_scheduler_retire(f.scheduler);
+    CHECK(ores_native_actor_scheduler_try_destroy(f.scheduler));
+}
+
+int main(void) {
+    run(0, 0); run(1, 0); run(0, 1); run(1, 1); run_wakes(0); run_wakes(1);
+    run_normal_stop_reclaim();
+}
