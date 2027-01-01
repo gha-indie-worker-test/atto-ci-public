@@ -4,16 +4,17 @@ permissions: {contents: read}
 jobs:
   part:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 150
     strategy:
       fail-fast: false
-      matrix: {part: [fixed]}
+      max-parallel: 1
+      matrix: {part: [graal-conformance.yml, compiler-bundle-proof.yml, java-compiler-bundle-evidence.yml, nested-extraction-exact-tree.yml]}
     env:
-      BASE: 8af7b6b241fea93dff148a07f048221a72c9db42
-      HEAD: c656421d284ed66518d9925955aff622d7ae2abf
+      BASE: 414d075340eacadd8e0ef010a6c349df494c3426
+      HEAD: 4bdc4d3d750d5aca79e14d948692187e1bab679b
       REPOSITORY: atto-lang/atto-source.java
       REPOSITORY_URL: https://github.com/atto-lang/atto-source.java.git
-      TOOL_COMMIT: 8555c086bb2a121a74c5aec67cafc236233bb4fe
+      TOOL_COMMIT: cdde388e8c7a9efdd0c4244334c59b00fd6cbf63
       PART: ${{ matrix.part }}
     steps:
       - {id: t21, uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3, with: {distribution: temurin, java-version: '21'}}
@@ -48,12 +49,9 @@ jobs:
           "$RUNNER_TEMP/workflow-replay" plan --source . --out "$RUNNER_TEMP/plan.json" | grep -v '^not started'
           replay() {
             "$RUNNER_TEMP/workflow-replay" run --plan "$RUNNER_TEMP/plan.json" --source . --repository "$REPOSITORY" --sha "$HEAD" \
-              "$@" --strict --fresh-target --step-minutes 30 --budget-minutes 50 --summary "$GITHUB_STEP_SUMMARY" \
+              "$@" --strict --fresh-target --step-minutes 100 --budget-minutes 120 --summary "$GITHUB_STEP_SUMMARY" \
               --jdk "temurin-21=${{ steps.t21.outputs.path }}" --jdk "temurin-25=${{ steps.t25.outputs.path }}" \
               --jdk "graalvm-25=$GRAAL_PLAIN" --jdk "graalvm-25.3-25=$GRAAL_253"
           }
-          export GITHUB_HEAD_REF=fix/outdated-pr-checks-20270101
-          if [ "$PART" != fixed ]; then replay --shard "$PART/8"; exit; fi
-          status=0
-          for only in actor-demo-native-guest.yml list-aot.yml shared-nested-recovery-v3.yml typed-effects-v1-strict-i32-guest-aot.yml; do replay --only "$only" || status=1; done
-          exit $status
+          export GITHUB_HEAD_REF=fix/z3-and-portable-scalar-20270101
+          replay --only "$PART"
