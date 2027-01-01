@@ -1,11 +1,11 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: field arrays b9650fe8 e8b24cbef
+name: double f87eff94 b14191ef
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: b9650fe8a7edae7d8df8d48b812d340f0921098c
-  LL_SHA: e8b24cbef40d6829ea752fdbc8e857f5139bce77
+  CL_SHA: f87eff94121db710eadd037565ef2f51c890d112
+  LL_SHA: b14191ef731d8d2e3d22881aa2d769f7c01f52fb
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -17,12 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [heap, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, upgrade]
+        part: [heap, mail-cranelift, mail-llvm, unit-cranelift, unit-llvm, upgrade, threads]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: b9650fe8a7edae7d8df8d48b812d340f0921098c, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: f87eff94121db710eadd037565ef2f51c890d112, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: e8b24cbef40d6829ea752fdbc8e857f5139bce77, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: b14191ef731d8d2e3d22881aa2d769f7c01f52fb, path: ll, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -46,6 +46,10 @@ jobs:
               C=$PWD/cl/target/debug/orescranelift; L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; cd ll
               for z in 0 1; do node tests/general_actor_heap_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --carriers 1,4 --sanitize $z; done
               ATTO_LLVM=$L node --test tests/event_sourced_actor_v1.test.mjs ;;
+            threads)
+              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
+              L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"
+              for z in 0 1; do SANITIZE=$z bash ll/scripts/test-native-threads.sh $L $RUNNER_TEMP/tl$z; SANITIZE=$z ATTO_LLVM_ROOT=$PWD/ll bash cl/scripts/test-native-threads.sh $PWD/cl/target/debug/orescranelift $RUNNER_TEMP/tc$z; done ;;
             unit-cranelift) cd cl; cargo test --no-fail-fast ;;
             unit-llvm) cd ll; cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast; cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast; python3 tests/test_nominal_upstream_delta.py ;;
             upgrade)
