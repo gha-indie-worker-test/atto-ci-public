@@ -1,0 +1,82 @@
+name: "net split: suite, windows, guests, node"
+on:
+  push:
+    branches: ["mirror/net-core-iter-20270101"]
+concurrency:
+  group: net-core-iter
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["9a5a81fee8fa31126fe85262c8dd4a40841a2de8"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "${{ matrix.side }}", persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq clang zlib1g-dev binutils file >/dev/null
+          set +e
+          dotnet build verification/Ores.Net.Tests -c Release 2>&1 | grep -E ' error |Elapsed' | sort -u | head
+          dotnet run --no-build --project verification/Ores.Net.Tests -c Release > log.txt 2>&1; echo "TOTAL suite rc=$?"
+          echo "TOTAL $(grep -c . log.txt) lines, $(grep -cE '^(PASS|EXECUTED)' log.txt) PASS"; tail -5 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
+          grep -E 'FAILED|FAIL |Unhandled' log.txt | cut -c1-1200 | sed 's/^/FAILURE /' | head -40
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "9a5a81fee8fa31126fe85262c8dd4a40841a2de8", persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - shell: bash
+        run: |
+          set +e
+          dotnet run --project verification/Ores.Net.Tests -c Release -- --interfaces > log.txt 2>&1; echo "TOTAL windows rc=$?"
+          tail -4 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "9a5a81fee8fa31126fe85262c8dd4a40841a2de8", path: net, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: 60b0b163f4fcf3e950bee3526b5dec3dc937e8b9, path: common, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - run: |
+          set -euo pipefail
+          dotnet build net/compiler/Ores.Net.Compiler -c Release -o $RUNNER_TEMP/c 2>&1 | tail -3
+          dotnet build net/runtime/Ores.Net.Runtime.Http -c Release -o $RUNNER_TEMP/r 2>&1 | tail -3
+          cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+          cd common
+          for library in staged built-in; do
+            "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend net --compiler "sh $GITHUB_WORKSPACE/net/scripts/compile-shared-program.sh $RUNNER_TEMP/c $RUNNER_TEMP/r" --revision "9a5a81fee8fa31126fe85262c8dd4a40841a2de8" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+            sed "s/^/GUESTS $library /" guests.log | cut -c1-300
+          done
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["9a5a81fee8fa31126fe85262c8dd4a40841a2de8", "6d6feb2c9d8a3c4ac38b08bdf31a7a1112ab0411"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24' }
+      - run: |
+          set +e
+          node --test tests/*.test.mjs > log.txt 2>&1
+          grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
+          grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
+          test -s log.txt
