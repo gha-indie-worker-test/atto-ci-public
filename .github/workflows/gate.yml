@@ -1,23 +1,25 @@
-name: arrow-borrow-v1 on .NET and Rust
+name: assignment without set
 on:
   push:
-    branches: ['mirror/arrow-net-rust']
+    branches: ['mirror/bare-arrow']
 permissions:
   contents: read
 jobs:
   programs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {backend: rs, repo: atto-lang/atto-source.rs, ref: 3636156bcee4ffb9bc8bad5ca82b470d03d86279}
+          - {backend: rs, repo: atto-lang/atto-source.rs, ref: 816e4d38a159bbb613f1cadcd5cba38beeffecd1}
+          - {backend: rsnominal, repo: atto-lang/atto-source.rs, ref: 816e4d38a159bbb613f1cadcd5cba38beeffecd1}
+          - {backend: net, repo: atto-lang/atto-source.net, ref: 63229e2935e8662b6932db987a5d1cd4f0ffde4c}
+          - {backend: llvm, repo: atto-lang/atto-source.llvm, ref: 1588750360c83828b4fe1fc0fd6239b13988cb28}
+          - {backend: cranelift, repo: atto-lang/atto-source.cranelift, ref: 68ceea589f4f3f158735e94f2bf98c9ec5744c3b}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: '${{ matrix.repo }}', ref: '${{ matrix.ref }}', persist-credentials: false, path: compiler}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-platform-conformance, ref: 33d75d21f86b71065513c80b870c6c62c7d5b317, persist-credentials: false, path: conformance}
       - if: matrix.backend == 'net'
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with: {global-json-file: compiler/global.json}
@@ -25,18 +27,18 @@ jobs:
         working-directory: compiler
         run: |
           set -euo pipefail
-          git rev-parse HEAD
-          if [ '${{ matrix.backend }}' = rs ]; then cargo build --locked --release --bin attoc
-          elif [ '${{ matrix.backend }}' = rsnominal ]; then cargo build --locked --release --manifest-path nominal/wasm/Cargo.toml --target-dir target
-          else
-            dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
-            dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
-          fi
-      - name: Run the contract's programs
+          case '${{ matrix.backend }}' in
+            rs) cargo build --locked --release --bin attoc ;;
+            rsnominal) cargo build --locked --release --manifest-path nominal/wasm/Cargo.toml --target-dir target ;;
+            net) dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
+                 dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime" ;;
+            llvm) cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm --target-dir target ;;
+            cranelift) cargo build --locked --bin orescranelift --target-dir target ;;
+          esac
+      - name: Try the programs
         run: |
           set +e -uo pipefail
-          contract=conformance/contracts/arrow-borrow-v1.json
-          key=$(jq -r 'if has("cases") then "cases" else "programs" end' $contract)
+          echo 'H4sIAKAXOGsCA81WTW/iMBC976+Y9QnEh0rVE2m00v6C3gkHJ5m03jU2tZOWCvHf145JYUsSnFCVckDRGPLem/HMmy1JqEZN5ostYSmZEy4TyidM5FONORkTLQuVoDlYFzFkIoEVZWIwnIP5CWwjAebDMQcKIdwE5WNsHu9uA9Bl+H4CcQAK80IJoEEkdpEgu/EJXEwVXobnh6VzxcRjR3XuTyVoRDYRCY6jcRl9s9E6yYDP7hh+GZowh1krsY558GXWl5WM/2BychlSzJhASDjVGh6oCXKg2rGyhC0HS/SF8gJdeSKBIo2ER1kFvu7fORgeKvx/tC7R0xKtVcbH5F5dRxcNOf2L37cQlt3PTlK+ZzE8dWQMefpl1VgVdSrK3Dt6lrmdgT6kvyzv9aw7MUaOK+xsRhZ4ow3yYjaG26XL1EYvbpYfUMtYE2bHSXwC6g3IpVyb8Y/rjjKF88BMKhhURWIuxuD+3YOZ5cBgBLMhbMuIsBFhIwHsKmqimVbHTHjw6suJiUmsqEie+q0nLINcmbuXysPgsnQy1rg1HBD7bShHkD5wGnk2OT9cfstNa49aN6/OHpV8tfxeJEv3ybYodW1oUu/f2tUANVxsX8dTB/R+1+P6lj5S2DqJLpJ4PXnO4PC5oFx/1g4dnl9r94CfsUW3opWFa5B3RfsLfd2vKVFXMsHQ3wP73akWKwx9nbDn5WowxPOwa17o/h10N6vaZmSHRONNPkbp0TYWxgvCfl0iYzTyAeiroO7ty92Pf0/e1mkYEAAA' | base64 -d | gunzip > cases.json
           cat > run.cjs <<'JS'
           const fs = require('node:fs');
           const wasm = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
@@ -48,20 +50,19 @@ jobs:
           if (guest.panic_code && guest.panic_code.value !== 0) throw Error('panic ' + guest.panic_code.value);
           console.log(String(got));
           JS
-          for id in $(jq -r ".$key[].id" $contract); do
-            d=work/$id; mkdir -p $d
-            jq -j --arg id "$id" ".$key[]|select(.id==\$id).source" $contract > $d/main.atto
-            if [ '${{ matrix.backend }}' = rs ]; then
-              compiler/target/release/attoc $d/main.atto -o $d/out.wasm > $d/log 2>&1; built=$?
-              run="node run.cjs $d/out.wasm"
-            elif [ '${{ matrix.backend }}' = rsnominal ]; then
-              compiler/target/release/atto-nominal-wasm $d/main.atto -o $d/out.wasm > $d/log 2>&1; built=$?
-              run="node compiler/nominal/run.mjs $d/out.wasm"
-            else
-              sh compiler/scripts/compile-shared-program.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" $d/main.atto $d/out > $d/log 2>&1; built=$?
-              run="$d/out"
-            fi
-            if [ $built = 0 ]; then $run > $d/stdout 2> $d/stderr; code=$?; else : > $d/stdout; : > $d/stderr; code=-1; fi
-            jq -cn --arg id "$id" --argjson built $built --argjson code $code --rawfile log $d/log --rawfile out $d/stdout --rawfile err $d/stderr \
-              '{id:$id,built:$built,code:$code,out:$out,err:$err[0:600],log:(if $built==0 then "" else $log[0:1500] end)}' | sed 's/^/RESULT /'
+          try() { # id lane command...
+            local id=$1 lane=$2; shift 2; local out; out=$("$@" 2>&1); local c=$?
+            if [ $c = 0 ]; then echo "RESULT $id $lane ACCEPTED $(echo "$out" | tail -1 | cut -c1-60)"; else echo "RESULT $id $lane refused $(echo "$out" | tr '\n' ' ' | cut -c1-230)"; fi; }
+          for id in $(jq -r '.cases[].id' cases.json); do
+            f=w/$id/main.atto; mkdir -p w/$id; jq -j --arg i "$id" '.cases[]|select(.id==$i).source' cases.json > $f
+            case '${{ matrix.backend }}' in
+              rs) try $id browser sh -c "compiler/target/release/attoc $f -o $f.wasm && node run.cjs $f.wasm" ;;
+              rsnominal) try $id nominal sh -c "compiler/target/release/atto-nominal-wasm $f -o $f.wasm && node compiler/nominal/run.mjs $f.wasm" ;;
+              net) try $id nominal sh -c "sh compiler/scripts/compile-shared-program.sh $RUNNER_TEMP/compiler $RUNNER_TEMP/runtime $f $f.out && { $f.out; true; }"
+                   try $id check dotnet "$RUNNER_TEMP/compiler/oresnet.dll" check $f
+                   try $id structured dotnet "$RUNNER_TEMP/compiler/oresnet.dll" check-structured $f ;;
+              llvm) try $id nominal compiler/target/debug/atto-llvm --emit-nominal-llvm-v1 $f -o $f.ll ;;
+              cranelift) try $id nominal compiler/target/debug/orescranelift check-nominal-source-v1 $f
+                         try $id scalar compiler/target/debug/orescranelift check $f ;;
+            esac
           done
