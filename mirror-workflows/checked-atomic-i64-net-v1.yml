@@ -1,0 +1,47 @@
+name: Checked i64 .NET NativeAOT host primitive
+on:
+  pull_request:
+    paths:
+      - 'experiments/CheckedAtomicI64V1/**'
+      - '.github/workflows/checked-atomic-i64-net-v1.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: checked-atomic-i64-net-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native-host:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Select installed .NET 10 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=$(dotnet --list-sdks | awk '$1 ~ /^10[.]0[.]/ {print $1}' | sort -V | tail -1)
+          test -n "$sdk"
+          mkdir -p "$RUNNER_TEMP/atto-atomic-sdk"
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$sdk" > "$RUNNER_TEMP/atto-atomic-sdk/global.json"
+      - name: Publish NativeAOT host regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-atomic-sdk"
+          dotnet --version
+          dotnet publish "$GITHUB_WORKSPACE/experiments/CheckedAtomicI64V1/CheckedAtomicI64V1.csproj" -c Release -r ${{ matrix.rid }} -o "$GITHUB_WORKSPACE/native-probe"
+      - if: runner.os == 'Linux'
+        run: ./native-probe/CheckedAtomicI64V1
+      - if: runner.os == 'Windows'
+        run: .\native-probe\CheckedAtomicI64V1.exe
