@@ -1,0 +1,37 @@
+name: RELIABLE publication gate reference model
+on:
+  pull_request:
+    paths:
+      - 'tests/reliable-pubsub-publication-gate-model.mjs'
+      - '.github/workflows/reliable-pubsub-publication-gate-model.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tests/reliable-pubsub-publication-gate-model.mjs'
+      - '.github/workflows/reliable-pubsub-publication-gate-model.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: reliable-pubsub-publication-gate-model-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact bounded reference model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/reliable-pubsub-publication-gate-model.mjs)" = 2e896afcbaafb40a71ae54c0775faa1ee9c248a8
+          node --version
+          node tests/reliable-pubsub-publication-gate-model.mjs
+          git diff --exit-code
