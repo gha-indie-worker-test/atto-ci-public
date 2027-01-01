@@ -1,0 +1,63 @@
+// Three-sample trailing average actor; prepend moving_average.atto when compiling.
+// Signed i16 messages are samples; -65536 resets. Other inputs are rejected.
+// Replies are truncated signed averages, 65536 on reset, 65537 on invalid input.
+// All history is actor-owned; no caller can nominate an oldest sample.
+define serial actor VirtualMovingAverage as
+    let int first = 0;
+    let int second = 0;
+    let int third = 0;
+    let int used = 0;
+    let int sum = 0;
+    receive(ActorMail<int> mail): void {
+        if mail.value == -65536 then
+            self.handle_state(critical-write |s| -> {
+                s.first = 0;
+                s.second = 0;
+                s.third = 0;
+                s.used = 0;
+                s.sum = 0;
+            });
+            stdio.println(65536);
+            return;
+        fi
+        if mail.value < -32768 || mail.value > 32767 then
+            stdio.println(65537);
+            return;
+        fi
+        if self.handle_state(critical-read |s| -> s.used) == 0 then
+            self.handle_state(critical-write |s| -> {
+                s.first = mail.value;
+                s.sum = mail.value;
+                s.used = 1;
+            });
+            stdio.println(self.handle_state(critical-read |s| -> s.sum));
+            return;
+        fi
+        if self.handle_state(critical-read |s| -> s.used) == 1 then
+            self.handle_state(critical-write |s| -> {
+                s.second = mail.value;
+                s.sum = s.sum + mail.value;
+                s.used = 2;
+            });
+            stdio.println(vrtl_dsp_average(self.handle_state(critical-read |s| -> s.sum), self.handle_state(critical-read |s| -> s.used)));
+            return;
+        fi
+        if self.handle_state(critical-read |s| -> s.used) == 2 then
+            self.handle_state(critical-write |s| -> {
+                s.third = mail.value;
+                s.sum = s.sum + mail.value;
+                s.used = 3;
+            });
+            stdio.println(vrtl_dsp_average(self.handle_state(critical-read |s| -> s.sum), self.handle_state(critical-read |s| -> s.used)));
+            return;
+        fi
+        self.handle_state(critical-write |s| -> {
+            s.sum = s.sum - s.first + mail.value;
+            s.first = s.second;
+            s.second = s.third;
+            s.third = mail.value;
+        });
+        stdio.println(vrtl_dsp_average(self.handle_state(critical-read |s| -> s.sum), self.handle_state(critical-read |s| -> s.used)));
+        return;
+    }
+end
