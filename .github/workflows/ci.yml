@@ -1,0 +1,74 @@
+name: actor-deploy-gate
+on: { push: { branches: ["mirror/tenant-deploy-actors-1"] } }
+permissions: { contents: read }
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 26702189184a4f3634c88e7c50fae30189b6560a
+          persist-credentials: false
+      - name: Shared stdlib (atto-common-source main)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          path: _common
+          persist-credentials: false
+      - name: Deploy CLI
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-deploy.rs
+          ref: 69d646f34b3aad94e536646cd7904fa70a53eeb4
+          path: _deploy
+          persist-credentials: false
+      - name: Build compiler and run the hot deploy gate
+        env:
+          EXPECTED: 26702189184a4f3634c88e7c50fae30189b6560a
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev cmake ninja-build
+          for cc in gcc clang; do
+            for opt in 1 2; do
+              "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O"$opt" -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -pthread -Isrc/main/cpp tests/atto_image_identity_v1_test.c -o "$RUNNER_TEMP/image-identity"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/image-identity"
+            done
+          done
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 2
+          common=""
+          if [ -f _common/stdlib/core/deploy_route.atto ]; then common="$PWD/_common"; fi
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" scripts/test-atto-receive-actormail-v1.sh
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$common" \
+            timeout 1200 scripts/test-atto-actor-hot-deploy-v1.sh
+      - name: Compile-time actor upgrade check
+        run: |
+          set -euo pipefail
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CC=clang CXX=clang++ \
+            timeout 600 scripts/test-atto-actor-upgrade-check-v1.sh
+      - name: Shared upgrade rules
+        run: |
+          set -euo pipefail
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/_common" \
+            timeout 300 scripts/test-atto-stdlib-deploy-upgrade-v1.sh
+      - name: Migration blocks
+        run: |
+          set -euo pipefail
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang \
+            timeout 600 scripts/test-atto-actor-migration-v1.sh
+      - name: Generated actor interface files
+        run: |
+          set -euo pipefail
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang \
+            timeout 300 scripts/test-atto-actor-interface-v1.sh
+      - name: Deploy to a running process with the atto-deploy CLI
+        run: |
+          set -euo pipefail
+          cargo build --locked --manifest-path _deploy/cli/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            timeout 300 scripts/test-atto-deploy-control-v1.sh | tee "$RUNNER_TEMP/control.log"
+          grep -q '^ATTO_DEPLOY_CONTROL_V1_GATE_PASS .* cli=executed ssh=executed$' "$RUNNER_TEMP/control.log"
