@@ -1,0 +1,44 @@
+name: cranelift tests, function values vs main
+on:
+  push:
+    branches: ["mirror/cranelift-fv"]
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [main, branch]
+        shard: [0, 1, 2]
+        include:
+          - { side: main, ref: 47a438facb5a835ceee86b42f13f241a7410a6df }
+          - { side: branch, ref: 40569e9889aad8e2d594115f3986a7be9c6ca9cd }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Test this shard
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
+          mkdir -p out
+          args=$(ls tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | sort | awk 'NR%3==${{ matrix.shard }}{printf " --test %s",$1}')
+          [ "${{ matrix.shard }}" = 0 ] && args="$args --lib --bins"
+          cargo metadata --no-deps --format-version 1 | grep -q '"lib"' || args=${args/--lib/}
+          cargo test --locked --no-fail-fast $args > out/test.log 2>&1
+          echo "rc=$?" | tee out/rc
+          grep -E '^test .* (ok|FAILED|ignored)' out/test.log | sort > out/tests.tsv
+          grep -cE ' ok$' out/tests.tsv; grep FAILED out/tests.tsv; grep -E '^error' out/test.log | head
+          exit "$(sed s/rc=// out/rc)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ matrix.side }}-${{ matrix.shard }}
+          path: out/
+          retention-days: 3
