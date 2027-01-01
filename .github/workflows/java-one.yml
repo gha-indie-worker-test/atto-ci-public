@@ -1,0 +1,35 @@
+name: java selected tests
+on:
+  push:
+    branches: ["mirror/java-one"]
+permissions:
+  contents: read
+jobs:
+  one:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mail, pattern: 'ActorInstanceMailTest,AwaitNeedsSuspTest,NamedGracefulStopGuestTest' }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 42a5dfa7ab79ca625704297b0f311a234797314d
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Run
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "42a5dfa7ab79ca625704297b0f311a234797314d"
+          mvn -B -ntp -q test-compile 2>&1 | tail -40
+          mvn -B -ntp surefire:test -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=${{ matrix.pattern }}" "-DargLine=-Xmx3g" > mvn.log 2>&1; rc=$?
+          grep -aE 'Tests run:' mvn.log | tail -1
+          grep -aE '^\[ERROR\]   ' mvn.log | cut -c1-300 | head -40
+          exit $rc
