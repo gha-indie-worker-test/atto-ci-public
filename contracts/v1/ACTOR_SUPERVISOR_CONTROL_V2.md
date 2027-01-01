@@ -1,0 +1,108 @@
+# Actor Supervisor CONTROL v2
+
+Status: runtime contract under review.
+
+This contract defines Oreslang's terminal-failure control plane. It is intentionally
+separate from ordinary actor mail and from source continuations.
+
+## Required invariants
+
+1. **No CONTROL starvation by user mail.** A terminal child failure MUST NOT
+   require an ordinary mailbox slot. The runtime reserves one child-generation
+   slot before child admission and one root-fallback slot before actor admission.
+2. **No silent loss.** Once a terminal notice exists it remains queued or
+   in-flight until acknowledged, retried, or transferred to the root supervisor.
+   Overwrite/drop-on-overflow is forbidden.
+3. **Generation fencing.** Reserve/publish/ack/retry are bound to the exact actor
+   generation. Stale or duplicate publication fails closed.
+4. **Parent-carrier execution only.** A child failure callback executes only on
+   the parent's serialized actor execution lease. The failed child's carrier
+   MUST NOT directly invoke parent guest code.
+5. **Cause isolation.** CONTROL carries immutable runtime-owned metadata only.
+   Raw Throwable/exception graphs, mutable guest objects, stack objects, and
+   user message strings MUST NOT cross actor isolation through supervision.
+6. **Root fallback.** If a parent is stopping, failed, fenced, or fails while a
+   child notice is in flight, the notice transfers to the independently
+   pre-reserved root slot before the parent can finalize.
+7. **Backpressure instead of dead letters.** If undrained root CONTROL consumes
+   all reserved generations, new actor admission fails. The runtime MUST NOT
+   discard old terminal notices to admit new actors.
+8. **Priority with bounded fairness.** CONTROL has priority over continuations
+   and user mail. To avoid an infinite failure storm permanently starving a
+   healthy actor, after 64 consecutive CONTROL callbacks one runnable ordinary
+   turn may execute before CONTROL priority resumes. A suspended source receive
+   keeps its state loan and therefore admits its continuation before any
+   supervisor callback that would touch actor state.
+9. **Single-flight handling.** At most one supervisor CONTROL callback may be in
+   flight per parent lane. A retry retains the same immutable notice. Root
+   polling returns a settlement lease: dequeue is never acknowledgement.
+   Durable handling must explicitly `ack`; transient failure must `retry`.
+   Dropping/closing an unsettled root lease retries by default, so host failure
+   after dequeue cannot erase a terminal event.
+10. **Deterministic observability.** Every notice has a monotonic runtime-local
+    sequence and stable failure class. Host-only metrics expose reserved,
+    pending, in-flight, published, acknowledged, retried, transferred,
+    reservation-rejected, duplicate-publication-rejected, and fairness-yield
+    counts.
+11. **Graceful termination is not failure.** A child that stops without a
+    terminal cause retires both parent and root reservations without publishing
+    a failure event.
+12. **Default policy is fail-closed escalation.** A parent without an explicit
+    child-failure handler fails with a cause-free runtime wrapper. The original
+    child exception remains local to trusted host diagnostics.
+13. **No per-actor supervisor thread.** CONTROL shares the existing actor carrier
+    system and serialized logical lane. Reservation is metadata, not a thread.
+14. **Bounded memory.** CONTROL capacity is bounded by runtime actor admission.
+    Failure storms cannot grow an unbounded side queue.
+
+## Why this differs from common actor-runtime failure modes
+
+- A full ordinary mailbox cannot hide a child failure behind user traffic.
+- Dead-letter/drop behavior is not accepted for terminal supervision.
+- System messages are not executed concurrently with actor state.
+- Priority traffic cannot grow without a bound and cannot starve ordinary work
+  forever.
+- Failure metadata does not smuggle mutable exception graphs across actors.
+- Parent shutdown cannot erase an already-published child failure.
+- A supervisor that stops draining failures eventually applies admission
+  backpressure rather than silently degrading observability.
+
+## Cross-backend parity
+
+Java and LLVM implementations MUST preserve the same externally observable
+invariants even if their scheduler internals differ. Backend-specific queue,
+pthread, JVM, Graal isolate, or native carrier identities are not language-level
+actor identity.
+
+The shared conformance suite should eventually include:
+
+- saturated user mailbox + child terminal failure;
+- generation replay/duplicate publication;
+- parent failure while child notice is in flight;
+- root-sink backpressure and recovery;
+- 70-child failure storm with the 64:1 priority/fairness boundary;
+- structured cancellation classification;
+- supervisor callback execution on the parent logical lane;
+- source suspension/continuation interaction;
+- stable metrics and monotonic notice sequence;
+- Java/LLVM parity for the same event trace.
+
+## Counter-free local settlement and strict typed recovery (proposed)
+
+A JVM-local delivery is the exact active Delivery object in its owning lane and reservation Slot, bound to the immutable notice. A retained stale reference cannot alias a new object. Removing the redundant numeric delivery ticket eliminates its exhaustion failure without removing generation or runtime-global event sequence checks. Receipt construction still precedes dequeue. This does not define a remote identifier or authorize unbounded external retention of receipts.
+
+For this draft, strict root polling is an irreversible opt-in. A new STOP, RESTART or ESCALATE requires explicit invocation admission. Observation retry changes delivery identity but retains the original typed invocation identity until trusted applied evidence settles it or fenced nonapplication retires it. Legacy transferred callbacks carry a recovery-only unknown invocation. STOP transfers queued sibling notices immediately; an active local callback retains its receipt until local turn exit. Normal synchronous return settles the local policy disposition; an unresolved callback transfers as unknown. Neither return nor local turn exit establishes asynchronous physical fencing or crash persistence. Ordinary ACK must reject uncertainty in strict mode; legacy observation-only ACK is not effect evidence. Remote profiles remain unqualified.
+
+This reconciles the local counter removal from #2568 with #2590's typed invocation and deferred handoff. The overlapping branches must not be independently merged without semantic reconciliation of their distinct host recovery APIs.
+
+### Typed decision admission (proposed strict root path)
+
+A policy computes a closed RootControlDecision value (ACKNOWLEDGE, STOP, RESTART, ESCALATE). RootControlLease.submitDecision validates the exact current delivery in strict mode. ACKNOWLEDGE settles a clean observation; STOP/RESTART/ESCALATE reserve and return a typed invocation without executing it. The result is materialized before changing the ledger. No decision callback runs under the ledger monitor and no decision may resolve prior uncertainty. A trusted executor must establish an actual applied or fenced-not-applied outcome before settling the invocation. This is not a purity proof for arbitrary host policy code, nor migration of legacy parent callbacks or a compiler-visible ADT. Existing host beginEffect and legacy observation APIs remain distinct compatibility paths.
+
+### Typed local parent policy slice (proposed)
+
+DecisionBehavior opts a trusted host behavior into a context-free policy value hook on the parent carrier. The initial supported parent decisions are ACKNOWLEDGE and ESCALATE; STOP and RESTART are not offered without a qualified executor. ACKNOWLEDGE settles local observation. ESCALATE admits a typed invocation under the lifecycle gate, records the cause-free parent failure, then uses the existing fail-stop executor. If STOP already won the admission gate, no escalation is initiated. Typed uncertainty transfers to root without losing invocation identity; legacy poll/ACK/retry cannot erase it. Strict recovery still requires trusted evidence. Existing Behavior and compiler ActorCodeExecutor callbacks retain their old semantics. No host purity, async physical effect, compiler syntax, durable recovery or remote wire claim.
+
+### Runtime-owned failed-leaf STOP evidence (proposed)
+
+A strict root lease can settle an already-admitted STOP using a retained local ActorRef only after its final retirement latch opens and its runtime-owned leaf cleanup qualification succeeds. The exact runtime, immutable terminal notice object, actor ID, generation, active delivery and original STOP invocation must agree. This confirms an already-achieved terminal state; it does not issue a new STOP or certify which operation caused termination. Guest failure and cleanup failure are tracked separately; cleanup failures, host-fatal notices and actors that ever admitted children are excluded. A completed done Future, actor-map absence or timeout alone is insufficient. The existing host-asserted reconciliation path remains explicitly trusted, not runtime proof. This local leaf-only slice does not establish descendant, external-resource, asynchronous remote or durable fences, and does not enable typed parent STOP or RESTART.
