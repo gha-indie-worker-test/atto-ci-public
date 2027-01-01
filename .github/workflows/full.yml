@@ -1,0 +1,19 @@
+name: cranelift-full
+on: push
+permissions: { contents: read }
+jobs:
+  full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { ref: [2c33fba5e02050d40ef3e5b78a8867917db26491, 259894674973c37cd4009ce8282cc91826584d2a] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - run: |
+          test "$(git rev-parse HEAD)" = ${{ matrix.ref }}
+          set +e
+          cargo test --locked --no-fail-fast > t 2>&1; rc=$?; echo "full rc=$rc"
+          grep -E '^test .*FAILED|^error' t | sort | uniq | head -60
+          grep -E '^test result' t | awk '{p+=$4; f+=$6} END {print "TOTAL passed="p" failed="f}'
+          cargo clippy --locked --lib --test nominal_protocols 2>&1 | grep -A3 -E '^(warning|error)' | grep -- '-->' | grep -c nominal
+          exit $rc
