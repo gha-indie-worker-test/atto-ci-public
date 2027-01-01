@@ -1,7 +1,7 @@
 name: strict division programs 0cb6e2bd
 on:
   push:
-    branches: ["mirror/conf-div-strict-0cb6e2bd"]
+    branches: ["mirror/conf-div-strict2-0cb6e2bd"]
 permissions:
   contents: read
 env:
@@ -35,12 +35,12 @@ jobs:
       - name: Old and new programs
         shell: bash
         run: |
-          set -uo pipefail
-          t=${{ matrix.target }}; rc=0
+          set +e -uo pipefail
+          t=${{ matrix.target }}
           git -C conf worktree add -q ../conf-old HEAD^
           for d in conf-old conf; do
-            (cd $d; node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin all > ../$d-strict.log 2>&1; echo "$d strict rc=$?"; grep -E 'FAIL|passed|PARITY|TOTAL' ../$d-strict.log | cut -c1-220 | tail -40
-             node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin guarded-contracts > ../$d-guarded.log 2>&1; echo "$d guarded rc=$?"; tail -4 ../$d-guarded.log | cut -c1-220
+            (cd $d; node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin all > ../$d-strict.log 2>&1; echo "$d strict rc=$?"; grep STRICT_CENSUS ../$d-strict.log
+             node bin/verify-verified-core-strict-i64.mjs $t ../cc-bin guarded-contracts > ../$d-guarded.log 2>&1; echo "$d guarded rc=$?"; grep STRICT_CENSUS ../$d-guarded.log
              if [ $t = rs ]; then node bin/verify-contract-body-delimiters-rust.mjs ../cc-bin > ../$d-del.log 2>&1; echo "$d delimiters rc=$?"; grep -E -A3 'FAIL|CONTRACT_PARITY' ../$d-del.log | cut -c1-220; fi)
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
