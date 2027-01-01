@@ -1,0 +1,89 @@
+// What happens to pending reads, writes and tasks when something else ends first.
+fnc slow(int ms, int value): Future<int> { return task { await sleep(ms); return value; }; }
+
+// A losing select leaves the value for the next reader, also without a buffer.
+susp fnc losing(): int {
+  val a = Channel<int>.bounded(0);
+  val b = Channel<int>.bounded(0);
+  val Future<void> wa = nb writech a, 1;
+  val Future<void> wb = nb writech b, 2;
+  await sleep(5);
+  let int sum = 0;
+  let int round = 0;
+  while (round < 2) do
+    val int got = await select<int> fair over
+      when readch a: val x -> x * 10,
+      when readch b: val y -> y,
+    end;
+    set sum <- sum + got;
+    set round <- round + 1;
+  done
+  await wa;
+  await wb;
+  return sum;
+}
+
+// A cancelled read takes nothing, and a cancelled write gives nothing.
+susp fnc withdrawn(): int {
+  val ch = Channel<int>.bounded(0);
+  val Future<int> gone = nb readch ch;
+  gone.cancel();
+  val Future<int> next = nb readch ch;
+  writech ch, 4;
+  val Future<void> late = nb writech ch, 99;
+  late.cancel();
+  await sleep(5);
+  val Future<void> kept = nb writech ch, 5;
+  val int five = readch ch;
+  return (await next) * 10 + five;
+}
+
+// Closing fails the reads and writes that still wait, and keeps what is stored.
+susp fnc closing(): int {
+  val ch = Channel<int>.bounded(1);
+  writech ch, 6;
+  val Future<void> waiting = nb writech ch, 7;
+  ch.close();
+  let int seen = readch ch;
+  try { await waiting; set seen <- seen + 100; } catch (Error e) { set seen <- seen + 10; }
+  try { val int more = readch ch; set seen <- seen + 100; } catch (Error e) { set seen <- seen + 20; }
+  val quiet = Channel<int>.bounded(1);
+  val Future<int> reader = nb readch quiet;
+  quiet.close();
+  try { val int none = await reader; set seen <- seen + 100; } catch (Error e) { set seen <- seen + 1; }
+  return seen;
+}
+
+// A failed task that nobody awaits fails the function that started it.
+susp fnc unseen(): int {
+  val Future<int> bad = task { throw! new Error("unseen"); };
+  await sleep(400);
+  return 1;
+}
+
+// The caller owns the task that a function returns, and ends it.
+susp fnc leaves(Channel<int> log): int {
+  val Future<int> open = slow(60000, 1);
+  do task { val int x = readch log; }
+  return 2;
+}
+
+fnc pick(bool first, Channel<int> ch): Future<void> {
+  return if first then task { writech ch, 1; } else nb writech ch, 2 fi;
+}
+
+pub susp fnc main(): int {
+  stdio.println("losing " + to_string(await losing()));
+  stdio.println("withdrawn " + to_string(await withdrawn()));
+  stdio.println("closing " + to_string(await closing()));
+  try { stdio.println("unseen " + to_string(await unseen())); } catch (Error e) { stdio.println(e.message); }
+  val log = Channel<int>.bounded(1);
+  stdio.println("leaves " + to_string(await leaves(log)));
+  val ch = Channel<int>.bounded(2);
+  await pick(true, ch);
+  await pick(false, ch);
+  val int one = readch ch;
+  val int two = readch ch;
+  stdio.println("pick " + to_string(one * 10 + two));
+  return 0;
+}

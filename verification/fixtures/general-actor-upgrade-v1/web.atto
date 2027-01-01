@@ -1,0 +1,73 @@
+// HTTP actors for atto-deploy. `Counter` has four workers that keep a count,
+// `Solo` has one worker of its own domain that is busy for 100 ms, and `Fresh` has an actor for each request.
+define actor Counter as
+  state {
+    let int count = 0;
+    let String name = "none";
+  }
+  on_start(): void using state.write {
+    self.handle_state(critical-write |s| -> { set s.name <- "started"; });
+    return;
+  }
+  label(): String {
+    return "v1 ";
+  }
+  susp receive(ActorMail<String> mail): void using state.read, state.write {
+    val request = http.claim(mail.value);
+    val int count = self.handle_state(critical-write |s| -> { set s.count <- s.count + 1; return s.count; });
+    val String name = self.handle_state(critical-read |s| -> s.name);
+    val String target = request.target;
+    if target eq "/count/broken" do
+      await request.respond(503, "text/plain", "v1 broken");
+      return;
+    fi
+    await request.respond(200, "text/plain", self.label() + to_string(count) + " " + name);
+    return;
+  }
+end
+
+define isolated actor Solo as
+  state {
+    let int count = 0;
+  }
+  susp receive(ActorMail<String> mail): void using state.write {
+    val request = http.claim(mail.value);
+    val int count = self.handle_state(critical-write |s| -> { set s.count <- s.count + 1; return s.count; });
+    await sleep(100ms);
+    await request.respond(200, "text/plain", "v1 solo " + to_string(count));
+    return;
+  }
+end
+
+define actor Fresh as
+  susp receive(ActorMail<String> mail): void {
+    val request = http.claim(mail.value);
+    await request.respond(200, "text/plain", "v1 fresh");
+    self.end();
+    return;
+  }
+end
+
+pub susp fnc main(): int {
+  val counter = http.handler("Counter").pooled(4);
+  val solo = http.handler("Solo").pooled(1);
+  val fresh = http.handler("Fresh");
+  val server = http.listen("127.0.0.1", 0, 64, 1024, 10000);
+  stdio.println("port " + to_string(server.port));
+  stdio.println("ready");
+  loop {
+    val request = await server.accept();
+    if request.target eq "/stop" do
+      await request.respond(200, "text/plain", "stopping");
+      break;
+    elif request.target eq "/fresh" do
+      fresh.dispatch(borrow! request);
+    elif request.target eq "/solo" do
+      solo.dispatch(borrow! request);
+    else
+      counter.dispatch(borrow! request);
+    fi
+  }
+  await server.shutdown(1000);
+  return 0;
+}

@@ -1,0 +1,35 @@
+name: Shared relational .NET NativeAOT guest
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'host/**'
+      - 'scripts/publish-linux.sh'
+      - 'tests/fixtures/shared-relational-v1/**'
+      - 'tests/shared_relational_nativeaot_v1.py'
+      - '.github/workflows/shared-relational-nativeaot-v1.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Verify exact head and run actual NativeAOT guests
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse 'HEAD^{tree}'
+          dotnet --version
+          python3 tests/shared_relational_nativeaot_v1.py | tee "$RUNNER_TEMP/relational-net.log"
+          grep -Fx 'RELATIONAL_NET_NATIVE_PASS positive=5 negative=2' "$RUNNER_TEMP/relational-net.log"

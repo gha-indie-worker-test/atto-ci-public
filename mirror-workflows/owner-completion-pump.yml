@@ -1,0 +1,47 @@
+name: Managed and NativeAOT owner completion pump
+on:
+  pull_request:
+    paths:
+      - 'verification/OwnerCompletionPump/OwnerCompletionPump.cs'
+      - 'verification/OwnerCompletionPump/**'
+      - '.github/workflows/owner-completion-pump.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: owner-completion-pump-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify exact head and execute managed host regressions
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/OwnerCompletionPump/OwnerCompletionPump.cs)" = 3c1db3bdf73f901869d94c680337cc1da664a683
+          test "$(git hash-object verification/OwnerCompletionPump/Program.cs)" = b9e4d0a04cf712de4dac11e97417aca2411b995c
+          dotnet --version
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          timeout 90 dotnet run --project verification/OwnerCompletionPump/OwnerCompletionPump.csproj -c Release | tee "$RUNNER_TEMP/pump-managed.log"
+          grep -Fx 'NET_OWNER_PUMP_PASS records=20000 races=256 exhaustion=4 balanced=196893' "$RUNNER_TEMP/pump-managed.log"
+      - name: Publish and execute NativeAOT host regressions
+        run: |
+          set -euo pipefail
+          dotnet publish verification/OwnerCompletionPump/OwnerCompletionPump.csproj -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/pump-aot"
+          test -x "$RUNNER_TEMP/pump-aot/owner-completion-pump"
+          file "$RUNNER_TEMP/pump-aot/owner-completion-pump" | grep -F ELF
+          timeout 90 "$RUNNER_TEMP/pump-aot/owner-completion-pump" | tee "$RUNNER_TEMP/pump-native.log"
+          grep -Fx 'NET_OWNER_PUMP_PASS records=20000 races=256 exhaustion=4 balanced=196893' "$RUNNER_TEMP/pump-native.log"
+          git diff --exit-code HEAD --
