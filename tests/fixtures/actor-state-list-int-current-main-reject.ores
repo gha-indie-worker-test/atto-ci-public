@@ -1,0 +1,11 @@
+// The bounded C++ hosted actor profile does not yet lower owned collection
+// fields. A scoped readonly projection must not bypass that storage proof.
+define actor Snapshot receives String as
+  state { val List<int> items = List.of(1, 2); }
+  susp receive(ActorMail<String> mail): void using state.read {
+    val request = http.claim(mail.value);
+    val int first = self.handle_state(critical-read |s| -> s.items[0]);
+    await request.respond(200 + first, "text/plain", request.target);
+    return;
+  }
+end

@@ -1,0 +1,41 @@
+name: gate
+on: push
+permissions:
+  contents: read
+jobs:
+  part:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [saved-0, saved-1, saved-thread, upgrade-0, upgrade-1, others-0, others-1]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -1
+      - name: Test
+        run: |
+          set -euo pipefail
+          C="--compiler nominal-compiler/target/release/atto-llvm"
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          part=${{ matrix.part }}; san=${part#*-}
+          case "$part" in
+            saved-*)
+              clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -I src/main/cpp tests/saved_actor_v1_test.cpp -lsqlite3 -o "$RUNNER_TEMP/t"
+              "$RUNNER_TEMP/t"
+              if [ "$san" = thread ]; then sudo sysctl -w vm.mmap_rnd_bits=28; fi
+              node tests/saved_actor_host_v1.mjs $C --sanitize $san ;;
+            upgrade-*) node tests/general_actor_upgrade_v1.mjs $C --sanitize $san ;;
+            others-*)
+              node tests/general_actor_heap_v1.mjs $C --sanitize $san
+              node tests/loop_rounds_v1.mjs $C --sanitize $san
+              node tests/general_actor_mailbox_v1.mjs $C --sanitize $san
+              node tests/actor_events_v1.mjs $C --sanitize $san
+              if [ "$san" = 0 ]; then node tests/schedule_control_v1.mjs $C; fi ;;
+          esac
