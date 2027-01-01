@@ -1,0 +1,43 @@
+name: ll-tasks 61709d9a
+on: {push: {branches: ["mirror/ll-tasks-61709d9a"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.llvm", SHA: "61709d9a005be4ba0e4dd6ffb2c41b290bb9d67e"}
+jobs:
+  runtime:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: ['0', '1']}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env: {SANITIZE: "${{ matrix.sanitize }}"}
+    steps:
+      - &src
+        run: |
+          git init -q src && cd src && git remote add origin https://github.com/$REPO
+          git fetch -q --depth 1 origin $SHA && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$SHA" && echo SOURCE_SHA=$SHA
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev && sudo sysctl -w vm.mmap_rnd_bits=28
+      - working-directory: src
+        run: |
+          rc=0
+          for t in cli-root pipe-v1 channel-probe-v2 actor-reply actor-state-v2 transfer-v2 http-root-exit; do
+            timeout 600 bash scripts/test-native-source-$t.sh > /tmp/log 2>&1 && echo "PASS $t" || { rc=1; echo "FAIL $t"; tail -40 /tmp/log; }
+          done; exit $rc
+      - if: always()
+        working-directory: src
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS=/tmp/objects node tests/general_actor_upgrade_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize $SANITIZE
+          node tests/general_actor_heap_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize $SANITIZE
+
+  deploy:
+    strategy: {fail-fast: false, matrix: {sanitize: ['0', '1']}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - *src
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev && sudo sysctl -w vm.mmap_rnd_bits=28 && rustup toolchain install stable --profile minimal && rustup default stable
+      - run: |
+          set -euo pipefail
+          git init -q deploy && cd deploy && git remote add origin https://github.com/atto-lang/atto-deploy.rs
+          git fetch -q --depth 1 origin 3a7f2682c0ae3c221e2cb93f58a4dd4e0eabc8a2 && git checkout -q FETCH_HEAD && cargo build --locked --manifest-path cli/Cargo.toml --target-dir /tmp/deploy
+          cd ../src && cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          node tests/atto_deploy_general_actors_v1.mjs --deploy /tmp/deploy/debug/atto-deploy --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
