@@ -1,0 +1,68 @@
+name: general actor turn memory 0e038091
+on: push
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  gate:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        part: [llvm, llvm-asan, llvm-tsan, cranelift, cranelift-asan, heap, runtime, migration, deploy]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: 0e03809160edd63a868accfb84d9ffbe59a8f0c1, path: ll, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.cranelift, ref: 43962fd71088bfa123b89421c42ab8cfdadcf1db, path: cl, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-deploy.rs, ref: 28bf0c0ee3577a2efcea1c3317e09bfe0332a881, path: dep, persist-credentials: false}
+      - name: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          test "$(git -C ll rev-parse HEAD)" = 0e03809160edd63a868accfb84d9ffbe59a8f0c1
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld libsqlite3-dev python3 time >/dev/null
+          part=${{ matrix.part }}; san=0; case $part in *-asan) san=1 ;; esac
+          export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt CC=clang CXX=clang++ CLANG=clang
+          B=$PWD/ll/scripts/build-native-source-cli.sh; U=$PWD/ll/tests/general_actor_upgrade_v1.mjs; H=$PWD/ll/tests/general_actor_heap_v1.mjs; M=$PWD/cl/tests/native_nominal_mail_actors.py
+          llvm() { (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; }
+          sflag=(); if [ $san = 1 ]; then sflag=(--sanitize); fi
+          case $part in
+            llvm|llvm-asan) llvm
+              python3 $M --backend llvm --compiler $C --native-builder $B --rounds 2 "${sflag[@]}"
+              node $U --compiler $C --sanitize $san
+              node $H --compiler $C --sanitize $san
+              node ll/tests/loop_rounds_v1.mjs --compiler $C --sanitize $san ;;
+            llvm-tsan) llvm
+              mkdir w; printf '#!/bin/sh\nexec clang -fsanitize=thread "$@"\n' > w/cc; printf '#!/bin/sh\nexec clang++ -fsanitize=thread "$@"\n' > w/cxx; chmod +x w/*
+              sudo sysctl -w vm.mmap_rnd_bits=28
+              export CLANG=$PWD/w/cc CXX=$PWD/w/cxx TSAN_OPTIONS=halt_on_error=1
+              python3 $M --backend llvm --compiler $C --native-builder $B --rounds 1
+              node $U --compiler $C --rounds 1
+              node $H --compiler $C ;;
+            cranelift|cranelift-asan) (cd cl && cargo build --locked --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift
+              python3 $M --compiler $C --native-builder $B --rounds 1 "${sflag[@]}"
+              node $U --compiler $C --emit emit-hosted-nominal-object-v1 --sanitize $san --rounds 1
+              node $H --compiler $C --emit emit-hosted-nominal-object-v1 --sanitize $san ;;
+            deploy) llvm; (cd dep && cargo build --locked --manifest-path cli/Cargo.toml --target-dir target 2>&1 | tail -2); X=$(find $PWD/dep/target -path "*/debug/atto-deploy" -type f | head -1); test -n "$X"
+              node ll/tests/atto_deploy_general_actors_v1.mjs --deploy $X --compiler $C
+              node ll/tests/atto_deploy_general_actors_v1.mjs --deploy $X --compiler $C --sanitize 1 --rounds 1 ;;
+            heap) cd ll
+              for f in string record; do F=$(tr a-z A-Z <<<${f:0:1})${f:1}; for x in "" "-fsanitize=address,undefined"; do clang -std=c11 -g -O1 -Wall -Wextra -Wpedantic $x -DORESLANG_STRING_TEST_GENERATION=1 -DORESLANG_RECORD_TEST_ALLOC_FAILURE=1 -Isrc/main/cpp tests/native_${f}_region_test.c src/main/cpp/oreslang/runtime/Native${F}Region.c -pthread -o $RUNNER_TEMP/r; $RUNNER_TEMP/r; done; done
+              for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"; do for cxx in g++ clang++; do
+                for t in atto_actor_memory_v1_test actor_slab_heap_test "actor_slab_heap_golden_test tests/fixtures/actor_slab_heap_golden_v1.txt" "actor_slab_heap_golden_v2_test tests/fixtures/actor_slab_heap_golden_v3.txt" actor_slab_temporal_heap_test owned_actor_slab_region_pool_test scoped_actor_region_pool_neighbor_test; do
+                  set -- $t; std=c++17; case $1 in *temporal*|owned*) std=c++20 ;; esac
+                  $cxx -std=$std -Wall -Wextra -Wpedantic $flags -pthread -I src/main/cpp tests/$1.cpp -o $RUNNER_TEMP/t; $RUNNER_TEMP/t ${2:-} | tail -1; done;
+                  cc=${cxx/g++/gcc}; cc=${cc/clang++/clang}; [ $cxx = clang++ ] && cc=clang; rm -f $RUNNER_TEMP/*.o; for f in NativeRecordRegion NativeStringRegion NativeIntArrayRegion; do $cc -std=c11 -D_GNU_SOURCE -Wall -Wextra $flags -pthread -I src/main/cpp -c src/main/cpp/oreslang/runtime/$f.c -o $RUNNER_TEMP/$f.o; done
+                  $cxx -std=c++17 -Wall -Wextra -Wpedantic $flags -pthread -I src/main/cpp tests/atto_region_memory_v1_test.cpp $RUNNER_TEMP/Native*.o -o $RUNNER_TEMP/t; $RUNNER_TEMP/t; done; done ;;
+            runtime) cd ll; rc=0; unset ATTO_RUNTIME_OBJECTS; for t in actor-reply actor-state-v2 channel-probe-v2 cli-root http-root-exit pipe-v1 transfer-v2; do if bash scripts/test-native-source-$t.sh >$RUNNER_TEMP/$t.log 2>&1; then echo "ok $t"; else echo "FAIL $t"; tail -20 $RUNNER_TEMP/$t.log; rc=1; fi; done; exit $rc ;;
+            migration) sudo apt-get install -y llvm-dev cmake ninja-build >/dev/null; cd ll
+              cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+              cmake --build build --target oreslang-llvmc --parallel 4 | tail -2
+              ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" timeout 600 scripts/test-atto-actor-migration-v1.sh ;;
+          esac
