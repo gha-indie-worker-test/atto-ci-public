@@ -1,0 +1,53 @@
+name: net drain policy
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        suite: [upgrade4]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "1b3de45903e2701a486b922df462af26d0098acc", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "4c8465b4334045ddbfcc1c4f92bff408774a2be7", path: client, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - name: Client
+        if: startsWith(matrix.suite, 'upgrade')
+        run: cd client && cargo build --release --locked --workspace
+      - name: Upgrades
+        if: matrix.suite == 'upgrade'
+        run: |
+          export ATTO_DEPLOY="$PWD/client/target/release/atto-deploy"
+          bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/up"
+          # Once more with the client that the tests have themselves.
+          ATTO_DEPLOY= dotnet "$RUNNER_TEMP/up/probe/Ores.Net.ActorUpgradeProbe.dll" "$RUNNER_TEMP/up"
+      - name: Upgrades, other processor count
+        if: matrix.suite == 'upgrade4'
+        run: |
+          export ATTO_DEPLOY="$PWD/client/target/release/atto-deploy"
+          DOTNET_PROCESSOR_COUNT=8 bash ci/test-general-actor-upgrade.sh "$RUNNER_TEMP/up"
+          DOTNET_PROCESSOR_COUNT=2 dotnet "$RUNNER_TEMP/up/probe/Ores.Net.ActorUpgradeProbe.dll" "$RUNNER_TEMP/up"
+      - name: Saved actors
+        if: matrix.suite == 'saved'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+          bash ci/test-durable-deploy.sh
+          bash ci/test-durable-general-actors.sh
+          bash ci/test-actor-image.sh
+      - name: Shared programs
+        if: matrix.suite == 'shared'
+        run: |
+          set -e
+          dotnet build compiler/Ores.Net.Compiler -c Release -o "$RUNNER_TEMP/compiler" --nologo -v q
+          dotnet build runtime/Ores.Net.Runtime.Http -c Release -o "$RUNNER_TEMP/runtime" --nologo -v q
+          suites=$(for d in fixtures/*/pass; do basename "$(dirname "$d")"; done | grep -E "actor|task|cleanup|async|throw|try|stop" || true)
+          echo $suites
+          bash ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" $suites
