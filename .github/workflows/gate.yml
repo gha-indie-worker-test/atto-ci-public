@@ -1,0 +1,36 @@
+name: gate
+on: push
+permissions:
+  contents: read
+jobs:
+  share:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: "25"}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: {dotnet-version: "10.0.x"}
+      - run: |
+          set -euo pipefail
+          git clone -q --filter=blob:none https://github.com/atto-lang/atto-source.net.git ../net
+          git -C ../net checkout -q 6527f7086ebeba8582043c094c68450d5ba26fa9
+          sed -i "s|^trap .*|echo \"\$work\" > /tmp/work|" ../net/ci/test-durable-general-actors.sh
+          bash ../net/ci/test-durable-general-actors.sh 0 > net.log 2>&1 || { tail -40 net.log; exit 1; }
+          mvn -B -q test-compile dependency:build-classpath -Dmdep.outputFile=/tmp/cp > b.log 2>&1 || { tail -40 b.log; exit 1; }
+          printf "#!/bin/bash\nexec java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 --enable-native-access=ALL-UNNAMED -cp %s dev.oreslang.runtime.AttoSharedShardsHost \"\$@\"\n" "$PWD/target/test-classes:$PWD/target/classes:$(cat /tmp/cp)" > /tmp/jhost; chmod +x /tmp/jhost
+          dotnet "$(cat /tmp/work)/clr/Ores.Net.DurableGeneralActors.dll" --shared-with 60 /tmp/jhost 2> e.log || { grep -v WARN e.log | head -60; exit 1; }
+  durable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: '25'}
+      - run: |
+          set -euo pipefail
+          timeout 35m mvn -B -q test -Dtest='AttoDurable*Test,Durable*Test,AttoKeyedActor*Test,AttoActorCohort*Test' -Datto.durable.kills=40 > t.log 2>&1 || { grep -aE 'ERROR|ATTO_' t.log | head -60; exit 1; }
+          grep -a 'ATTO_DURABLE_KILLS kills=40' t.log; cat target/surefire-reports/*.txt | grep 'Tests run'
