@@ -1,0 +1,70 @@
+// expect-exit: 3
+// expect-stdout: 5
+// expect-stdout: id must not be negative
+// expect-stdout: id 13 is reserved
+// expect-stdout: 8
+// expect-stdout: no ids left
+// LANGUAGE PREVIEW — compiles and runs in this browser playground.
+// Runs on the pinned Rust/Wasm compiler; Java/LLVM parity is not claimed.
+// trap! turns a failure into a value that you can match on.
+//
+//   trap! of                 gives
+//   a value                  Ok(value)
+//   a thrown Error           Err(that same Error)
+//   a Result<T, Error>       the same Result, never wrapped twice
+//
+// The operand runs once. raise!, panic! and cancellation are not caught.
+// Plain `trap` means the same. New code writes trap!.
+
+// Reports a bad id as data: nothing is thrown.
+fnc checked_id(int id): Result<int, Error> {
+  if id < 0 do
+    return Err(new Error("id must not be negative"));
+  fi
+  return Ok(id);
+}
+
+// Throws for one id, and otherwise gives the Result of checked_id.
+fnc unreserved_id(int id): Result<int, Error> throws(Error) {
+  if id eq 13 do
+    throw! new Error("id 13 is reserved");
+  fi
+  return checked_id(id);
+}
+
+// Gives a plain number, or throws.
+fnc next_id(int id): int throws(Error) {
+  if id >= 100 do
+    throw! new Error("no ids left");
+  fi
+  return id + 1;
+}
+
+// One match handles every kind of failure, and the message is still there.
+fnc report(Result<int, Error> outcome): int {
+  match outcome over
+    on Ok(id) -> { stdio.println(id); return 0; }
+    on Err(problem) -> { stdio.println(problem.message); return 1; }
+  end
+}
+
+pub fnc main(): int {
+  let int failures = 0;
+
+  val Result<int, Error> valid = trap! unreserved_id(5);
+  set failures = failures + report(valid);      // 5
+
+  val Result<int, Error> negative = trap! unreserved_id(-1);
+  set failures = failures + report(negative);   // a returned Err
+
+  val Result<int, Error> reserved = trap! unreserved_id(13);
+  set failures = failures + report(reserved);   // a thrown Error
+
+  val Result<int, Error> following = trap! next_id(7);
+  set failures = failures + report(following);  // 8
+
+  val Result<int, Error> exhausted = trap! next_id(100);
+  set failures = failures + report(exhausted);  // a thrown Error
+
+  return failures;
+}
