@@ -1,0 +1,47 @@
+name: combined .NET pull request check, rerun of the checks that differed
+on: [push]
+permissions: {contents: read}
+jobs:
+  combined:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BASE: 4e5138f53a82f1b823fb6667d898c37ae128120b
+      BASE_BRANCH: main
+      HEAD: 5097e626d04098cfa154dbe6b7a6b5c468b67dfa
+      REPOSITORY: atto-lang/atto-source.net
+      REPOSITORY_URL: https://github.com/atto-lang/atto-source.net.git
+      TOOL_COMMIT: c527ea96dbd11e53c8c8db5f578e7a4e490a6f34
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            10.0.100
+      - shell: bash
+        run: |
+          git init -q "$RUNNER_TEMP/tool" && cd "$RUNNER_TEMP/tool"
+          git fetch -q --depth 1 https://github.com/atto-lang/atto-automated-jobs.git "$TOOL_COMMIT"
+          git checkout -q FETCH_HEAD
+          cargo build --release --locked --manifest-path tools/workflow-replay/Cargo.toml
+          cp tools/workflow-replay/target/release/workflow-replay "$RUNNER_TEMP/workflow-replay"
+      - shell: bash
+        run: |
+          source="$RUNNER_TEMP/${REPOSITORY#*/}"
+          git init -q "$source" && cd "$source"
+          git remote add origin "$REPOSITORY_URL"
+          git fetch -q --depth 1 origin "$HEAD"
+          git checkout -q FETCH_HEAD
+          git init -q --bare "$RUNNER_TEMP/history"
+          git -C "$RUNNER_TEMP/history" fetch -q --filter=blob:none "$REPOSITORY_URL" "$BASE" "$HEAD"
+          git -C "$RUNNER_TEMP/history" diff --name-only "$BASE...$HEAD" > "$RUNNER_TEMP/changed.txt"
+          "$RUNNER_TEMP/workflow-replay" plan --source . --changed-files "$RUNNER_TEMP/changed.txt" \
+            --base "$BASE_BRANCH" --skip-workflow source-modules-native-aot.yml --out "$RUNNER_TEMP/plan.json"
+          status=0
+          for only in integration-declarations.yml uhl1-nativeaot-hostonly.yml actor-memory-native-aot.yml atto-core-slice-iter-cmp-net.yml; do
+            "$RUNNER_TEMP/workflow-replay" run --plan "$RUNNER_TEMP/plan.json" --source . --only "$only" \
+              --repository "$REPOSITORY" --sha "$HEAD" --strict --fresh-target --step-minutes 90 \
+              --budget-minutes 100 --summary "$GITHUB_STEP_SUMMARY" || status=1
+          done
+          exit $status
