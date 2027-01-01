@@ -1,9 +1,9 @@
 name: "cranelift split: full suite, guests, actors"
 on:
   push:
-    branches: ["mirror/cranelift-ns-modules-20261231"]
+    branches: ["mirror/cranelift-std-env-20270101"]
 concurrency:
-  group: cranelift-ns-modules
+  group: cranelift-std-env
   cancel-in-progress: true
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["263c3dc88d0bd85879eeca1570f56d0aaf754849"]
+        side: ["e48422d2e33c00d6f85ac299affcf2b3517be0d1"]
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -59,11 +59,11 @@ jobs:
         merge: [""]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 263c3dc88d0bd85879eeca1570f56d0aaf754849, path: cranelift, fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: e48422d2e33c00d6f85ac299affcf2b3517be0d1, path: cranelift, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 362c71b735fd5177141a80e02ddea4cc2cdaa355, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 816815dd6bc4de3f11668862164801277917b411, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 549211bd1972d7aeb1c054d8a96d74034ab81ebb, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: 9370b0df5849ffa3fae78c703824ed88531ab269, path: common, persist-credentials: false }
       - name: Build
         run: |
           set -euo pipefail
@@ -96,3 +96,9 @@ jobs:
       - name: Loop scratch
         if: always()
         run: python3 cranelift/tests/native_nominal_scoped_loop_scratch.py --backend cranelift --compiler "$COMPILER" --native-builder "$BUILDER"
+      - name: Programs
+        if: always()
+        run: |
+          set -o pipefail; rc=0
+          for s in "" 1 thread; do SANITIZE=$s ATTO_LLVM_ROOT="$PWD/llvm" cranelift/scripts/test-native-programs.sh "$COMPILER" "$RUNNER_TEMP/programs$s" env-v1 files-v1 tasks-v1 actor-tasks-v1 | grep -v '^ok' || rc=1; done
+          exit $rc
