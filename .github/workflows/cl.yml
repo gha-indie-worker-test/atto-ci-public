@@ -1,14 +1,31 @@
-name: cranelift value arms dd2d427fa
+name: cranelift state block 15f51d45c
 on: push
 permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0 }
 jobs:
-  unit:
-    runs-on: ${{ matrix.os }}
+  cl:
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] }
+      matrix: { part: [unit, programs, mail] }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: dd2d427fab7046561c7b330be207687018966786, persist-credentials: false }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev clang && cargo test --no-fail-fast
+        with: { repository: atto-lang/atto-source.cranelift, ref: c6dda8d6a4ab16bfc63d7497f8c545323e79c95c, persist-credentials: false }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev clang
+          P=$(grep -ohE 'RUNTIME_COMMIT: *[0-9a-f]{40}' .github/workflows/nominal-native-guests.yml | head -1 | grep -oE '[0-9a-f]{40}')
+          git init -q "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native" && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm $P && git checkout -q FETCH_HEAD
+      - if: matrix.part == 'unit'
+        run: cargo test --no-fail-fast
+      - if: matrix.part == 'programs'
+        run: |
+          cargo build --locked --bin attoc-cranelift
+          export ATTO_LLVM_ROOT="$RUNNER_TEMP/native"; rc=0
+          scripts/test-native-threads.sh target/debug/attoc-cranelift "$RUNNER_TEMP/threads" || rc=1
+          scripts/test-native-programs.sh target/debug/attoc-cranelift "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 task-scope-v1 if-forms-v1 || rc=1
+          exit $rc
+      - if: matrix.part == 'mail'
+        run: |
+          cargo build --locked --bins
+          for s in "" --sanitize; do python3 tests/native_nominal_mail_actors.py --compiler target/debug/attoc-cranelift --native-builder "$RUNNER_TEMP/native/scripts/build-native-source-cli.sh" --rounds 1 $s; done
