@@ -1,7 +1,7 @@
-name: cranelift cargo tests, branch vs main
+name: rust cargo tests, branch vs main
 on:
   push:
-    branches: ["mirror/cranelift-adopt"]
+    branches: ["mirror/rs-adopt"]
 permissions:
   contents: read
 jobs:
@@ -12,16 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { side: branch, ref: 9e298008d972dd8f02f6db1b99196a7a357718d2 }
-          - { side: main, ref: 92b1fdd484e7902692c87a592e4431df42ac5ffe }
+          - { side: branch, ref: 70ee570008832ae33deeda88e7dc1ca80b4cd527 }
+          - { side: main, ref: e16e38d8510f6a5dbc40ac1b0a3182d78678e16f }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.ref }}", persist-credentials: false }
+        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.ref }}", persist-credentials: false }
       - shell: bash
         run: |
           set -uo pipefail
           test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
-          cargo test --locked --all-targets --no-fail-fast > log.txt 2>&1; rc=$?
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          export RUSTUP_TOOLCHAIN=1.85.1
+          cargo test --locked --no-fail-fast > log.txt 2>&1; rc=$?
           grep -E "^test .* \.\.\. " log.txt | sort > tests.txt
           grep -cE "ok$" tests.txt; grep -E "FAILED" tests.txt; grep -E "^error" log.txt | head; exit $rc
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
