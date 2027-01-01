@@ -1,0 +1,60 @@
+// Each odd message takes elements away, puts others there and then fails. The
+// next message finds the elements of the last turn that finished, in order.
+define enum Color { Red, Green, Blue }
+define class Light as
+  pub let bool on;
+  pub let Color color;
+  pub let int watts;
+  pub constructor(bool on, Color color, int watts) { self.on = on; self.color = color; self.watts = watts; }
+end
+fnc digit(Color color): int {
+  match color over
+    on Color.Red -> { return 1; }
+    on Color.Green -> { return 2; }
+    on Color.Blue -> { return 3; }
+  end
+}
+define actor Room as
+  state {
+    let Array<bool> flags = new Array<bool>();
+    let Array<Color> colors = new Array<Color>();
+    let InvertedArray<Light> lights = new InvertedArray<Light>();
+    let String name = "";
+  }
+  receive(ActorMail<int> mail): void using state.read, state.write {
+    val int n = mail.value;
+    self.handle_state(critical-write |s| -> {
+      if (Integer.mod(n, 2) == 0) {
+        s.flags.add(n == 2);
+        s.colors.add(Color.Blue);
+        s.lights.push(new Light(true, Color.Green, n));
+        s.lights.push(new Light(false, Color.Red, n + 1));
+        s.name = s.name + "x";
+      } else {
+        s.flags.set(0, false);
+        s.colors.pop();
+        s.colors.add(Color.Red);
+        s.lights.erase_swap(0);
+        s.lights[0] = new Light(false, Color.Blue, 99);
+        s.name = "lost";
+      }
+    });
+    if Integer.mod(n, 2) eq 1 do panic! new Error("odd"); fi
+    val String text = self.handle_state(critical-read |s| -> {
+      let String all = s.name;
+      for (let int i = 0; i < s.flags.size; i++) { if (s.flags[i]) { all = all + " t"; } else { all = all + " f"; } }
+      for (let int i = 0; i < s.colors.size; i++) { all = all + " " + to_string(digit(s.colors[i])); }
+      for (const light of s.lights) {
+        if (light.on) { all = all + " +"; } else { all = all + " -"; }
+        all = all + to_string(digit(light.color) * 100 + light.watts);
+      }
+      return all;
+    });
+    stdio.println(text);
+  }
+end
+pub fnc main(): int {
+  val r = spawn Room();
+  r.send(2); r.send(1); r.send(4); r.send(3); r.send(6);
+  return 0;
+}

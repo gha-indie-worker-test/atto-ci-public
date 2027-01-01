@@ -1,0 +1,47 @@
+(set-logic QF_LIA)
+; Abstract valid Unicode scalar encoding widths. JSON uses either literal
+; UTF-8 or escapes; fixed receipt overhead includes delimiters and metadata.
+(declare-const u16 Int)
+(declare-const u8 Int)
+(declare-const json Int)
+(declare-const h Int)
+(declare-const du16 Int)
+(declare-const du8 Int)
+(declare-const dj Int)
+(define-fun scalar-width () Bool
+  (or (and (= du16 1) (= du8 1) (or (= dj 1) (= dj 2) (= dj 6)))
+      (and (= du16 1) (= du8 2) (or (= dj 2) (= dj 6)))
+      (and (= du16 1) (= du8 3) (or (= dj 3) (= dj 6)))
+      (and (= du16 2) (= du8 4) (or (= dj 4) (= dj 12)))))
+(define-fun inv () Bool (and (<= 0 u16) (<= u16 u8) (<= u8 json) (<= 0 h)))
+(define-fun cap () Int 1048576)
+; Base, including empty prefix.
+(push)
+(assert (= u16 0)) (assert (= u8 0)) (assert (= json 0)) (assert (>= h 0))
+(assert (not inv))
+(check-sat)
+(pop)
+; Preservation on every valid scalar width.
+(push)
+(assert inv) (assert scalar-width)
+(assert (not (and (<= 0 (+ u16 du16))
+                  (<= (+ u16 du16) (+ u8 du8))
+                  (<= (+ u8 du8) (+ json dj)))))
+(check-sat)
+(pop)
+; Necessary preflight: a fitting receipt cannot exceed either raw limit.
+(push)
+(assert inv) (assert (<= (+ json h) cap))
+(assert (or (> u16 cap) (> u8 cap)))
+(check-sat)
+(pop)
+; Mutant: raw length alone is insufficient to prove receipt admission.
+(push)
+(assert inv) (assert (<= u8 cap)) (assert (> (+ json h) cap))
+(check-sat)
+(pop)
+; Mutant: UTF-16 length alone cannot prove the UTF-8 limit.
+(push)
+(assert inv) (assert (<= u16 cap)) (assert (> u8 cap))
+(check-sat)
+(pop)

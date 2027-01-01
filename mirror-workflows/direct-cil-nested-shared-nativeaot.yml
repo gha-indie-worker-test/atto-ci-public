@@ -1,0 +1,41 @@
+name: Direct CIL nested closure NativeAOT strata
+on:
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.Compiler/**'
+      - 'tests/direct-cil-nativeaot-host.sh'
+      - 'tests/direct-cil-nested-shared-nativeaot.mjs'
+      - '.github/workflows/direct-cil-nested-shared-nativeaot.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: direct-cil-nested-shared-nativeaot-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  strata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Execute native strata
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang zlib1g-dev
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/atto-lang/atto-platform-conformance/d61f481a5351fd4411cedb7458aaaf19cf1c2499/fixtures/nested-closure-checked-v1/corpus.mjs -o "$RUNNER_TEMP/nested-corpus.mjs"
+          test "$(git hash-object "$RUNNER_TEMP/nested-corpus.mjs")" = 9a3552939b6311287f1754079b0c69117603afa7
+          dotnet build compiler/Atto.Cil.Compiler/Atto.Cil.Compiler.csproj -c Release -o "$RUNNER_TEMP/compiler"
+          node tests/direct-cil-nested-shared-nativeaot.mjs "$RUNNER_TEMP/nested-corpus.mjs" "$RUNNER_TEMP/compiler/Atto.Cil.Compiler.dll" "$PWD/tests/direct-cil-nativeaot-host.sh" | tee "$RUNNER_TEMP/strata.receipt"
+          grep -Fx 'NATIVEAOT_SHARED_STRATA_PASS cases=48 values=24 traps=24' "$RUNNER_TEMP/strata.receipt"
+          test "$(grep -c '^NATIVEAOT_SHARED_CASE_PASS ' "$RUNNER_TEMP/strata.receipt")" = 48
+          git diff --exit-code HEAD --
