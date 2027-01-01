@@ -5,7 +5,7 @@
 # `combined-check`. That branch does not exist, so GitHub never starts the workflow
 # by itself; this check reads its file filters and runs its steps. To run a workflow
 # on every commit again, remove that line. Do not create a branch with that name.
-name: .NET nightly rehearsal
+name: .NET checksum repair
 
 on: [push]
 
@@ -26,9 +26,9 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1]
     env:
-      HEAD: 5360aff9aa38955d64d6366ef67dea59bf8cb6c1
+      HEAD: 88e5a59f670822a164ec75cc33bd9f42ae33362c
       PART: ${{ matrix.part }}
       REPOSITORY_URL: https://github.com/atto-lang/atto-source.net.git
       TOOL_COMMIT: fe42f1ad7f70a71275e324cb0309d5a71a673eba
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.net
-          ref: 5360aff9aa38955d64d6366ef67dea59bf8cb6c1
+          ref: 88e5a59f670822a164ec75cc33bd9f42ae33362c
           persist-credentials: false
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
@@ -63,7 +63,7 @@ jobs:
         run: |
           history="$RUNNER_TEMP/history"
           git init -q --bare "$history"
-          base="${PULL_REQUEST_BASE:-$SINCE}"
+          base=59d350cf910bd43cb4c6105904341b3d0e9d2ba4
           if [ -z "$base" ]; then
             base="$(gh api "repos/atto-lang/atto-source.net/actions/workflows/combined-pr-check.yml/runs?event=schedule&status=completed&per_page=20" \
               --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")][0].head_sha // ""')"
@@ -73,10 +73,10 @@ jobs:
             base="$(git -C "$history" rev-list --first-parent "$HEAD" | tail -n 1)"
           fi
           git -C "$history" fetch -q --filter=blob:none "$REPOSITORY_URL" "$base" "$HEAD"
-          git -C "$history" diff --name-only "$base...59d350cf910bd43cb4c6105904341b3d0e9d2ba4" > "$RUNNER_TEMP/changed.txt"
+          git -C "$history" diff --name-only "$base...$HEAD" > "$RUNNER_TEMP/changed.txt"
           echo "$(wc -l < "$RUNNER_TEMP/changed.txt") files changed between $base and $HEAD" | tee -a "$GITHUB_STEP_SUMMARY"
           "$RUNNER_TEMP/workflow-replay" plan --source . --changed-files "$RUNNER_TEMP/changed.txt" \
-            --held-for combined-check --out "$RUNNER_TEMP/plan.json"
+            --base main --out "$RUNNER_TEMP/plan.json"
       - name: Run the checks
         shell: bash
         run: |
@@ -86,6 +86,6 @@ jobs:
           git fetch -q --depth 1 origin "$HEAD"
           git checkout -q FETCH_HEAD
           "$RUNNER_TEMP/workflow-replay" run --plan "$RUNNER_TEMP/plan.json" --source . \
-            --repository "atto-lang/atto-source.net" --sha "$HEAD" --shard "$((PART - 1))/8" \
+            --repository "atto-lang/atto-source.net" --sha "$HEAD" --shard 0/1 \
             --strict --fresh-target --step-minutes 90 --budget-minutes 100 \
             --summary "$GITHUB_STEP_SUMMARY"
