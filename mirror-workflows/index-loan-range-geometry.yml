@@ -1,0 +1,28 @@
+name: Index loan range geometry
+on:
+  pull_request:
+    paths:
+      - 'compiler/Atto.Cil.Compiler/IndexLoanLayoutV1.cs'
+      - 'verification/index-loan-ranges-v1/Program.cs'
+      - 'verification/index-loan-ranges-v1/IndexLoanRangesV1Proof.csproj'
+      - '.github/workflows/index-loan-range-geometry.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: index-loan-range-geometry-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  geometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          dotnet run --project verification/index-loan-ranges-v1/IndexLoanRangesV1Proof.csproj -c Release
+          dotnet run --project verification/index-loan-ranges-v1/IndexLoanRangesV1Proof.csproj -c Debug

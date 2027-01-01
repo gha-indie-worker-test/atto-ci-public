@@ -1,0 +1,46 @@
+name: NET projected wrapper NativeAOT
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'scripts/publish-linux.sh'
+      - 'verification/projected-wrapper-native.sh'
+      - 'verification/ProjectedWrapperProbe/**'
+      - 'formal/ProjectedWrapper.smt2'
+      - '.github/workflows/projected-wrapper-native.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: projected-wrapper-native-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file z3
+      - name: Exact abstract proof and native execution
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ProjectedWrapper.smt2)" = 01594814c20f637f184a7ba1a3cc1089d2eb8d7b
+          timeout 60s z3 formal/ProjectedWrapper.smt2 > "$RUNNER_TEMP/proof.log" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          cat "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/proof.log"
+          dotnet run --project verification/ProjectedWrapperProbe/ProjectedWrapperProbe.csproj -c Release | tee "$RUNNER_TEMP/cfg.log"
+          grep -Fx 'NET_PROJECTED_WRAPPER_CFG_PASS cases=5' "$RUNNER_TEMP/cfg.log"
+          bash verification/projected-wrapper-native.sh | tee "$RUNNER_TEMP/native.log"
+          grep -Fx 'NET_PROJECTED_WRAPPER_NATIVE_PASS guests=14' "$RUNNER_TEMP/native.log"

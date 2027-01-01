@@ -1,0 +1,41 @@
+// order: box 3 | box 4 | moved 5 | kept 6 | log 2 | waited 7
+// Cleanup can use, change and take over an object of the block around it.
+define class Box as
+  pub let int n;
+  pub constructor(int n) { self.n = n; }
+end
+fnc use_up(take! Box box): int { return box.n; }
+fnc lends(): void {
+  val box = new Box(3);
+  defer { stdio.println("box " + to_string(box.n + 1)); };
+  stdio.println("box " + to_string(box.n));
+}
+fnc moves(): void {
+  val box = new Box(5);
+  defer { val n = use_up(take! box); stdio.println("moved " + to_string(n)); };
+}
+fnc after(): int {
+  val box = new Box(6);
+  try { val n = box.n; } finally { val seen = box.n; }
+  return box.n;
+}
+fnc logs(): int {
+  let mut Array<int> log = new Array<int>();
+  try { log.add(1); } finally { log.add(2); }
+  return log.size;
+}
+susp fnc waits(): void {
+  val box = new Box(7);
+  susp defer { await process.sleep_async(5); stdio.println("waited " + to_string(box.n)); };
+  await process.sleep_async(1);
+}
+pub susp fnc main(): int {
+  lends();
+  moves();
+  val six = after();
+  stdio.println("kept " + to_string(six));
+  val two = logs();
+  stdio.println("log " + to_string(two));
+  await waits();
+  return 42;
+}

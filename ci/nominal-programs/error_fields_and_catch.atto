@@ -1,0 +1,56 @@
+define class StatusError extends Error as
+  pub val int status;
+end
+define class HttpError extends StatusError as
+  pub val String url;
+  val bool retry;
+  pub val int limit = 3;
+end
+define class Note extends Error as end
+fnc early(): void { throw! new Later("x"); }
+define class Later extends Error as end
+fnc get(int n): int {
+  if n == 1 do throw! new HttpError("not found", 404, "/a", false); fi
+  if n == 2 do throw! new HttpError("gone", 410, "/" + "b", true); fi
+  if n == 3 do throw! new Note("just text"); fi
+  if n == 4 do throw! new Note(); fi
+  if n == 5 do throw! new Error("plain"); fi
+  if n == 6 do return n + 9223372036854775807; fi
+  return n;
+}
+fnc which(int n): String {
+  try { val int v = get(n); return "found " + to_string(v); }
+  catch (HttpError e) { return "http " + e.message + " " + to_string(e.status) + e.url + (e.retry ? " retry" : " final") + to_string(e.limit); }
+  catch (Note e) { return "note [" + e.message + "] " + e.name; }
+  catch (Error e) { return "error " + e.message; }
+}
+fnc again(): void {
+  try { val int v = get(1); } catch (StatusError e) { throw! e; }
+  return;
+}
+fnc inner(): int {
+  try {
+    try { return get(2); } catch (Note e) { return 1; }
+  } catch (StatusError e) { return e.status; }
+}
+fnc falls(int n): int {
+  let int seen = 0;
+  try { seen = get(n); }
+  catch (Note e) { seen = 100; }
+  catch (HttpError e) { return e.status; }
+  catch { seen = 200; }
+  return seen;
+}
+fnc result(): Result<int, Error> { return Err(new HttpError("r", 500, "/r", true)); }
+pub fnc main(): int {
+  let int n = 1;
+  while n < 8 do stdio.println(which(n)); n = n + 1; done
+  try { again(); } catch (HttpError e) { stdio.println("rethrown " + e.url); }
+  stdio.println(to_string(inner()));
+  stdio.println(to_string(falls(3)) + " " + to_string(falls(1)) + " " + to_string(falls(5)) + " " + to_string(falls(7)));
+  val t = trap! get(2);
+  try { do match t over on Ok(v) -> { stdio.println("WRONG"); } on Err(e) -> { throw! e; } end }
+  catch (HttpError e) { stdio.println("after trap " + e.url); }
+  try { early(); } catch (Later e) { stdio.println("later " + e.name); }
+  return 0;
+}

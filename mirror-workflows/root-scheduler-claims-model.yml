@@ -1,0 +1,36 @@
+name: Root scheduler abstract claim safety
+on:
+  pull_request:
+    paths:
+      - 'verification/formal/root-scheduler-claims-model.mjs'
+      - 'verification/formal/root-scheduler-claims-generalized-model.mjs'
+      - '.github/workflows/root-scheduler-claims-model.yml'
+      - 'runtime/Ores.Net.Runtime/RootTaskI64*.cs'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: root-scheduler-claims-model-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact revision and bounded scheduler model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node verification/formal/root-scheduler-claims-model.mjs
+          node verification/formal/root-scheduler-claims-generalized-model.mjs
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
