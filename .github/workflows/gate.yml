@@ -1,54 +1,37 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: nightly speed trial
+name: net text limit e64fbe12
 on: push
 permissions:
   contents: read
 jobs:
-  cranelift:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+  net:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        head: [e64fbe124a62980f38200b1a3dfead2f5464a982]
+        part: [suite, actors, actors-aot, upgrade, shared, durable]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: 9a4f739cf6798edf19ec1488b9a0c3c08d16b708
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
-      - name: Measure the benchmarks of the shared library with both compilers
-        env:
-          # Commits of atto-common-source, which holds the benchmarks and the tool, and of
-          # atto-source.llvm, which holds the runtime. Both compilers use the same runtime.
-          COMMON_COMMIT: 768430843007336dccec062e951b2781bb6d68fe
-          RUNTIME_COMMIT: 435c16b1c0ee64691bb07139dba3778722f37a9f
-          # Compilers before this commit do not run all benchmarks.
-          FIRST_COMMIT: b7999e953d44d4283567a323ba0d176294654738
+        with: {repository: atto-lang/atto-source.net, ref: "${{ matrix.head }}", path: net, persist-credentials: false}
+      - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
-          fetch() {
-            git init -q "$RUNNER_TEMP/$1"
-            GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/$1" -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/$2.git" "$3"
-            test "$(git -C "$RUNNER_TEMP/$1" rev-parse FETCH_HEAD)" = "$3"
-            git -C "$RUNNER_TEMP/$1" checkout -q FETCH_HEAD
-          }
-          fetch common atto-common-source "$COMMON_COMMIT"
-          fetch native atto-source.llvm "$RUNTIME_COMMIT"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libsqlite3-dev
-          older="$(git rev-list -1 --first-parent --before='7 days ago' HEAD)"
-          if git merge-base --is-ancestor "$older" "$FIRST_COMMIT"; then older="$FIRST_COMMIT"; fi
-          git worktree add -q --detach "$RUNNER_TEMP/older" "$older"
-          git log -1 --format='older: %h %cd %s' "$older"
-          git log -1 --format='newer: %h %cd %s'
-          # Installs the toolchain of each side. Two builds at once cannot install the same one.
-          (cd "$RUNNER_TEMP/older" && cargo --version)
-          cargo --version
-          (cd "$RUNNER_TEMP/older" && cargo build --locked --bin orescranelift) & before=$!
-          cargo build --locked --bin orescranelift
-          wait "$before"
-          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/objects"
-          link="env ATTO_NATIVE_RUNTIME=$RUNNER_TEMP/native/src/main/cpp/oreslang/runtime sh $PWD/scripts/compile-nominal-aot.sh"
-          newer="$PWD/target/debug/orescranelift"
-          cd "$RUNNER_TEMP/common"
-          cargo run --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests" -- \
-            bench --backend cranelift --compiler "$link $newer" --against "$link $RUNNER_TEMP/older/target/debug/orescranelift"
+          test "$(git -C net rev-parse HEAD)" = "${{ matrix.head }}"; cd net
+          command -v dotnet >/dev/null && dotnet --list-sdks | grep -q '^10\.' || { curl -fsSL https://dot.net/v1/dotnet-install.sh -o $RUNNER_TEMP/i.sh; bash $RUNNER_TEMP/i.sh --channel 10.0 --install-dir $RUNNER_TEMP/dn; export PATH=$RUNNER_TEMP/dn:$PATH DOTNET_ROOT=$RUNNER_TEMP/dn; }
+          case "${{ matrix.part }}" in
+            suite) dotnet run --project verification/Ores.Net.Tests -c Release 2>&1 | tee $RUNNER_TEMP/o | grep -a "SUITE_\|error"; grep -aq "SUITE_LEDGER ran=[0-9]* failed=0" $RUNNER_TEMP/o ;;
+            actors) python3 verification/verify-mail-actors.py --rounds 3 ;;
+            actors-aot)
+              sudo apt-get update -qq; sudo apt-get install -y clang zlib1g-dev >/dev/null
+              python3 verification/verify-mail-actors.py --rounds 2 --aot linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64) ;;
+            upgrade) bash ci/test-general-actor-upgrade.sh 2>&1 | tail -60 ;;
+            shared)
+              dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
+              dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
+              ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" actor-pools-v1 tasks-v1 actor-tasks-v1 task-scope-v1 cleanup-v1 threads-v1 return-owner-v1 enum-actors-v1 enums-v1 if-forms-v1
+              ci/test-nominal-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" ;;
+            durable) sudo apt-get update -qq; sudo apt-get install -y clang zlib1g-dev >/dev/null; bash ci/test-durable-general-actors.sh 100 native 2>&1 | tail -60 ;;
+          esac
