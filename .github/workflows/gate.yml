@@ -1,5 +1,5 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: graal doubles 7cd5c2f2
+name: java main cf6cb7f0
 on: push
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         repo:
-          - {name: graal, repository: atto-lang/atto-source.graal, ref: 7cd5c2f2e92ecd03e384aff46656aa98c51c33cd}
+          - {name: java, repository: atto-lang/atto-source.java, ref: cf6cb7f0dd455a33c6961ffd23a8db493f788fdf}
         part: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -21,6 +21,7 @@ jobs:
         run: |
           set -euo pipefail; cd src
           test "$(git rev-parse HEAD)" = "${{ matrix.repo.ref }}"
+          sudo apt-get update -qq; sudo apt-get install -y z3 >/dev/null
           export JAVA_HOME="$JAVA_HOME_25_X64"; export PATH="$JAVA_HOME/bin:$PATH"; java -version
           git grep -l '@Test\|@ParameterizedTest\|@TestFactory\|@RepeatedTest' -- 'src/test/java/*.java' | sed 's|.*/||; s|\.java$||' | grep 'Test$\|Tests$' | sort -u | awk 'NR%6==${{ matrix.part }}' > part; wc -l part
           for i in 1 2 3; do mvn -B -ntp -q -DskipTests test-compile > warm 2>&1 && break; sleep 20; done
