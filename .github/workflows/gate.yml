@@ -1,0 +1,26 @@
+name: cranelift object state quick 81102ba2
+on: push
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 81102ba2b86f3e3e06ccc2b108501918f2e6ee7d
+          repository: atto-lang/atto-source.cranelift
+          persist-credentials: false
+      - run: |
+          set -uo pipefail
+          git init -q "$RUNNER_TEMP/native"
+          git -C "$RUNNER_TEMP/native" -c credential.helper= fetch -q --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 04ec7d85514f9d7cffc09c35f24886f1a54be0ff
+          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD
+          sudo apt-get update -qq; sudo apt-get install -y -qq libsqlite3-dev
+          cargo build --locked --bin attoc-cranelift 2>&1 | tail -60
+          for f in tests/fixtures/object-state-v1/*/*.atto; do echo "== $f"; target/debug/attoc-cranelift check-nominal-source-v1 $f 2>&1 | head -5; done
+          ATTO_LLVM_ROOT="$RUNNER_TEMP/native" scripts/test-native-programs.sh target/debug/attoc-cranelift "$RUNNER_TEMP/programs" object-state-v1 option-state-v1
+          s=$?
+          cargo test --locked --lib nominal_ 2>&1 | tail -40
+          exit $s
