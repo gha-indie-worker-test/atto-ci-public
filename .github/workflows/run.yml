@@ -1,30 +1,121 @@
-name: llvm two slow tests on one machine
-on:
+---
+name: 'java: suite, guests, node'
+'on':
   push:
-    branches: [mirror/llvm-time-0102]
+    branches:
+    - mirror/java-assert-0102
+concurrency:
+  group: java-assert-0102
+  cancel-in-progress: true
 permissions:
   contents: read
-  actions: read
 jobs:
-  compare:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 5d6626f526996c5e707776135c4a8072f7d3bca4
+        part:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+        - 7
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.java
+        ref: "${{ matrix.side }}"
+        persist-credentials: false
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      with:
+        java-version: '25'
+        distribution: graalvm
+    - name: Corpora and solver
+      run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends z3 >/dev/null
+        mkdir -p target
+        node contracts/queue-delivery-v1/materialize-boundaries.mjs target/queue-lease-portable
+        curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-platform-conformance/d61f481a5351fd4411cedb7458aaaf19cf1c2499/fixtures/nested-closure-checked-v1/corpus.mjs -o "$RUNNER_TEMP/nested-corpus.mjs"
+        node --input-type=module - "$RUNNER_TEMP/nested-corpus.mjs" <<'JS' > "$RUNNER_TEMP/nested.tsv"
+        import {pathToFileURL} from 'node:url';
+        const {nestedCases,sourceFor}=await import(pathToFileURL(process.argv[2]));
+        for(const row of nestedCases())for(const profile of ['direct-angle','direct-bullet'])console.log([row.id+'-'+profile,row.expected.outcome==='trap'?'trap':row.expected.value,sourceFor(row,profile)].join('\t'));
+        JS
+    - name: Tests
+      run: |
+        set +e
+        git ls-files src/test/java | grep -E 'Test(s|Case)?\.java$' | sed 's#^src/test/java/##' | sort | awk 'NR % 8 == ${{ matrix.part }}' > "$RUNNER_TEMP/list"
+        echo "TOTAL files $(wc -l < "$RUNNER_TEMP/list")"
+        mvn -B -ntp -Dores.runtime.carriers=native -Datto.nested.closure.corpus="$RUNNER_TEMP/nested.tsv" \
+          -Dsurefire.includesFile="$RUNNER_TEMP/list" -Dsurefire.failIfNoSpecifiedTests=false test > log.txt 2>&1
+        echo "TOTAL suite rc=$?"
+        grep -aE 'Tests run:.*[0-9]$' log.txt | tail -1 | sed 's/^/TOTAL /'
+        grep -aE '^\[ERROR\] +[A-Za-z].*(:[0-9]+|»|expected)|COMPILATION ERROR|The forked VM|OutOfMemory|There was a timeout' log.txt | cut -c1-400 | sort -u | sed 's/^/FAILURE /' | head -60
+        tail -3 log.txt | cut -c1-300
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.java
+        ref: 5d6626f526996c5e707776135c4a8072f7d3bca4
+        path: java
+        persist-credentials: false
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-common-source
+        ref: cae7335be0ec93400b2e13744e8baf47b1c518aa
+        path: common
+        persist-credentials: false
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      with:
+        java-version: '25'
+        distribution: graalvm
+    - run: |
+        set -euo pipefail
+        (cd java && mvn -B -ntp -q -Dmaven.test.skip=true compile dependency:build-classpath -Dmdep.outputFile=target/cp)
+        cp="$GITHUB_WORKSPACE/java/target/classes:$(cat java/target/cp)"
+        cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+        cd common
+        for library in staged built-in; do
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend java --compiler "java --enable-native-access=ALL-UNNAMED -Dpolyglot.engine.WarnInterpreterOnly=false -cp $cp dev.oreslang.launcher.OresMain" --revision "5d6626f526996c5e707776135c4a8072f7d3bca4" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
+        done
+  node:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 5d6626f526996c5e707776135c4a8072f7d3bca4
+        - 1cfe8ebf7f9772e395ffdd569ad299d4c6137365
     steps:
-    - env:
-        GH_TOKEN: ${{ github.token }}
-        NEW: 93c0e1f3518f75431a4736a1ca1ea920e436beb7
-        OLD: a7e9d9c32cdf49abd165314c0d69f25710162312
-      run: |
-        sudo apt-get update -q && sudo apt-get install -yq build-essential cmake clang llvm-dev python3 libsqlite3-dev zlib1g-dev zstd >/dev/null
-        cd "$RUNNER_TEMP"
-        for side in $NEW $OLD; do
-          mkdir $side && cd $side && git init -q . && git fetch -q --depth=1 https://github.com/atto-lang/atto-source.llvm.git $side && git checkout -q FETCH_HEAD
-          gh run download 53283457848 -R "$GITHUB_REPOSITORY" -n build-$side && tar --zstd -xf build.tar.zst && rm build.tar.zst
-          cd ..
-        done
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.java
+        ref: "${{ matrix.side }}"
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      with:
+        java-version: '25'
+        distribution: graalvm
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+    - run: |
         set +e
-        for round in 1 2 3; do for side in $NEW $OLD; do
-          rm -rf "${GITHUB_WORKSPACE:?}"; mv $side "$GITHUB_WORKSPACE"
-          (cd "$GITHUB_WORKSPACE" && ctest --test-dir build -R '^native_source_(channel_probe_v2|stateful_actor_task_io)_abi$' --timeout 600 --parallel 1 | grep -E 'Test +#|No tests' | sed "s/^/TOTAL $round ${side:0:8} /")
-          mv "$GITHUB_WORKSPACE" $side; mkdir "$GITHUB_WORKSPACE"
-        done; done
+        node --test tests/*.test.mjs > log.txt 2>&1
+        grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
+        grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
+        test -s log.txt
