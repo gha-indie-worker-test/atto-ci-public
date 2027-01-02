@@ -1,0 +1,54 @@
+name: Scalar switch compiled guest NativeAOT and allocation receipt
+on:
+  pull_request:
+    paths:
+      - 'compiler/**'
+      - 'runtime/**'
+      - 'host/**'
+      - 'build/**'
+      - 'global.json'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - 'scripts/**'
+      - 'verification/ScalarSwitchNativeAotAlloc/**'
+      - 'verification/assert-linux-native-release.sh'
+      - '.github/workflows/scalar-switch-nativeaot-receipt.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: scalar-switch-nativeaot-receipt-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compiled-native-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact source and native toolchain
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD^{tree}
+          git hash-object scripts/test-scalar-colon-switch-nativeaot.sh scripts/test-scalar-switch-nativeaot-allocation.sh verification/ScalarSwitchNativeAotAlloc/guest.atto verification/ScalarSwitchNativeAotAlloc/Program.cs verification/ScalarSwitchNativeAotAlloc/ScalarSwitchNativeAotAlloc.csproj
+          dotnet --info
+          [[ "$(dotnet --version)" == 10.0.* ]]
+          clang --version
+          readelf --version
+      - name: Six compiled NativeAOT guests and five negative admissions
+        run: |
+          set -euo pipefail
+          bash scripts/test-scalar-colon-switch-nativeaot.sh | tee "$RUNNER_TEMP/switch-guests.log"
+          grep -Fx 'SCALAR_SWITCH_NET_NATIVEAOT_PASS positive=6 negative=5' "$RUNNER_TEMP/switch-guests.log"
+      - name: One million compiled two-word mask switch dispatches with warmed allocation counters
+        run: |
+          set -euo pipefail
+          bash scripts/test-scalar-switch-nativeaot-allocation.sh | tee "$RUNNER_TEMP/switch-allocation.log"
+          grep -Fx 'SCALAR_SWITCH_ALLOC_PASS calls=10000 guest_dispatches=1000000 checksum=2380000 managed_bytes=0 collections=0' "$RUNNER_TEMP/switch-allocation.log"

@@ -1,0 +1,36 @@
+name: Continuation physical credit census (host only)
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/SelectContinuationFence.cs','verification/ContinuationCreditCensus/**','.github/workflows/continuation-credit-census.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: continuation-credit-census-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run exact production fence against reference
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(z3 -smt2 verification/ContinuationCreditCensus/Credit.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat)"
+          p=verification/ContinuationCreditCensus/ContinuationCreditCensus.csproj
+          dotnet run --project "$p" -c Release
+          dotnet publish "$p" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/census"
+          "$RUNNER_TEMP/census/ContinuationCreditCensus"
+          git diff --exit-code HEAD --

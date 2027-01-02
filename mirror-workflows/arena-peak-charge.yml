@@ -1,0 +1,25 @@
+name: Actual arena peak charge regression
+on:
+  pull_request:
+    paths: ['runtime/Ores.Net.Runtime/ActorArena*.cs','verification/Ores.Net.Tests/ActorArena*SelfTest.cs','verification/ArenaPeakCharge/**','.github/workflows/arena-peak-charge.yml']
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: arena-peak-charge-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  arena:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          dotnet run --project verification/ArenaPeakCharge/ArenaPeakCharge.csproj -c Release
+          dotnet run --project verification/ArenaPeakCharge/ArenaPeakCharge.csproj -c Debug

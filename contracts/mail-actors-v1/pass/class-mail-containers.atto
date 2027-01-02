@@ -1,0 +1,29 @@
+// Class messages with an array, an Option and a Result in their fields.
+define class Order as
+  pub val Array<int> items;
+  pub val Array<String> names;
+  pub val Option<String> note;
+  pub val Result<int, String> price;
+end
+define serial actor Shop as
+  susp receive(ActorMail<Order> mail): void {
+    await process.sleep_async(2);
+    let int sum = 0;
+    for (let i = 0; i < mail.value.items.size; i++) { sum = sum + mail.value.items.get(i); }
+    stdio.println(to_string(sum) + " " + to_string(mail.value.names.size) + mail.value.names.get(1) +
+      to_string(mail.value.note.is_some()) + to_string(mail.value.price.is_err()));
+  }
+end
+fnc note(int n): Option<String> { return n eq 1 ? None : Some("é"); }
+fnc price(int n): Result<int, String> { if (n eq 1) { return Ok(7); } return Err("unknown"); }
+fnc items(int n): Array<int> {
+  let mut Array<int> out = new Array<int>();
+  for (let i = 0; i < n; i++) { out.add(i - 5); }
+  return take! out;
+}
+pub fnc main(): int {
+  val shop = spawn Shop();
+  shop.send(new Order(items(3), Array.of("a", "b;"), note(1), price(1)));
+  shop.send(new Order(items(1000), Array.of("", "", "x"), note(2), price(2)));
+  return 0;
+}

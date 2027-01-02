@@ -1,0 +1,39 @@
+// A saved actor that keeps arrays. The checks derive the other versions from it.
+define enum Unit { Meter, Foot }
+define inverted class Row as
+  pub let int n;
+  pub let bool even;
+  pub let Unit unit;
+  pub constructor(int n, bool even, Unit unit) { self.n = n; self.even = even; self.unit = unit; }
+end
+
+define actor Shelf as
+  let Array<int> sizes = new Array<int>();
+  let Array<bool> flags = new Array<bool>();
+  let Array<Unit> units = new Array<Unit>();
+  let InvertedArray<Row> rows = new InvertedArray<Row>();
+
+  receive(ActorMail<String> mail): void using state.read, state.write {
+    val word = mail.value;
+    self.handle_state(critical-write |s| -> {
+      if (word eq "many") { for (let int i = 0; i < 140000; i++) { s.sizes.add(i); } }
+      s.sizes.add(s.sizes.size * 10);
+      s.flags.add(word eq "yes");
+      s.units.add(word eq "yes" ? Unit.Foot : Unit.Meter);
+      s.rows.push(new Row(0 - s.rows.size, word eq "yes", Unit.Foot));
+      s.rows[0].n = s.rows[0].n + 5;
+    });
+    val String text = self.handle_state(critical-read |s| -> {
+      if (word eq "many") { return word; }
+      let String all = "";
+      for (const size of s.sizes) { all = all + to_string(size) + " "; }
+      for (const flag of s.flags) { all = all + to_string(flag) + " "; }
+      for (const unit of s.units) { all = all + (unit eq Unit.Foot ? "foot " : "meter "); }
+      for (const row of s.rows) { all = all + to_string(row.n) + (row.even ? "+" : "-") + (row.unit eq Unit.Foot ? "f " : "m "); }
+      return all;
+    });
+    self.send(text);
+  }
+end
+
+pub fnc main(): int { return 0; }
