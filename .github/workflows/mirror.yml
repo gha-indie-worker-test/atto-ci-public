@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 2
-      matrix: {part: [python, rust, broken]}
+      matrix: {part: [python, rust, broken, parser]}
     steps:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with: {distribution: temurin, java-version: '25'}
@@ -16,11 +16,12 @@ jobs:
         env: {PART: '${{ matrix.part }}'}
         run: |
           set -euo pipefail
-          sha=77705f2d87d7d7f764ffa4151771e1648fe7dfa9; [ "$PART" = python ] && sha=7885a6d224e11ec00b3e9f228062bf9fd0192050
+          sha=ff9c705aa0131151346402b726d027e4dd82f004
           git init -q s && cd s && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.java.git "$sha" && git checkout -q FETCH_HEAD
           c="cargo run -q --manifest-path tools/guest-host-checks/Cargo.toml --bin pure-conditional-aot"
           case "$PART" in
-            python) time python3 scripts/pure-conditional-aot.py;;
+            python) git show HEAD:scripts/pure-conditional-aot.py > /dev/null 2>&1 || curl -sSfL https://raw.githubusercontent.com/atto-lang/atto-source.java/7885a6d224e11ec00b3e9f228062bf9fd0192050/scripts/pure-conditional-aot.py -o scripts/pure-conditional-aot.py; time python3 scripts/pure-conditional-aot.py;;
+            parser) mvn -B -ntp -q -Dtest=ArrayLoopLoanTest,ArrowValueTest,BorrowReportV1Test,CanonicalConditionalJoinCurrentMainTest,CanonicalSixConditionalMainTest,CheckedI32LoopAccumulatorTest,ConditionalCleanupGuestTraceTest,ConditionalEffectGuestTraceTest,ExplicitStructDefiniteInitializationTest,InlineTaskTerminalReturnTest,MovedOwnerAfterLoopTest,NamedMemberArgumentGuestTest,PipelineConditionalReceiverTest,RangeLoopGuestTest,StructFieldMoveTest,TernaryAggregateArmTest,ValueConditionalEffectsTest -Dsurefire.failIfNoSpecifiedTests=false test 2>&1 | tail -40; grep -ho "tests=\"[0-9]*\"\|failures=\"[0-9]*\"\|errors=\"[0-9]*\"" target/surefire-reports/TEST-*.xml | sort | uniq -c;;
             rust) cargo test -q --manifest-path tools/guest-host-checks/Cargo.toml; time $c;;
             broken) # one wrong expectation must fail, and name the guest
               sed -i 's/11 => if x != 1 { 10 }/11 => if x != 1 { 12 }/' tools/guest-host-checks/src/bin/pure-conditional-aot.rs; git diff --stat
