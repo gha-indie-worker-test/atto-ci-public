@@ -1,0 +1,21 @@
+name: browser compiler build
+on: { push: { branches: ['ci/browser-build-**'] } }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { repository: atto-lang/atto-source.rs, ref: b1ea7b5d70d5e8cfd7f1425d2ea4543a4b3ff4fa, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "b1ea7b5d70d5e8cfd7f1425d2ea4543a4b3ff4fa"
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo +1.85.1 rustc --locked --release --lib --target wasm32-unknown-unknown -- -C link-arg=--max-memory=67108864
+          npm ci --prefix ci/browser-optimizer --ignore-scripts
+          node --stack-size=8000 ci/browser-optimizer/node_modules/binaryen/bin/wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue target/wasm32-unknown-unknown/release/atto_compiler.wasm -o "$RUNNER_TEMP/out.wasm"
+          echo "DIGEST plain $(wc -c < target/wasm32-unknown-unknown/release/atto_compiler.wasm) $(sha256sum < target/wasm32-unknown-unknown/release/atto_compiler.wasm)"
+          echo "DIGEST optimized $(wc -c < "$RUNNER_TEMP/out.wasm") $(sha256sum < "$RUNNER_TEMP/out.wasm")"
