@@ -1,25 +1,32 @@
-name: "llvm: store lock test"
+name: "llvm: file programs"
 on:
   push:
-    branches: ["mirror/llvm-store-lock-20270101"]
+    branches: ["mirror/llvm-files-20270102"]
+concurrency:
+  group: llvm-files
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  store:
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["0", "1", "thread"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: "14c66026f7b7618ca8127fad4484c73d23f2e95a", persist-credentials: false }
-      - name: Store tests, 4 x 60 times
-        working-directory: nominal-compiler
+        with: { repository: atto-lang/atto-source.llvm, ref: 91583029b0fb39344cad3d02bb54202f05f38912, path: llvm, persist-credentials: false }
+      - name: Build
         run: |
           set -euo pipefail
           rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          test "$(git rev-parse HEAD)" = "14c66026f7b7618ca8127fad4484c73d23f2e95a"
-          cargo test --locked --no-run --bin atto-llvm 2>&1 | tee build.log | tail -3
-          t=$(grep -o 'target/debug/[^)]*' build.log | tail -1)
-          "$t" compiler_artifact_store | tail -4
-          bad=0; for i in $(seq 60); do "$t" compiler_artifact_store > one.log 2>&1 || { bad=$((bad+1)); grep panicked -A1 one.log || true; }; done
-          echo "TOTAL 60 rounds $bad failed"; test "$bad" = 0
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cd llvm && cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | grep -E "^error|Finished" -A8
+      - name: Programs
+        env:
+          SANITIZE: ${{ matrix.sanitize }}
+        run: |
+          set -o pipefail
+          cd llvm && scripts/test-native-programs.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/programs" files-v1 tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 susp-function-values-v1 lambda-variables-v1 | grep -v '^ok'
