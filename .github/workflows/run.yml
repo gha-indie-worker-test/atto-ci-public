@@ -1,41 +1,111 @@
 ---
-name: cranelift own jobs
+name: 'llvm split: ctest, nominal, guests, node'
 'on':
   push:
     branches:
-    - mirror/cranelift-own-0102m
+    - mirror/llvm-read-0102b
+concurrency:
+  group: llvm-read-0102b
+  cancel-in-progress: true
 permissions:
   contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  retirement:
+  nominal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 389cc3e4f9f55087d47996ebe5a25b62a9ba4495
+        - fd3adc8cd0b6e8e6838b2c7816211a6df633c471
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: "${{ matrix.side }}"
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
+        rustup toolchain install 1.97.0 --profile minimal
+        set +e
+        python3 frontend/nominal_shared/tools/check_upstream_delta.py 2>&1 | sed 's/^/TOTAL delta: /'
+        python3 tests/test_nominal_upstream_delta.py 2>&1 | tail -3 | sed 's/^/TOTAL delta test: /'
+        for crate in frontend/nominal_shared nominal-compiler; do
+          cargo +1.97.0 test --locked --no-fail-fast --manifest-path $crate/Cargo.toml > log.txt 2>&1; rc=$?
+          grep -E '^error' log.txt | head
+          echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
+          grep -E '^test .* FAILED$' log.txt | sed 's/^/FAILURE /'
+          sed -n '/^failures:/,/^test result/p' log.txt | cut -c1-400 | head -80
+        done
+        python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm > http.txt 2>&1; echo "TOTAL http faults rc=$?"; tail -3 http.txt
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: 389cc3e4f9f55087d47996ebe5a25b62a9ba4495
+        path: llvm
+        persist-credentials: false
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-common-source
+        ref: 29f37d8492d51cab56ed15770f95ee5562f26e64
+        path: common
+        persist-credentials: false
+    - run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
+        rustup toolchain install 1.97.0 --profile minimal
+        (cd llvm && cargo +1.97.0 build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm)
+        cargo +1.97.0 build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+        compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/llvm/scripts/compile-nominal-aot.sh $PWD/llvm/nominal-compiler/target/release/atto-llvm"
+        cd common
+        for library in staged built-in; do
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "$compiler" --revision "389cc3e4f9f55087d47996ebe5a25b62a9ba4495" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
+        done
+        test -s "$RUNNER_TEMP/built-in.tsv"
+        cp "$RUNNER_TEMP/"*.tsv ..
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: guests
+        path: "*.tsv"
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
         sanitize:
         - '0'
         - '1'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.cranelift
-        ref: cc60a5e26d2aa377ce54448da2a66be9c8c8368d
+        repository: atto-lang/atto-source.llvm
+        ref: 389cc3e4f9f55087d47996ebe5a25b62a9ba4495
         persist-credentials: false
-    - name: Compare what ended actors release with the recorded results
-      env:
-        RUNTIME_COMMIT: a7e9d9c32cdf49abd165314c0d69f25710162312
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+    - env:
+        SANITIZE: "${{ matrix.sanitize }}"
+        ATTO_ACTOR_BOUNDARY: '1'
       run: |
         set -euo pipefail
-        git init -q "$RUNNER_TEMP/native"
-        GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$RUNTIME_COMMIT"
-        test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = "$RUNTIME_COMMIT"
-        git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq libsqlite3-dev
-        cargo build --locked --bin orescranelift
-        node "$RUNNER_TEMP/native/tests/actor_retirement_v1.mjs" --compiler target/debug/orescranelift \
-          --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }}
-        # Actors that go back to their code and state from before an upgrade.
-        node "$RUNNER_TEMP/native/tests/general_actor_upgrade_trial_v1.mjs" --compiler target/debug/orescranelift \
-          --emit emit-hosted-nominal-object-v1 --carriers 2,8 --rounds 1 --sanitize ${{ matrix.sanitize }}
+        sudo apt-get update -q && sudo apt-get install -yq clang lld libsqlite3-dev zlib1g-dev >/dev/null
+        cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+        A=nominal-compiler/target/release/atto-llvm
+        set +e
+        for t in loop_rounds_v1 general_actor_mailbox_v1 general_actor_heap_v1 general_actor_capacity_v1 actor_retirement_v1 actor_boundary_v1; do
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/$t.mjs --compiler $A --sanitize $SANITIZE > log.txt 2>&1; rc=$?
+          echo "TOTAL $t rc=$rc $(tail -1 log.txt | cut -c1-200)"; [ $rc = 0 ] || tail -40 log.txt
+        done
+        scripts/test-native-threads.sh $A "$RUNNER_TEMP/threads" > log.txt 2>&1; echo "TOTAL threads rc=$? $(tail -1 log.txt)"
+        scripts/test-native-programs.sh $A "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 enum-actors-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 > log.txt 2>&1; echo "TOTAL programs rc=$? $(tail -1 log.txt)"; grep -A12 '^FAIL' log.txt | head -60
