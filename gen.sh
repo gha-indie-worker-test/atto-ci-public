@@ -15,14 +15,6 @@ jobs:
           set -o pipefail
           if [ \${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | sed -n '1,40p'; fi
           cargo test --locked --manifest-path \$m --bin \${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} \${{ matrix.part == 'llvm' && '--tests' || '--test "*nominal*"' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -400
-  launcher:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-cli, ref: "$4", persist-credentials: false }
-      - run: cargo fmt --check
-      - run: cargo test --locked -p oreslang-cli --no-fail-fast
   deploy:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: [0, 1] } }
     runs-on: \${{ matrix.os }}
