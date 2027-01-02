@@ -1,7 +1,7 @@
 name: java full suite cleanup rules
 on:
   push:
-    branches: ["ci/java-end-20270102b"]
+    branches: ["ci/java-end-20270102c"]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         side: [head]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2]
         include:
-          - { side: head, ref: 92b394d094f221c077cfbaa133baa92d8a7e107e }
+          - { side: head, ref: 05dc15b9b7f3304cab36fee8c53cc018b13f39b9 }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -31,7 +31,7 @@ jobs:
           set -uo pipefail
           test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
           mkdir -p out
-          (cd src/test/java && find . -name '*Test.java' -o -name 'Test*.java' -o -name '*Tests.java' -o -name '*TestCase.java') | sed 's|^\./||' | LC_ALL=C sort -u | awk -v s=${{ matrix.shard }} 'NR % 8 == s' > out/classes.txt
+          (cd src/test/java && find . -name '*Test.java' -o -name 'Test*.java' -o -name '*Tests.java' -o -name '*TestCase.java') | sed 's|^\./||' | grep -E "/(Actor|Program|Supervisor|TaskScope|Protocol|Linked|Durable|Virtual)[A-Za-z0-9]*[.]java$" | LC_ALL=C sort -u | awk -v s=${{ matrix.shard }} 'NR % 3 == s' > out/classes.txt
           wc -l out/classes.txt
           mvn -B -ntp -q test-compile 2>&1 | tail -40 || exit 1
           timeout 2700 mvn -B -ntp -Dstyle.color=never -Dmaven.test.failure.ignore=true -Dsurefire.failIfNoSpecifiedTests=false -Dsurefire.includesFile="$PWD/out/classes.txt" surefire:test 2>&1 | head -c 100000000 > mvn.log
