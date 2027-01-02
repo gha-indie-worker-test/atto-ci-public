@@ -1,0 +1,15 @@
+name: rsenum e4294623
+on: {push: {branches: ["mirror/rsenum-e4294623"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.rs", SHA: "e4294623fe2d7c1fd0afd9bb03d0d746dc114581"}
+  wasm:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q rs && git -C rs fetch -q --depth 1 https://github.com/atto-lang/atto-source.rs.git $SHA && git -C rs checkout -q FETCH_HEAD; test "$(git -C rs rev-parse HEAD)" = $SHA
+          rustup toolchain install 1.99.1 --profile minimal --component clippy
+          (cd rs/nominal/frontend/nominal_shared && cargo +1.99.1 test --locked --lib)
+          cd rs/nominal/wasm && cargo +1.99.1 clippy --locked --all-targets -- -D warnings && cargo +1.99.1 test --locked --no-fail-fast
