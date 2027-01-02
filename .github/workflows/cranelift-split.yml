@@ -12,16 +12,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [library]
+        part: [library, tests, lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 0030634eae414cb5dfb3487e399ec24d5ab0933b, path: cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: bbeb6a2854ebef751e1145193451814325def70d, path: cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.llvm, ref: c98b72bac4c831ab94f4eb9c42ae024741efc94e, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 73e01deab0b7860da35ec55361666c4e0bfd4f93, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: be0f6e31d132021a67ba3d6eae97d14e6c137a06, path: common, persist-credentials: false }
       - name: Run
         env:
           PART: ${{ matrix.part }}
@@ -46,7 +46,7 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
             (cd cranelift && cargo build --locked --release)
             cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-            (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/cranelift/target/release/orescranelift" --revision 0030634eae414cb5dfb3487e399ec24d5ab0933b --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
+            (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/cranelift/target/release/orescranelift" --revision bbeb6a2854ebef751e1145193451814325def70d --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
             echo "TSV $(gzip -9c "$RUNNER_TEMP/guests.tsv" | base64 -w0)"
             echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l) pass"
             awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"; test "$(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l)" -ge 170 ;;
