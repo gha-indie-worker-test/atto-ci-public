@@ -8,11 +8,11 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: "atto-lang/atto-source.${{ matrix.part }}", ref: "${{ matrix.part == 'llvm' && '8484bb4d573aaff66edc93583a046add72ce4aac' || '04dbed08129dd67a54ce93ca0323d3b44c07cc30' }}", persist-credentials: false }
+        with: { repository: "atto-lang/atto-source.${{ matrix.part }}", ref: "${{ matrix.part == 'llvm' && '335141eb70c2062c3a02d200a85f780d0a46096f' || '12a955772686e822f1ac99ae51a647605ff1035f' }}", persist-credentials: false }
       - run: sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
       - run: |
           set -o pipefail
-          if [ ${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | sed -n '1,40p'; fi
+          if [ ${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | grep '^Diff in' || true; fi
           cargo test --locked --manifest-path $m --bin ${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} ${{ matrix.part == 'llvm' && '--tests' || '--test "*nominal*"' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -400
   deploy:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: [0, 1] } }
@@ -20,11 +20,11 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 8484bb4d573aaff66edc93583a046add72ce4aac, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 335141eb70c2062c3a02d200a85f780d0a46096f, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 04dbed08129dd67a54ce93ca0323d3b44c07cc30, persist-credentials: false, path: _crane }
+        with: { repository: atto-lang/atto-source.cranelift, ref: 12a955772686e822f1ac99ae51a647605ff1035f, persist-credentials: false, path: _crane }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-deploy.rs, ref: 956821a4dd594d230001462f5848f9e359135c19, persist-credentials: false, path: _deploy }
+        with: { repository: atto-lang/atto-deploy.rs, ref: 329e26ca0300f63592e1c0b0b3c4f4a4c0bbd1c5, persist-credentials: false, path: _deploy }
       - run: |
           set -eo pipefail
           sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
