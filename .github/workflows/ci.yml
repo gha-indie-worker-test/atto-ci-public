@@ -1,0 +1,25 @@
+name: actor-release
+on:
+  push:
+    branches: ["mirror/release-canary-3"]
+permissions: { contents: read }
+jobs:
+  release:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], carriers: [1, 4] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: cc9b51d576522cedd43ce770b68347d324c86119, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 8975ae4bd9943cd3d8f25093900be518e9413d19, persist-credentials: false, path: _crane }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 6c0c259bf25cb90fb1e288bb66720c1df899d049, persist-credentials: false, path: _deploy }
+      - run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy" 2>&1 | tail -5
+          cargo build --locked --manifest-path _crane/Cargo.toml --bin attoc-cranelift 2>&1 | tail -3
+      - run: cargo test --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy" 2>&1 | grep -E "^test |result|panicked"
+      - if: always()
+        run: node tests/atto_deploy_release_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" --compiler _crane/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --carriers ${{ matrix.carriers }}
