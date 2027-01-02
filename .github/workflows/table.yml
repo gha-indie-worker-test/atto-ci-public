@@ -1,0 +1,31 @@
+name: array-table
+on: push
+permissions: { contents: read }
+jobs:
+  measure:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: "${{ matrix.os }}"
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: a1d5eca267b0afbccda186815b5e03d2f16c7f65, persist-credentials: false, path: llvm }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: bde953c5edb60227e5a3d1b7814477438754cbb9, persist-credentials: false, path: crane }
+      - run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev time >/dev/null
+          cp -r crane crane64
+          sed -i 's/^const ROOT_REGION_LIMIT: i64 = 64;/const ROOT_REGION_LIMIT: i64 = 1;/' crane64/src/nominal_native.rs
+          ! cmp -s crane/src/nominal_native.rs crane64/src/nominal_native.rs
+          for d in crane crane64; do (cargo build --locked --manifest-path $d/Cargo.toml --bin orescranelift 2>&1 | tail -3) & done; wait
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          for d in crane crane64; do
+            $d/target/debug/orescranelift emit-hosted-nominal-object-v1 pingpong.atto $d.o
+            bash llvm/scripts/build-native-source-cli.sh $d.o out-$d 2>&1 | tail -3
+          done
+          nproc
+          for i in 1 2 3 4 5 6 7; do for d in crane crane64; do
+            /usr/bin/time -f "RESULT $d user=%U sys=%S real=%e rss_kb=%M" ./out-$d/native-cli
+          done; done
