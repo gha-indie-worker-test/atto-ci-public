@@ -1,0 +1,55 @@
+// One `select` that waits for other channels each time it runs, for the same
+// channel twice, and in two calls at once.
+susp fnc either(Channel<int> a, Channel<int> b): int {
+  return await select<int> {
+    when readch a: int v -> v,
+    when readch b: int v -> v * 10
+  };
+}
+
+fnc holding(int value): Channel<int> {
+  val Channel<int> ch = Channel.new<int>(2);
+  val written = try writech ch, value;
+  return ch;
+}
+
+// A Future that an object keeps goes on after the function that started it.
+pub define class Later as
+  let mut Array<Future<int>> waiting;
+  pub constructor() { self.waiting = new Array<Future<int>>(); }
+  pub fnc keep(mut self)(rebind Future<int> work): int { self.waiting.add(take! work); return self.waiting.size; }
+end
+
+fnc starter(Channel<int> out): susp fnc() => int {
+  let mut Later later = new Later();
+  return susp || : int -> {
+    val Future<int> work = send(out);
+    val started = later.keep(take! work);
+    await sleep(1);
+    return started;
+  };
+}
+
+fnc send(Channel<int> out): Future<int> {
+  return task { await sleep(30); writech out, 6; return 0; };
+}
+
+pub susp fnc main(): int {
+  val Channel<int> idle = Channel.new<int>(1);
+  stdio.println(await either(holding(1), idle));
+  stdio.println(await either(idle, holding(2)));
+  val Channel<int> same = holding(3);
+  val twice = await either(same, same);
+  stdio.println(twice == 3 || twice == 30);
+  val Channel<int> late = Channel.new<int>(1);
+  val first = task { return await either(late, idle); };
+  val ready = await either(holding(4), holding(5));
+  stdio.println(ready == 4 || ready == 50);
+  writech late, 5;
+  stdio.println(await first);
+  val Channel<int> out = Channel.new<int>(1);
+  val start = starter(out);
+  stdio.println(await start());
+  stdio.println(await either(out, idle));
+  return 0;
+}
