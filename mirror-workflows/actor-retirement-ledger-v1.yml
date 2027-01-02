@@ -1,0 +1,32 @@
+name: Actor retirement obligation ledger (HOST_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java'
+      - 'tests/ActorRetirementLedgerV1Smoke.java'
+      - 'tests/ActorRetirementCancelV1Smoke.java'
+      - '.github/workflows/actor-retirement-ledger-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: actor-retirement-ledger-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          javac -version
+          mkdir -p "$RUNNER_TEMP/ledger"
+          javac -d "$RUNNER_TEMP/ledger" src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java tests/ActorRetirementLedgerV1Smoke.java tests/ActorRetirementCancelV1Smoke.java
+          java -cp "$RUNNER_TEMP/ledger" dev.oreslang.runtime.ActorRetirementLedgerV1Smoke
+          java -cp "$RUNNER_TEMP/ledger" dev.oreslang.runtime.ActorRetirementCancelV1Smoke
