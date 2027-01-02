@@ -1,0 +1,18 @@
+// flags: --carriers 1
+// flags: --carriers 4
+// exit: 2
+// order: body | outer | finally
+// never: late
+// An error that leaves a `defer` cannot be caught: it is a panic, and the rest
+// of the cleanup still runs.
+fnc fail(string text): int { throw! new Error(text); }
+fnc work(): void {
+  defer { stdio.println("outer"); };
+  defer { val n = fail("second"); stdio.println("late"); };
+  stdio.println("body");
+}
+pub susp fnc main(): int {
+  await process.sleep_async(1);
+  try { work(); } catch (e) { stdio.println("late"); } finally { stdio.println("finally"); }
+  return 42;
+}
