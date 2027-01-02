@@ -1,0 +1,68 @@
+name: actor-life-8
+on: { push: { branches: ["mirror/actor-life-8"] } }
+permissions: { contents: read }
+env: { ATTO_ACTOR_BOUNDARY: "1" }
+jobs:
+  suites:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["1", thread]
+        os: [ubuntu-24.04]
+        suite: [scenarios, upgrade, trial, rest, programs, saved]
+        include: [{ sanitize: "0", os: ubuntu-24.04, suite: rest }, { sanitize: "0", os: ubuntu-24.04, suite: saved }, { sanitize: "0", os: ubuntu-24.04, suite: programs }, { sanitize: "1", os: ubuntu-24.04-arm, suite: scenarios }, { sanitize: thread, os: ubuntu-24.04-arm, suite: scenarios }, { sanitize: thread, os: ubuntu-24.04-arm, suite: upgrade }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 8249049910c0041980256d536af8b8f5f55cfbe1, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
+      - run: |
+          set -eo pipefail
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -2
+      - name: Suite
+        run: |
+          set -o pipefail; export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" ATTO_BOUNDARY_RULES="$RUNNER_TEMP/rules"
+          C=nominal-compiler/target/release/atto-llvm; s=${{ matrix.sanitize }}; bad=0
+          t() { echo "== $*"; "$@" > log 2>&1 || { bad=1; echo "FAILED $*"; grep -n "cannot happen\|before that" log | cut -c1-600 | head -10 || true; }; tail -60 log | cut -c1-500; }
+          case ${{ matrix.suite }} in
+          scenarios) t env -u ATTO_BOUNDARY_RULES node tests/actor_boundary_v1.mjs --compiler $C --sanitize $s ;;
+          saved) t node tests/saved_actor_host_v1.mjs --compiler $C --sanitize $s --kills 40 --sharing 20 ;;
+          mutant) # the wrong order: a cleanup goes before a turn that is taken back
+            sed -i "s/if (mail.lane && !forced) {/if (mail.lane && !unwinds) {/" src/main/cpp/oreslang/runtime/NativeSourceMailActorsV1.inc; git diff --stat
+            if node tests/saved_actor_host_v1.mjs --compiler $C --kills 0 --sharing 0 > log 2>&1; then echo "the test does not see it"; bad=1; else tail -30 log | cut -c1-400; grep -q "has not failed" log || bad=1; fi ;;
+          upgrade) t node tests/general_actor_upgrade_v1.mjs --compiler $C --sanitize $s ;;
+          trial) t node tests/general_actor_upgrade_trial_v1.mjs --compiler $C --sanitize $s ;;
+          rest)
+            t node tests/general_actor_upgrade_rules_v1.mjs --compiler $C --common _common --sanitize $s
+            t node tests/saved_actor_host_v1.mjs --compiler $C --sanitize $s
+            t node tests/general_actor_heap_v1.mjs --compiler $C --sanitize $s
+            t node tests/general_actor_mailbox_v1.mjs --compiler $C --sanitize $s
+            t node tests/actor_events_v1.mjs --compiler $C --sanitize $s
+            t node tests/actor_events_upgrade_v1.mjs --compiler $C --sanitize $s
+            t node tests/actor_retirement_v1.mjs --compiler $C --sanitize $s
+            if [ $s = 0 ]; then t node tests/schedule_control_v1.mjs --compiler $C; fi ;;
+          programs) export SANITIZE=$s; t scripts/test-native-programs.sh $C "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 waiting-hooks-v1 option-state-v1 ;;
+          esac
+          exit $bad
+  compare:
+    strategy: { fail-fast: false, matrix: { include: [{ sanitize: "1", os: ubuntu-24.04-arm }, { sanitize: thread, os: ubuntu-24.04 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: ab5633422a8c4fca12540c79176408fcb98496ae, path: cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 8249049910c0041980256d536af8b8f5f55cfbe1, path: llvm, persist-credentials: false }
+      - run: |
+          set -eo pipefail
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cd cranelift; cargo build --locked --bin attoc-cranelift 2>&1 | tail -3
+      - run: |
+          cd llvm; export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          node tests/general_actor_compare_v1.mjs --compiler ../cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }} 2>&1 | cut -c1-300 | head -150
+          exit ${PIPESTATUS[0]}
