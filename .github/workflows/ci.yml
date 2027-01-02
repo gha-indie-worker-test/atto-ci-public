@@ -1,0 +1,57 @@
+name: actor-boundary
+on: { push: { branches: ["mirror/actor-boundary-2"] } }
+permissions: { contents: read }
+env: { ATTO_ACTOR_BOUNDARY: "1" }
+jobs:
+  suites:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["0", "1", thread]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        suite: [upgrade, trial, rest, programs]
+        exclude: [{ os: ubuntu-24.04-arm, sanitize: "0" }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 273182a365363a91da3ef061361ada869c76700b, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
+      - run: |
+          set -eo pipefail
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -2
+      - name: Suite
+        run: |
+          set -o pipefail; export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" ATTO_BOUNDARY_RULES="$RUNNER_TEMP/rules"
+          C=nominal-compiler/target/release/atto-llvm; s=${{ matrix.sanitize }}; bad=0
+          t() { echo "== $*"; "$@" > log 2>&1 || { bad=1; echo "FAILED $*"; grep -n "cannot happen\|before that" log | cut -c1-600 | head -10; }; tail -25 log | cut -c1-500; }
+          case ${{ matrix.suite }} in
+          upgrade) t node tests/general_actor_upgrade_v1.mjs --compiler $C --sanitize $s ;;
+          trial) t node tests/general_actor_upgrade_trial_v1.mjs --compiler $C --sanitize $s ;;
+          rest)
+            t node tests/general_actor_upgrade_rules_v1.mjs --compiler $C --common _common --sanitize $s
+            t node tests/saved_actor_host_v1.mjs --compiler $C --sanitize $s
+            t node tests/general_actor_heap_v1.mjs --compiler $C --sanitize $s
+            t node tests/general_actor_mailbox_v1.mjs --compiler $C --sanitize $s
+            t node tests/actor_events_v1.mjs --compiler $C --sanitize $s
+            t node tests/actor_events_upgrade_v1.mjs --compiler $C --sanitize $s
+            t node tests/actor_retirement_v1.mjs --compiler $C --sanitize $s
+            if [ $s = 0 ]; then t node tests/schedule_control_v1.mjs --compiler $C; fi ;;
+          programs) export SANITIZE=$s; t scripts/test-native-programs.sh $C "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 ;;
+          esac
+          sort "$RUNNER_TEMP/rules" | uniq -c | sort -rn | sed 's/^/RULE /'
+          exit $bad
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 273182a365363a91da3ef061361ada869c76700b, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          cargo run --release --locked --manifest-path _common/tools/supervisor-boundary/Cargo.toml -- --c _common/contracts/v1/supervisor-boundary/boundary-machine-v1.tsv | diff - src/main/cpp/oreslang/runtime/AttoSupervisorBoundaryV1.h
+          for c in clang++ g++; do $c -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -I src/main/cpp tests/actor_boundary_v1_test.cpp -o bt; ./bt; done
