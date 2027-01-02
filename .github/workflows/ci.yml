@@ -1,0 +1,18 @@
+name: java runtime digest
+on: push
+permissions: { contents: read }
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: f4ee5153a52db3d3df29217e028ff1b3dc8b7261, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: f83bc7f1c8c06377fa1e7043aaf1123ab4109a43, path: _deploy, persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          ATTO_DEPLOY="$RUNNER_TEMP/deploy/debug/atto-deploy" ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" \
+            mvn -B -ntp -DfailIfNoTests=true -Dtest='AttoCohortDeployGuestTest,AttoDeployRestartV1Test,AttoDurableDeployGuestTest,AttoJavaCliTest,AttoPoolDeployV1Test' test
