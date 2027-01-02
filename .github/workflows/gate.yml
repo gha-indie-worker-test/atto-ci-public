@@ -1,0 +1,46 @@
+name: .NET upgrade trial
+on: [push]
+permissions:
+  contents: read
+env:
+  NET: "613c938cc3731f5a0b8982af61f4fbfae3df0694"
+  CLIENT: "4c15e6c3f4259c3e524cfb785bf77596aa3eb3e9"
+jobs:
+  upgrades:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "${{ env.NET }}", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, ref: b7219fc0838668ec4f7f35c151669ac1d2160969, path: _common, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "${{ env.CLIENT }}", path: _client, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+      - run: cargo build --release --locked --workspace --manifest-path _client/Cargo.toml
+      - name: Upgrade live actors
+        run: ATTO_ACTOR_BOUNDARY=1 ATTO_DEPLOY="$PWD/_client/target/release/atto-deploy" ATTO_COMMON_SOURCE="$PWD/_common" bash ci/test-general-actor-upgrade.sh
+      - if: always()
+        run: bash ci/test-actor-image.sh
+      - if: always()
+        run: bash ci/test-durable-deploy.sh
+  units:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: "${{ env.NET }}", persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+      - run: dotnet run --project verification/Ores.Net.Tests -c Release
