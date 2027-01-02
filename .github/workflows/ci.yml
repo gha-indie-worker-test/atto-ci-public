@@ -1,0 +1,48 @@
+name: actor-compare
+on: { push: { branches: ["mirror/actor-compare-3"] } }
+permissions: { contents: read }
+jobs:
+  compiler:
+    strategy: { fail-fast: false, matrix: { part: [test, clippy] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 574f945a5e4e6623ddb3d200252fa4ad1ed59359, persist-credentials: false }
+      - if: matrix.part == 'test'
+        run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo test --locked --bin attoc-cranelift 2>&1 | grep -E "^error|FAILED|panicked|left:|right:|test result|outside" | head -80
+      - if: matrix.part == 'clippy'
+        run: |
+          set -eo pipefail
+          cargo fmt --check 2>&1 | head -30
+          cargo clippy --locked --bin attoc-cranelift -- -D warnings 2>&1 | tail -60
+  compare:
+    strategy: { fail-fast: false, matrix: { sanitize: ["0", "1", thread], os: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 574f945a5e4e6623ddb3d200252fa4ad1ed59359, path: cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 86543e092b6e66001c23f438409b69b15814adec, path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 51e51346875b6a84d6df586c6176675037881197, path: deploy, persist-credentials: false }
+      - run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cd cranelift; cargo build --locked --bin attoc-cranelift 2>&1 | tail -3
+          cd ../deploy; cargo build --locked -p atto-deploy 2>&1 | tail -3
+      - name: Compare versions
+        run: |
+          cd llvm; export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          node tests/general_actor_compare_v1.mjs --deploy ../deploy/target/debug/atto-deploy --compiler ../cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }} 2>&1 | cut -c1-300 | head -150
+          exit ${PIPESTATUS[0]}
+      - name: The upgrade tests still pass
+        if: always() && matrix.sanitize != 'thread'
+        run: |
+          cd llvm; export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          node tests/general_actor_upgrade_trial_v1.mjs --compiler ../cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }} 2>&1 | tail -40
+          exit ${PIPESTATUS[0]}
