@@ -1,9 +1,9 @@
 name: "cranelift: std.env merge check"
 on:
   push:
-    branches: ["mirror/cranelift-lint-20270102"]
+    branches: ["mirror/cranelift-guests-20270102"]
 concurrency:
-  group: cranelift-lint
+  group: cranelift-guests
   cancel-in-progress: true
 permissions:
   contents: read
@@ -12,16 +12,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [lint]
+        part: [library]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 3b2e2021bf133b670dde0ced22267ea8d56f9c2d, path: cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: 0cef332c2059e3805f07259708968d3e374a4775, path: cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 548078ec67c1816d9ddac7ba40613f568c69533a, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: c98b72bac4c831ab94f4eb9c42ae024741efc94e, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 126e079ff634f2f312c1483abc54b64e29d5da60, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: 6492ec90c81d7af5fb33eb3da6460babf74398d2, path: common, persist-credentials: false }
       - name: Run
         env:
           PART: ${{ matrix.part }}
@@ -46,7 +46,8 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
             (cd cranelift && cargo build --locked --release)
             cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-            (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/cranelift/target/release/orescranelift" --revision local --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
+            (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/cranelift/target/release/orescranelift" --revision 0cef332c2059e3805f07259708968d3e374a4775 --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
+            echo "TSV $(gzip -9c "$RUNNER_TEMP/guests.tsv" | base64 -w0)"
             echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l) pass"
             awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"; test "$(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l)" -ge 170 ;;
           programs:*)
