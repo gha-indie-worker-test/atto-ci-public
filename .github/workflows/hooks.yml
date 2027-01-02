@@ -1,33 +1,184 @@
-name: programs whose hooks wait, LLVM and Cranelift
+name: the end of a failed actor, LLVM
 on: push
 permissions: { contents: read }
 env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0 }
 jobs:
-  llvm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { sanitize: ["", "1", thread] } }
+  threads:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        sanitize: ['0', '1', thread]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { path: here, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 6fb69118efa433805b67c865dfbd36055d820524, path: c, persist-credentials: false }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm-dev libsqlite3-dev zlib1g-dev libssl-dev
-      - env: { SANITIZE: "${{ matrix.sanitize }}", ATTO_ACTOR_BOUNDARY: "1" }
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 6cd8e7c80360bcb436eb0d0c9585033a89e59210
+          persist-credentials: false
+      - name: Run the thread and task programs
+        env:
+          SANITIZE: ${{ matrix.sanitize }}
+          ATTO_ACTOR_BOUNDARY: "1" # stop at what the shared supervisor state machines do not allow
         run: |
-          cd c; cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
-          C=$(find $PWD -path '*/debug/atto-llvm' -type f | head -1)
-          for f in $GITHUB_WORKSPACE/here/iso/*.atto; do echo "== llvm $(basename $f)"; $C --emit-nominal-llvm-v1 $f -o /tmp/x.ll > /tmp/x.log 2>&1 && echo ACCEPTED; tail -n 2 /tmp/x.log; done
-          scripts/test-native-programs.sh $C $RUNNER_TEMP/p waiting-hooks-v1 actor-tasks-v1 actor-pools-v1 task-scope-v1 tasks-v1 taken-mail-v1
-  cranelift:
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang libsqlite3-dev
+          cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          scripts/test-native-threads.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/threads"
+          scripts/test-native-programs.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 actor-end-failure-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["0", "1"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 6cd8e7c80360bcb436eb0d0c9585033a89e59210
+          persist-credentials: false
+      - name: Shared upgrade rules (atto-common-source main)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          path: _common
+          persist-credentials: false
+      - name: Upgrade live actors
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Check the check of the supervisor state machines
+        if: matrix.sanitize == '0'
+        run: |
+          set -euo pipefail
+          cargo run --release --locked --manifest-path _common/tools/supervisor-boundary/Cargo.toml -- \
+            --c _common/contracts/v1/supervisor-boundary/boundary-machine-v1.tsv | diff - src/main/cpp/oreslang/runtime/AttoSupervisorBoundaryV1.h
+          clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -I src/main/cpp \
+            tests/actor_boundary_v1_test.cpp -o "$RUNNER_TEMP/actor-boundary-v1-test"
+          "$RUNNER_TEMP/actor-boundary-v1-test"
+      - name: Fail and stop while new code waits, and stop during a start
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/actor_boundary_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Go back to the code and state from before an upgrade
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_trial_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Compare waiting actors with the shared rules
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_rules_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --common _common --sanitize ${{ matrix.sanitize }}
+      - name: Run programs in chosen orders
+        if: matrix.sanitize == '0'
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/schedule_control_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm
+      - name: Keep actors in a file
+        run: |
+          clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -I src/main/cpp \
+            tests/saved_actor_v1_test.cpp -lsqlite3 -o "$RUNNER_TEMP/saved-actor-v1-test"
+          "$RUNNER_TEMP/saved-actor-v1-test"
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/saved_actor_host_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Keep what a receive creates in its actor's heap
+        run: |
+          node tests/general_actor_heap_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Free what each round of a loop made
+        run: |
+          node tests/loop_rounds_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+          node tests/general_actor_mailbox_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Record what actors did
+        run: |
+          node tests/actor_events_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+          node tests/actor_events_upgrade_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Release what ended actors held
+        run: |
+          node tests/actor_retirement_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["0", "1"]
+    env:
+      DEPLOY_COMMIT: aa3af2cc7cab3902e10904391ce449fa404eb529
+      # Also builds images for processes of this compiler, and says who sends what.
+      CRANELIFT_COMMIT: 46da201a7ca0887798f8e765f659d308339c1fb5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 6cd8e7c80360bcb436eb0d0c9585033a89e59210
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-deploy.rs
+          ref: ${{ env.DEPLOY_COMMIT }}
+          path: _deploy
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: ${{ env.CRANELIFT_COMMIT }}
+          path: _cranelift
+          persist-credentials: false
+      - name: Build both compilers and atto-deploy
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          cargo build --locked --manifest-path _cranelift/Cargo.toml --bin attoc-cranelift
+      - name: Deploy to live actors with atto-deploy
+        run: |
+          node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler nominal-compiler/target/release/atto-llvm --carriers 1,4 --rounds 1 --sanitize ${{ matrix.sanitize }}
+      - name: Deploy an image of the other compiler
+        run: |
+          node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler nominal-compiler/target/release/atto-llvm \
+            --image-compiler _cranelift/target/debug/attoc-cranelift --image-emit emit-hosted-nominal-object-v1 \
+            --carriers 1 --rounds 1 --only "new source changes" --sanitize ${{ matrix.sanitize }}
+      - name: Release a new version of a whole program
+        run: |
+          node tests/atto_deploy_release_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler _cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }}
+  units:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { path: here, persist-credentials: false }
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: a58b5a0d0468170f9b5b40d6071d93658ad7a112, path: c, persist-credentials: false }
-      - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev clang lld
-          cd c; cargo build --locked --bins
-          for f in $GITHUB_WORKSPACE/here/iso/*.atto; do echo "== cranelift $(basename $f)"; target/debug/attoc-cranelift emit-hosted-nominal-object-v1 $f > /tmp/x.o 2> /tmp/x.log && echo ACCEPTED; tail -n 2 /tmp/x.log; done
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 6cd8e7c80360bcb436eb0d0c9585033a89e59210
+          persist-credentials: false
+      - name: Unit tests and host tests
+        run: |
+          set -uo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang libsqlite3-dev
+          bad=0
+          cargo test --locked --manifest-path nominal-compiler/Cargo.toml 2>&1 | tee u.log | grep -aE '^test result|FAILED|panicked|^error' || true
+          grep -qaE 'FAILED|^error' u.log && bad=1
+          cargo clippy --locked --manifest-path nominal-compiler/Cargo.toml --bins -- -D warnings 2>&1 | tail -5
+          cargo fmt --manifest-path nominal-compiler/Cargo.toml -- --check > fmt.log || { echo "fmt differs"; head -20 fmt.log; }
+          for t in test-native-source-actor-reply test-native-source-actor-state-v2 test-native-source-pipe-v1; do
+            bash scripts/$t.sh > $t.log 2>&1 && echo "ok $t" || { echo "FAIL $t"; tail -15 $t.log; bad=1; }
+          done
+          exit $bad
