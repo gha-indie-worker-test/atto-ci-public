@@ -1,0 +1,291 @@
+package dev.oreslang;
+
+import dev.oreslang.parser.Parser;
+import dev.oreslang.types.TypeChecker;
+import dev.oreslang.types.OwnershipChecker;
+import org.graalvm.polyglot.Context;
+import org.junit.jupiter.api.Test;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class CaptureExpressionAuditTest {
+    @Test
+    void predicateArgumentEvaluatesOnceAndBindsTheOriginalValue() {
+        assertEquals("p42", run("""
+                fnc produce(): int { stdio.stdout.write("p"); return 42; }
+                fnc is_ready(int value): bool { return value > 0; }
+                pub fnc main(): void {
+                  if is_ready(produce() as let value) { stdio.stdout.write(value); }
+                  return;
+                }
+                """));
+    }
+
+    @Test
+    void comparisonsFalsePayloadAndMemberCallsKeepTheirValueSemantics() {
+        assertEquals("5falseok", run("""
+                pub fnc main(): void {
+                  if (5 as let value) > 0 then stdio.stdout.write(value); fi
+                  if (false as let flag) eq false { stdio.stdout.write(flag); }
+                  if ("ok" as let text).starts_with("o") { stdio.stdout.write(text); }
+                  return;
+                }
+                """));
+    }
+
+    @Test
+    void capturesDoNotEscapeTheirBranchOrShadowAnOuterElseBinding() {
+        assertEquals("79", run("""
+                pub fnc main():void {
+                  const value=7;
+                  if (0 as let value) > 0 { stdio.stdout.write(value);
+                  } else { stdio.stdout.write(value); }
+                  if false { stdio.stdout.write(0);
+                  } elif (9 as let value) > 0 { stdio.stdout.write(value); }
+                  return;
+                }
+                """));
+        reject("fnc f():int{if (1 as let value)>0 {return value; } return value;}");
+        reject("fnc f():int{if (1 as let value)>0 {return value;} else {return value; }}");
+        reject("fnc f():int{if (0 as let value)>0 {return value;} elif value>0 {return value;} else {return 0; }}");
+    }
+
+    @Test
+    void runtimeEvaluationOrderAndMultipleCapturesArePreserved() {
+        assertEquals("12312", run("""
+                fnc first():int{stdio.stdout.write(1);return 1;}
+                fnc second():int{stdio.stdout.write(2);return 2;}
+                fnc third():int{stdio.stdout.write(3);return 3;}
+                fnc ready(int a,int b,int c):bool{return a+b eq c;}
+                pub fnc main():void {
+                  if ready(first() as let a, second() as let b, third()) {
+                    stdio.stdout.write(a); stdio.stdout.write(b);
+                  }
+                  return;
+                }
+                """));
+    }
+
+    @Test
+    void loopCapturesAreFreshAcrossContinueAndBreak() {
+        assertEquals("31", run("""
+                fnc ready(int value):bool{return value>0;}
+                pub fnc main():void {
+                  let n=3;
+                  while ready(n as let value) {
+                    set n <- n-1;
+                    if value eq 2 {continue;}
+                    stdio.stdout.write(value);
+                    if value eq 1 {break;}
+                  }
+                  return;
+                }
+                """));
+    }
+
+    @Test
+    void awaitedInitializerAndAwaitedPredicatePreserveTheBinding() {
+        assertEquals("42", run("""
+                async fnc produce():int{return 42;}
+                async fnc ready(int value):bool{return value>0;}
+                pub async fnc main():void {
+                  if await ready((await produce()) as let value) {
+                    stdio.stdout.write(value);
+                  }
+                  return;
+                }
+                """));
+    }
+
+    @Test
+    void nonbooleanPredicatesAndSkippedOrEscapingCapturesAreRejected() {
+        reject("fnc f():void{if (1 as let value) {return;}}");
+        reject("fnc f():void{const x=(1 as let value);return;}");
+        reject("fnc f():void{if true || (1 as let value)>0 {stdio.stdout.write(value);}}");
+        reject("fnc f():void{if true && (1 as let value)>0 {stdio.stdout.write(value);}}");
+        reject("fnc f():void{if (true ? (1 as let value) : 0)>0 {return;}}");
+        reject("fnc f():void{if ((1 as let value)+(2 as let value))>0 {return;}}");
+    }
+
+    @Test
+    void consumingTheCapturedOwnerCannotLeaveAReusableAlias() {
+        rejectOwnership("""
+                define class Box as end
+                define class Keeper as val Box box; constructor(rebind Box box) { self.box = take! box; } end
+                fnc ready(rebind Box value):bool{val kept = new Keeper(take! value); return true;}
+                pub fnc main():void {
+                  if ready(new Box() as let value) { ready(take! value); }
+                  return;
+                }
+                """);
+    }
+
+    @Test
+    void capturesCanBeReboundWithoutGrantingReferentMutability() {
+        assertEquals("6", run("""
+                pub fnc main():void {
+                  if (5 as let value)>0 {set value <- 6;stdio.stdout.write(value);}
+                  return;
+                }
+                """));
+        reject("fnc f():void{if (infer struct{x:1} as let v).x>0 {v.x=2;} return;}");
+    }
+
+    @Test
+    void sharedPredicateLoanEndsBeforeBodyConsumesTheCapturedOwner() {
+        assertEquals("ok", run("""
+                define class Box as end
+                fnc ready(borrow Box value):bool{return true;}
+                fnc consume(Box value):void{stdio.stdout.write("ok");return;}
+                pub fnc main():void {
+                  if ready(rt borrow (new Box() as let value)) {consume(value);}
+                  return;
+                }
+                """));
+    }
+
+    @Test
+    void retainedBorrowCaptureKeepsTheOriginalOwnersLease() {
+        assertEquals("ok", run("""
+                define class Box as end
+                fnc ready(borrow Box value):bool{return true;}
+                fnc consume(Box value):void{stdio.stdout.write("ok");return;}
+                pub fnc main():void {
+                  val Box owner=new Box();
+                  if ready((rt borrow owner) as let view) {ready(view);}
+                  consume(owner);
+                  return;
+                }
+                """));
+        rejectOwnership("""
+                define class Box as end
+                fnc ready(borrow Box value):bool{return true;}
+                fnc consume(rebind Box value):void{return;}
+                fnc f():void {
+                  val Box owner=new Box();
+                  if ready((rt borrow owner) as let view) {consume(take! owner);}
+                  return;
+                }
+                """);
+        rejectOwnership("""
+                define class Box as end
+                fnc ready(borrow Box value):bool{return true;}
+                async fnc pause():int{return 1;}
+                async fnc f():void {
+                  val Box owner=new Box();
+                  if ready((rt borrow owner) as let view) {await pause();}
+                  return;
+                }
+                """);
+    }
+
+    @Test
+    void capturesCannotCreateMutableCapabilitiesOrHideAliasedLoans() {
+        rejectOwnership("""
+                define class Box as end
+                fnc ready(borrow mut Box a):bool{return true;}
+                fnc f():void {
+                  if ready(rt mut borrow (new Box() as let value)) {return;}
+                }
+                """);
+        rejectOwnership("""
+                define class Box as end
+                fnc ready(borrow Box a,borrow mut Box b):bool{return true;}
+                fnc f():void {
+                  val Box owner=new Box();
+                  if ready((rt borrow owner) as let view, rt mut borrow owner) {return;}
+                }
+                """);
+        rejectOwnership("""
+                define class Box as end
+                fnc ready(borrow Box a):bool{return true;}
+                fnc f(borrow Box fallback):borrow Box {
+                  if ready((rt borrow (new Box() as let owner)) as let view) {return view;
+                  } else {return fallback;}
+                }
+                """);
+    }
+
+    @Test
+    void refutablePatternsCheckTheVariantRatherThanPayloadTruthiness() {
+        assertEquals("false02", run("""
+                fnc maybe():Option<int>{return None;}
+                pub fnc main():void {
+                  if let Some(flag)=Some(false) then stdio.stdout.write(flag);fi
+                  if let Some(n)=Some(0) {stdio.stdout.write(n);}
+                  if let Some(n)=maybe() {stdio.stdout.write(9);
+                  } else {stdio.stdout.write(2);}
+                  return;
+                }
+                """));
+        reject("fnc f():void{if let value=1 then return;fi}");
+        reject("fnc f():void{if let _=1 then return;fi}");
+        reject("fnc f():void{if let Some(n)=Some(1) then return;fi stdio.stdout.write(n);}");
+    }
+
+    @Test
+    void patternGuardsAndLoopsRetainBindingsAcrossSuspension() {
+        assertEquals("123", run("""
+                async fnc ready(int n):bool{return n>0;}
+                pub async fnc main():void {
+                  if let Some(n)=Some(1) && await ready(n) {stdio.stdout.write(n);}
+                  let n=2;
+                  while let Some(value)=(n<4 ? Some(n) : None) {
+                    stdio.stdout.write(value);set n <- n+1;
+                  }
+                  return;
+                }
+                """));
+    }
+
+    @Test
+    void falseConditionsDoNotRestoreMovedOwnersInLaterBranches() {
+        String prefix="define class Box as end fnc ready(Box v):bool{return false;} ";
+        rejectOwnership(prefix+"fnc f():void{val Box owner=new Box(); if ready(owner as let v) {return;} else {ready(owner);}}");
+        rejectOwnership(prefix+"fnc f():void{val Box owner=new Box(); if ready(owner as let v) {return;} elif ready(owner) {return;}}");
+        rejectOwnership(prefix+"fnc f():void{val Box owner=new Box(); if ready(owner as let v) {return;} ready(owner);}");
+        rejectOwnership(prefix+"fnc f():void{val Box owner=new Box(); while ready(owner as let v) {ready(new Box());} return;}");
+        // This condition runs once, but it has moved the owner by the time the loop ends.
+        rejectOwnership(prefix+"fnc f():void{val Box owner=new Box(); while ready(owner as let v) {return;} ready(owner);}");
+        check(prefix+"fnc f():void{val Box owner=new Box(); while ready(owner as let v) {return;} return;}");
+    }
+
+    @Test
+    void buildOptimizationRetainsCaptureDependenciesAndShadowsModuleConstants() {
+        var result = dev.oreslang.compiler.OresCompiler.compileForBuild("""
+                pub const int value=0;
+                fnc produce():int{stdio.stdout.write("p");return 42;}
+                fnc ready(int n):bool{return n>0;}
+                fnc consume(int n):void{stdio.stdout.write(n);return;}
+                pub fnc main():void {
+                  if ready(produce() as let value) {
+                    if value>0 {consume(value);}
+                  }
+                  return;
+                }
+                """, dev.oreslang.compiler.BuildOptions.executable(java.util.Map.of()));
+        assertTrue(result.retained(Parser.ROOT_MODULE+".produce"));
+        assertTrue(result.retained(Parser.ROOT_MODULE+".consume"));
+        assertDoesNotThrow(() -> TypeChecker.check(result.program()));
+    }
+
+    private static void rejectOwnership(String source) {
+        var program = assertDoesNotThrow(() -> Parser.parse(source));
+        var error = assertThrows(IllegalArgumentException.class, () -> TypeChecker.check(program));
+        assertTrue(error.getMessage().contains("ownership"), error::getMessage);
+    }
+
+    private static void check(String source) {
+        OwnershipChecker.check(TypeChecker.check(Parser.parse(source)));
+    }
+    private static void reject(String source) { assertThrows(IllegalArgumentException.class, () -> check(source)); }
+    private static String run(String source) {
+        check(source);
+        var output=new ByteArrayOutputStream();
+        try(var context=Context.newBuilder(OresLanguage.ID).allowAllAccess(false).out(output).build()) {
+            context.eval(OresLanguage.ID,source);
+        }
+        return output.toString(StandardCharsets.UTF_8);
+    }
+}
