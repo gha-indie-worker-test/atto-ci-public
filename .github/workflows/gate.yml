@@ -1,11 +1,11 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: text columns 3e2d66f8
+name: one write per line 9ebee0ba
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: 3e2d66f800af8f375052f99a6ccfcf18db20c886
-  LL_SHA: c9fcced8335fcd8cb204154f725b849a41d0b39b
+  CL_SHA: 9ebee0ba17af8bc7e2517e2dbc6c55f24ee122f3
+  LL_SHA: 435c16b1c0ee64691bb07139dba3778722f37a9f
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -17,17 +17,18 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [unit-cranelift, mail-cranelift, programs-cranelift, rounds-cranelift]
+        part: [unit-cranelift, mail-cranelift, programs-cranelift-0, programs-cranelift-1, rounds-cranelift]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 3e2d66f800af8f375052f99a6ccfcf18db20c886, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 9ebee0ba17af8bc7e2517e2dbc6c55f24ee122f3, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: c9fcced8335fcd8cb204154f725b849a41d0b39b, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: 435c16b1c0ee64691bb07139dba3778722f37a9f, path: ll, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: atto-lang/atto-common-source, ref: main, path: common, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: atto-lang/atto-deploy.rs, ref: f83bc7f1c8c06377fa1e7043aaf1123ab4109a43, path: deploy, persist-credentials: false}
       - name: ${{ matrix.part }}
+        env: {PART: "${{ matrix.part }}"}
         run: |
           set -euo pipefail
           test "$(git -C cl rev-parse HEAD)" = "$CL_SHA"; test "$(git -C ll rev-parse HEAD)" = "$LL_SHA"
@@ -39,9 +40,9 @@ jobs:
           case "${{ matrix.part }}" in
             mail-cranelift) (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; T=cl; mail cranelift ;;
             mail-llvm) (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; T=cl; mail llvm ;;
-            programs-cranelift)
+            programs-cranelift-*)
               (cd cl && cargo build --bin attoc-cranelift 2>&1 | tail -3)
-              for z in 0 1; do (cd cl && SANITIZE=$z ATTO_LLVM_ROOT=$PWD/../ll scripts/test-native-programs.sh target/debug/attoc-cranelift $RUNNER_TEMP/p$z tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 object-state-v1 option-state-v1 protocol-actors-v1 request-actors-v1 actor-clients-v1 waiting-requests-v1 waiting-hooks-v1 actor-end-failure-v1 task-scope-v1 expect-v1 unwrap-v1 if-forms-v1 enums-v1 channel-words-v1 try-values-v1 sendable-functions-v1 waits-v1 files-v1 env-v1 text-arrays-v1); done ;;
+              for z in ${PART##*-}; do (cd cl && SANITIZE=$z ATTO_LLVM_ROOT=$PWD/../ll scripts/test-native-programs.sh target/debug/attoc-cranelift $RUNNER_TEMP/p$z tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 object-state-v1 option-state-v1 protocol-actors-v1 request-actors-v1 actor-clients-v1 waiting-requests-v1 waiting-hooks-v1 actor-end-failure-v1 task-scope-v1 expect-v1 unwrap-v1 if-forms-v1 enums-v1 channel-words-v1 try-values-v1 sendable-functions-v1 waits-v1 files-v1 env-v1 text-arrays-v1 mixed-tuples-v1 lists-v1 futures-v1); done ;;
             rounds-cranelift)
               (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; cd ll
               for z in 0 1; do node tests/loop_rounds_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --carriers 1,4 --sanitize $z; done ;;
