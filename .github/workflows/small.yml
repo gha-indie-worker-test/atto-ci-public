@@ -1,0 +1,50 @@
+name: state block in JavaScript, HDL and Forge
+on: push
+permissions: { contents: read }
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { side: [head, base], shard: [1, 2, 3], include: [ { side: head, ref: 4c5ab4e41a98c1b50a9d4718ec5e23739bd0ebec }, { side: base, ref: 40d20d7bbf3a8489a1baacf8d4a4edfdd133500c } ] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.js, ref: "${{ matrix.ref }}", persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - shell: bash
+        run: |
+          set -uo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}" || exit 1
+          if [ -f package-lock.json ]; then npm ci --ignore-scripts >/dev/null || exit 1; fi
+          node scripts/check-js-syntax.mjs | tail -1
+          mkdir out; ls tests/*.test.mjs | awk -v s=${{ matrix.shard }} 'NR%3==s-1' > out/files; wc -l out/files
+          timeout 3000 node --test --test-reporter=tap $(cat out/files) > log 2>&1; echo "exit $?"
+          tail -12 log; grep -E '^ *not ok' log | sed 's/ # .*//; s/not ok [0-9]* - //; s/^ *//' | LC_ALL=C sort -u | tee out/failed
+          tail -c 3000000 log > out/log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: "js-${{ matrix.side }}-${{ matrix.shard }}", path: out/, retention-days: 3 }
+  hdl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.hdl, ref: 697d26eeca221d0275ae804157544073eea86cf1, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - run: node --test tests/actor-state-borrow-denial.test.mjs tests/theater-actor-failclosed.test.mjs
+      - if: always()
+        run: node --test --test-reporter=tap > log 2>&1 || { tail -12 log; grep -E '^ *not ok' log; exit 1; }
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { include: [ { cc: gcc, cxx: g++, flag: "" }, { cc: gcc, cxx: g++, flag: --sanitize }, { cc: clang, cxx: clang++, flag: --sanitize } ] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.forge, ref: cb8046639320d199e40af55210ef4ff8ea7214fb, persist-credentials: false }
+      - shell: bash
+        run: |
+          set -euo pipefail
+          python3 verification/scalar_actor_stage0_native.py --cc ${{ matrix.cc }} --cxx ${{ matrix.cxx }} ${{ matrix.flag }} | tee guest
+          test "$(grep -c '^EMITTED_FUEL_BOUNDARY_PASS ' guest)" = 3
+          test "$(grep -Fxc 'FORGE_COMPILED_COHORT_PASS actors=96 stale=48' guest)" = 2
+          grep -Fx 'EMITTED_FUEL_BOUNDARY_MATRIX_PASS profiles=3 mutants=2' guest
