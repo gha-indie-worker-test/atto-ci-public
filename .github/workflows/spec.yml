@@ -1,0 +1,21 @@
+name: spec checks of two proposals
+on: push
+permissions: { contents: read }
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { include: [ { name: state, head: dd4c9454302f26acaf07ce01c312a9adf9598988, base: 807ee8da7813f75f9baea3901ad56628e3817e20 }, { name: cleanup, head: 32378c5905da707349ec0485de3d49e94b18b0ee, base: 8e41eb098576a49bd40205664bad3e50cac689fc } ] } }
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - shell: bash
+        run: |
+          git clone -q --depth 1 https://github.com/atto-lang/atto-automated-jobs.git tool
+          (cd tool/tools/workflow-replay && cargo build --release --locked 2>&1 | tail -1)
+          R=$PWD/tool/tools/workflow-replay/target/release/workflow-replay
+          git clone -q https://github.com/atto-lang/atto-spec.git atto-spec
+          git -C atto-spec checkout -q ${{ matrix.head }}
+          git -C atto-spec diff --name-only ${{ matrix.base }}...${{ matrix.head }} | tee changed.txt
+          $R plan --source atto-spec --changed-files changed.txt --base main --out plan.json | tail -40
+          $R run --plan plan.json --source atto-spec --repository atto-lang/atto-spec --sha ${{ matrix.head }} --shard 0/1 --step-minutes 30 --summary "$GITHUB_STEP_SUMMARY"
