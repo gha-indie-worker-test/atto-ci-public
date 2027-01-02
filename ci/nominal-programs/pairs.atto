@@ -1,0 +1,57 @@
+// Pairs: `key := value`, `const x := 5;` and `Pair.of(key, value)`.
+define class Box as pub let int n; end
+define class Counter as pub let int n = 0; end
+define type Count as Pair<string, int>;
+
+fnc next(mut Counter c): int { c.n = c.n + 1; return c.n; }
+fnc total(Pair<int> p, int more): int { return p.value + more; }
+fnc named(rebind String key, int n): Pair<int> { return Pair.of(take! key, n); }
+fnc unpack(rebind Pair<Box> p): int { return p.value.n; }
+fnc keyed<T>(rebind T value): Pair<T> { return item := take! value; }
+fnc longest(Array<Pair<int>> items): int {
+  let best = 0;
+  for (let int i = 0; i < items.size; set i <- i + 1) {
+    if items[i].value > best do set best <- items[i].value; fi
+  }
+  return best;
+}
+
+pub fnc main(): int {
+  const y := 5;
+  stdio.println(y.key);
+  stdio.println(y.value);
+
+  // Each spelling makes the same pair, and the name on the left is not read.
+  val a = 7;
+  val Pair<int> b = a := a * 2;
+  val c = "two words" := Pair.of<int>("x", 3);
+  const Count d = Pair.of("d", 9);
+  stdio.println(b.key);
+  stdio.println(b.value);
+  stdio.println(c.key);
+  stdio.println(c.value.key);
+  stdio.println(d.value);
+
+  // The value is computed once.
+  let mut counter = new Counter();
+  const x := next(borrow! mut counter);
+  stdio.println(total(x, x.value) * 100 + total(n := 4, 3) * 10 + counter.n);
+
+  // A pair owns its value.
+  let sum = 0;
+  for (let int i = 0; i < 20; set i <- i + 1) {
+    val box := new Box(i);
+    set sum <- sum + unpack(take! box);
+  }
+  stdio.println(sum);
+  let Array<int> items = [1, 2, 3];
+  val list := take! items;
+  stdio.println(list.value.size);
+
+  let word := "first";
+  set word <- word := "second";
+  stdio.println(word.value);
+  stdio.println(keyed("abc").value);
+  stdio.println(named("k", 30).key);
+  return longest([p := 3, q := 9, r := 4]);
+}
