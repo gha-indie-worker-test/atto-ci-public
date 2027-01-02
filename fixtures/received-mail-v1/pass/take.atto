@@ -1,0 +1,32 @@
+// An actor owns the object that it was sent, and `take!` moves it out of the mail.
+// exit: 0
+// says: sink 5
+// order: worker 20 | worker 42
+define class Parcel as
+  pub let int value = 1;
+  pub constructor(int value) { self.value = value; }
+end
+fnc keep(rebind Parcel p): int { return p.value; }
+define actor Sink as
+  receive(ActorMail<Parcel> mail): void {
+    let mut Parcel p = take! mail.value;
+    set p.value <- p.value + 1;
+    stdio.println("sink " + to_string(keep(take! p)));
+  }
+end
+define actor Worker as
+  state { let int seen = 0; }
+  receive(ActorMail<Parcel> mail): void using state.read, state.write {
+    self.handle_state(critical-write |s| -> { set s.seen <- s.seen + keep(take! mail.value); });
+    val int seen = self.handle_state(critical-read |s| -> { return s.seen; });
+    stdio.println("worker " + to_string(seen));
+  }
+end
+pub susp fnc main(): int {
+  val sink = await spawn Sink();
+  val worker = await spawn Worker();
+  sink.send(new Parcel(4));
+  worker.send(new Parcel(20));
+  worker.send(new Parcel(22));
+  return 0;
+}
