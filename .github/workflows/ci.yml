@@ -1,0 +1,29 @@
+name: llvm deploy under load
+on: push
+permissions: { contents: read }
+jobs:
+  load:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 90bbb60d503f7942c8785df70b78a08525c403d5, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 9706bba41b0f7d8bccb2671299387ca2869cef24, path: _deploy, persist-credentials: false }
+      - name: Build the compiler and atto-deploy
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang
+          cargo build --release --locked --manifest-path _deploy/Cargo.toml -p atto-deploy --bin atto-deploy --target-dir "$RUNNER_TEMP/deploy" &
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          wait $!
+      - name: Measure
+        run: |
+          for rate in 2000 2000 500; do
+            node tests/atto_deploy_load_v1.mjs --deploy "$RUNNER_TEMP/deploy/release/atto-deploy" --compiler nominal-compiler/target/release/atto-llvm --rate $rate
+          done
