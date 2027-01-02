@@ -1,9 +1,9 @@
 name: "rs: suite, guests, size, node"
 on:
   push:
-    branches: ["mirror/rs-pin-4"]
+    branches: ["mirror/rs-pin-5"]
 concurrency:
-  group: "rs-pin-4"
+  group: "rs-pin-5"
   cancel-in-progress: true
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["4117b012b8eaecf19fd55d00a65bc3a1855047dc"]
+        side: ["3412e7b54f3c6316cf272f353d846c2b822f0d4a"]
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -42,12 +42,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["4117b012b8eaecf19fd55d00a65bc3a1855047dc", "b1ea7b5d70d5e8cfd7f1425d2ea4543a4b3ff4fa"]
+        side: ["3412e7b54f3c6316cf272f353d846c2b822f0d4a", "9d055eb14093fde2075f080cec9c69fa13731a02"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.side }}", path: rs, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: "3c716b366eaa0ed6be6ce5711299d02636eb1f17", path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: "abf1d587a3688d7745062a3b21190e989c4d7f93", path: common, persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: '24' }
       - name: Guests
@@ -80,3 +80,25 @@ jobs:
           bash ci/verify-rust-browser-wasm.sh > size.txt 2>&1; echo "TOTAL browser rc=$?"
           grep -E 'COMPILER_SIZE|^PASS|^(#|ℹ) (pass|fail) ' size.txt | sed 's/^/TOTAL /'
           tail -4 size.txt | cut -c1-300
+  nominal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ["3412e7b54f3c6316cf272f353d846c2b822f0d4a", "9d055eb14093fde2075f080cec9c69fa13731a02"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '24' }
+      - env: { CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0 }
+        run: |
+          set +e -uo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.99.1
+          for crate in nominal/frontend/nominal_shared nominal/wasm nominal/attoassembly; do
+            (cd $crate && cargo test --locked --no-fail-fast) > log.txt 2>&1; rc=$?
+            grep -E '^error' log.txt | head -5
+            echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
+            grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /'
+          done
