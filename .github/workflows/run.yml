@@ -1,30 +1,28 @@
-name: net-protocols
+name: java-question
 on: push
 permissions: { contents: read }
 jobs:
-  suite:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+  java:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        side: [head]
+        include:
+          - { side: head, sha: 731c00ee9ed2896593621ae86233170dae9b56c8 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: 9ad5e769323fba7206117bea7807356b217a70f1, persist-credentials: false, fetch-depth: 1 }
-      - run: |
-          set +e; dotnet --version; sudo apt-get install -y -qq clang zlib1g-dev >/dev/null
-          dotnet run --project verification/Ores.Net.Tests -c Release > t 2>&1; r=$?
-          grep -v '^PASS' t | tail -60; grep -c '^PASS' t; exit $r
-  programs:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: 9ad5e769323fba7206117bea7807356b217a70f1, persist-credentials: false, fetch-depth: 1 }
-      - run: |
-          set -euo pipefail
-          dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
-          dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
-          r=0
-          ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" actor-pools-v1 tasks-v1 actor-tasks-v1 task-scope-v1 cleanup-v1 threads-v1 protocol-actors-v1 return-owner-v1 enum-actors-v1 enums-v1 if-forms-v1 | grep -v '^ok' || r=1
-          ci/test-nominal-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" | grep -v '^ok' || r=1
-          exit $r
+        with: { repository: atto-lang/atto-source.java, ref: '${{ matrix.sha }}', persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: graalvm, java-version: '25' }
+      - name: Test shard
+        run: |
+          set -uo pipefail
+          (cd src/test/java && find . -name '*Test.java' | LC_ALL=C sort | sed 's|^\./||' | awk 'NR % 8 == ${{ matrix.shard }}') > "$RUNNER_TEMP/tests.txt"
+          wc -l < "$RUNNER_TEMP/tests.txt"
+          mvn -B -ntp test -Dsurefire.includesFile="$RUNNER_TEMP/tests.txt" -Dmaven.test.failure.ignore=true > "$RUNNER_TEMP/log" 2>&1; echo "mvn=$?"
+          grep -aE 'Tests run:.*(Fail|Err)' "$RUNNER_TEMP/log" | tail -1
+          grep -aE '^\[ERROR\]   |BUILD|crashed' "$RUNNER_TEMP/log" | sort -u | cut -c1-300 | head -150
+          grep -aE 'Tests run:.*(QuestionMark)' "$RUNNER_TEMP/log" || true
