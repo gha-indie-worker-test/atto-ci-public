@@ -1,0 +1,201 @@
+// Calls of the C interface in an unusual order, and from several threads.
+//   order DATABASE          the library was built without a journal on several computers
+//   order DATABASE nodes    it was built with event_sourced_nodes_fixture.hpp, and opens that
+#include "EventSourcedHostV1.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#include <vector>
+
+extern "C" const char atto_event_sourced_program_v1[];
+extern "C" void atto_event_sourced_test_fail(std::int32_t count, std::int32_t hide);
+using Input = atto_event_sourced_bytes_v1;
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #x); std::abort(); } } while (0)
+
+static Input view(const std::string& of) { return {reinterpret_cast<const std::uint8_t*>(of.data()), static_cast<std::int64_t>(of.size())}; }
+static std::string said(atto_event_sourced_actor_v1* actor) {
+    atto_event_sourced_reply_v1_t reply;
+    atto_event_sourced_reply_v1(actor, &reply);
+    return std::to_string(reply.status) + " " + std::to_string(reply.version) + " " + std::string(reinterpret_cast<const char*>(reply.detail.data), static_cast<std::size_t>(reply.detail.length));
+}
+static std::string finish(atto_event_sourced_actor_v1* actor, std::int32_t more) {
+    for (; more; more = atto_event_sourced_next_v1(actor)) atto_event_sourced_work_v1(actor);
+    return said(actor);
+}
+
+using Transaction = atto_event_sourced_transaction_v1;
+/// Status, whether it is stored, the part and the detail.
+static std::string said(Transaction* all) {
+    atto_event_sourced_transaction_reply_v1_t reply;
+    atto_event_sourced_transaction_reply_v1(all, &reply);
+    return std::to_string(reply.status) + " " + std::to_string(reply.stored) + " " + std::to_string(reply.part) + " " +
+           std::string(reinterpret_cast<const char*>(reply.detail.data), static_cast<std::size_t>(reply.detail.length));
+}
+static std::int32_t start(Transaction* all, const std::string& operation, const std::string& one, const std::string& two) {
+    const Input commands[] = {view(one), view(two)};
+    return atto_event_sourced_transaction_commit_v1(all, view(operation), commands);
+}
+static std::string commit(Transaction* all, const std::string& operation, const std::string& one, const std::string& two) {
+    for (auto more = start(all, operation, one, two); more; more = atto_event_sourced_transaction_next_v1(all)) atto_event_sourced_transaction_work_v1(all);
+    return said(all);
+}
+
+/// Two actors, and a transaction that the host uses wrongly.
+static void transactions(atto_event_sourced_store_v1* store) {
+    const std::string deposit("\0\0\0\2\0\0\0\0\0\0\0\7", 12), withdraw("\0\0\0\3\0\0\0\0\0\0\0\1", 12);
+    char error[64];
+    atto_event_sourced_actor_v1* two[2];
+    const auto owners = [&](bool open) {
+        for (int i = 0; i < 2; ++i) {
+            two[i] = atto_event_sourced_actor_new_v1(store, atto_event_sourced_program_v1, view(i ? "right" : "left"), error);
+            if (open) CHECK(finish(two[i], atto_event_sourced_open_v1(two[i])).rfind("0 ", 0) == 0);
+        }
+        return atto_event_sourced_transaction_new_v1(two, 2);
+    };
+    const auto forget = [&](Transaction* all) {
+        if (all) atto_event_sourced_transaction_free_v1(all);
+        for (auto* actor : two) atto_event_sourced_actor_free_v1(actor);
+    };
+
+    auto* all = owners(false);
+    CHECK(said(all) == "6 0 -1 NOT_STARTED");
+    CHECK(atto_event_sourced_transaction_next_v1(all) == 0);
+    atto_event_sourced_transaction_work_v1(all);
+    CHECK(commit(all, "t", deposit, deposit) == "6 0 0 NOT_OPEN");
+    CHECK(finish(two[0], atto_event_sourced_open_v1(two[0])) == "0 0 ");
+    CHECK(commit(all, "t", deposit, deposit) == "6 0 1 NOT_OPEN");
+    CHECK(finish(two[1], atto_event_sourced_open_v1(two[1])) == "0 0 ");
+    CHECK(commit(all, "bad\n", deposit, deposit).rfind("3 0 0 INVALID_COMMAND", 0) == 0);
+
+    // Without the work there is no result, and doing it twice changes nothing.
+    CHECK(start(all, "t", deposit, deposit) == 1);
+    CHECK(atto_event_sourced_transaction_next_v1(all) == 1);
+    atto_event_sourced_transaction_work_v1(all);
+    atto_event_sourced_transaction_work_v1(all);
+    CHECK(atto_event_sourced_transaction_next_v1(all) == 0);
+    CHECK(atto_event_sourced_transaction_next_v1(all) == 0);
+    CHECK(said(all) == "0 1 -1 " && said(two[0]) == "0 2 " && said(two[1]) == "0 2 ");
+    // The same object can commit again, and the actors can work alone between.
+    CHECK(finish(two[0], atto_event_sourced_submit_v1(two[0], view("alone"), view(deposit))) == "0 3 ");
+    CHECK(commit(all, "u", withdraw, deposit) == "0 1 -1 ");
+    CHECK(commit(all, "u", withdraw, withdraw) == "2 0 0 OPERATION_CONFLICT");
+
+    // An actor that is used before the reply stops both, and nobody knows what is stored.
+    for (const bool worked : {false, true}) {
+        const std::string name = worked ? "broken-after" : "broken-before";
+        CHECK(start(all, name, deposit, deposit) == 1);
+        if (worked) atto_event_sourced_transaction_work_v1(all);
+        CHECK(finish(two[1], atto_event_sourced_submit_v1(two[1], view("x"), view(deposit))) == "6 0 NOT_FINISHED");
+        CHECK(said(all) == "5 0 -1 NOT_FINISHED" && atto_event_sourced_transaction_next_v1(all) == 0);
+        CHECK(finish(two[0], atto_event_sourced_submit_v1(two[0], view("x"), view(deposit))) == "6 0 NOT_FINISHED");
+        CHECK(commit(all, name, deposit, deposit) == "6 0 0 NOT_FINISHED");
+        forget(all);
+        all = owners(true);
+        CHECK(commit(all, name, deposit, deposit) == "0 1 -1 ");
+        atto_event_sourced_reply_v1_t reply;
+        atto_event_sourced_reply_v1(two[1], &reply);
+        CHECK((reply.duplicate != 0) == worked);
+    }
+    // So does freeing the transaction, or starting it again, or freeing one of the actors.
+    CHECK(start(all, "freed", deposit, deposit) == 1);
+    atto_event_sourced_transaction_free_v1(all);
+    CHECK(finish(two[0], atto_event_sourced_save_v1(two[0])) == "0 6 ");
+    CHECK(finish(two[0], atto_event_sourced_submit_v1(two[0], view("x"), view(deposit))) == "6 0 NOT_FINISHED");
+    forget(nullptr);
+    all = owners(true);
+    CHECK(start(all, "again", deposit, deposit) == 1);
+    CHECK(commit(all, "again", deposit, deposit) == "6 0 0 NOT_FINISHED");
+    forget(all);
+    all = owners(true);
+    CHECK(start(all, "gone", deposit, deposit) == 1);
+    atto_event_sourced_actor_free_v1(two[1]);
+    CHECK(said(all) == "5 0 -1 NOT_FINISHED");
+    CHECK(finish(two[0], atto_event_sourced_submit_v1(two[0], view("x"), view(deposit))) == "6 0 NOT_FINISHED");
+    atto_event_sourced_transaction_free_v1(all);
+    atto_event_sourced_actor_free_v1(two[0]);
+
+    // An actor that is released before the reply can still be released.
+    all = owners(true);
+    CHECK(start(all, "released", deposit, deposit) == 1);
+    CHECK(finish(two[0], atto_event_sourced_release_v1(two[0])) == "0 0 ");
+    CHECK(said(all) == "5 0 -1 NOT_FINISHED");
+    CHECK(commit(all, "released", deposit, deposit) == "6 0 0 CLOSED");
+    forget(all);
+    all = atto_event_sourced_transaction_new_v1(nullptr, 0);
+    CHECK(atto_event_sourced_transaction_commit_v1(all, view("none"), nullptr) == 0 && said(all) == "3 0 -1 INVALID_TRANSACTION");
+    atto_event_sourced_transaction_free_v1(all);
+}
+
+int main(int count, char** args) {
+    char error[64], why[512];
+    const bool nodes = count > 2;
+    const std::string file = args[1], tenant = "tenant-a", key = "account-42", bad = "a\nb", nothing;
+    const std::string deposit("\0\0\0\2\0\0\0\0\0\0\0\7", 12);
+    CHECK(!atto_event_sourced_store_open_v1(view("relative.db"), view(tenant), error) && error == std::string("INVALID_PATH"));
+    CHECK(!atto_event_sourced_store_open_v1(view(file), view(bad), error) && error == std::string("INVALID_NAME"));
+    CHECK(!atto_event_sourced_store_open_nodes_v1(view("no-such"), why));
+    // All of a long reason is there.
+    if (nodes) CHECK(std::string(why).rfind("JOURNAL_CONFIGURATION: no-such", 0) == 0 && std::string(why).find(" end") != std::string::npos);
+    else CHECK(why == std::string("NOT_BUILT_IN"));
+    auto* store = nodes ? atto_event_sourced_store_open_nodes_v1(view(file), why) : atto_event_sourced_store_open_v1(view(file), view(tenant), error);
+    CHECK(store);
+    CHECK(!atto_event_sourced_actor_new_v1(store, atto_event_sourced_program_v1, view(nothing), error) && error == std::string("INVALID_NAME"));
+    auto* actor = atto_event_sourced_actor_new_v1(store, atto_event_sourced_program_v1, view(key), error);
+    CHECK(actor);
+
+    // Nothing works before the start, and the start works once.
+    CHECK(said(actor) == "6 0 NOT_OPEN");
+    CHECK(atto_event_sourced_next_v1(actor) == 0);
+    atto_event_sourced_work_v1(actor);
+    CHECK(finish(actor, atto_event_sourced_submit_v1(actor, view("a"), view(deposit))) == "6 0 NOT_OPEN");
+    CHECK(finish(actor, atto_event_sourced_open_v1(actor)) == "0 0 ");
+    CHECK(finish(actor, atto_event_sourced_open_v1(actor)) == "6 0 ALREADY_OPEN");
+    CHECK(finish(actor, atto_event_sourced_submit_v1(actor, view("a"), view(nothing))).rfind("3 0 INVALID_COMMAND", 0) == 0);
+
+    // Without the work there is no result, and doing it twice changes nothing.
+    CHECK(atto_event_sourced_submit_v1(actor, view("a"), view(deposit)) == 1);
+    CHECK(atto_event_sourced_next_v1(actor) == 1);
+    atto_event_sourced_work_v1(actor);
+    atto_event_sourced_work_v1(actor);
+    CHECK(atto_event_sourced_next_v1(actor) == 0);
+    CHECK(said(actor) == "0 2 ");
+
+    // A second owner takes the actor over, and the first one finds out.
+    auto* second = atto_event_sourced_actor_new_v1(store, atto_event_sourced_program_v1, view(key), error);
+    CHECK(finish(second, atto_event_sourced_open_v1(second)) == "0 2 ");
+    CHECK(finish(actor, atto_event_sourced_submit_v1(actor, view("b"), view(deposit))).rfind("4 0 STALE_EPOCH", 0) == 0);
+
+    // An operation that was broken off can be stored or not, so this owner stops.
+    CHECK(atto_event_sourced_submit_v1(second, view("b"), view(deposit)) == 1);
+    atto_event_sourced_work_v1(second);
+    CHECK(finish(second, atto_event_sourced_submit_v1(second, view("c"), view(deposit))) == "6 0 NOT_FINISHED");
+    CHECK(finish(second, atto_event_sourced_release_v1(second)) == "0 0 ");
+    CHECK(finish(second, atto_event_sourced_release_v1(second)) == "6 0 CLOSED");
+    CHECK(finish(second, atto_event_sourced_submit_v1(second, view("c"), view(deposit))) == "6 0 CLOSED");
+    atto_event_sourced_actor_free_v1(second);
+    atto_event_sourced_actor_free_v1(actor);
+
+    auto* third = atto_event_sourced_actor_new_v1(store, atto_event_sourced_program_v1, view(key), error);
+    CHECK(finish(third, atto_event_sourced_open_v1(third)) == "0 3 ");
+    atto_event_sourced_store_renew_v1(store);
+    atto_event_sourced_actor_free_v1(third);
+
+    // Actors on different threads share the store.
+    std::vector<std::thread> threads;
+    for (const std::string name : {"one", "two", "three", "four"}) threads.emplace_back([&, name] {
+        char why[64];
+        auto* mine = atto_event_sourced_actor_new_v1(store, atto_event_sourced_program_v1, view(name), why);
+        CHECK(finish(mine, atto_event_sourced_open_v1(mine)) == "0 0 ");
+        for (int i = 0; i < 50; ++i)
+            CHECK(finish(mine, atto_event_sourced_submit_v1(mine, view("deposit-" + std::to_string(i)), view(deposit))) == "0 " + std::to_string(i + 2) + " ");
+        CHECK(finish(mine, atto_event_sourced_release_v1(mine)) == "0 0 ");
+        atto_event_sourced_actor_free_v1(mine);
+    });
+    for (std::thread& thread : threads) thread.join();
+    transactions(store);
+    atto_event_sourced_store_close_v1(store);
+    std::puts("ok");
+}
