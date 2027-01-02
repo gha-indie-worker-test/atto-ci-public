@@ -1,39 +1,45 @@
-name: public actor state is refused
+name: LLVM state block, type first 95f8f9faa
 on: push
 permissions: { contents: read }
 jobs:
-  llvm:
+  actors:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: cc138ad28ac5af39e375bf65e30702414211d530, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 95f8f9faad1c61a7ff5d3a43cccbf3903e8d20f7, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential clang lld llvm-dev cmake ninja-build python3
+      - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build build --target oreslang-llvmc --parallel 4 | tail -1
       - run: |
-          rustup toolchain install 1.85.1 --profile minimal && rustup default 1.85.1
-          cargo fetch; cargo fetch --manifest-path frontend/Cargo.toml
-          cargo test --manifest-path frontend/Cargo.toml --test actor_handle_state
-          bash ci/test_native_actors.sh
+          python3 -I tests/source_actor_e2e.py --compiler ./build/oreslang-llvmc --clang clang --root . | tail -3
+          python3 -I tests/source_actor_e2e.py --compiler ./build/oreslang-llvmc --clang clang --root . --sanitize | tail -3
+          build/oreslang-llvmc fixtures/m4/shared_actor_counter_v2.atto > m4.ll && head -2 m4.ll
+        shell: bash
       - if: always()
-        run: python3 -m unittest discover -s tests -p 'test_llvm_*receipt.py' -v
-  rs:
+        run: ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang CXX=clang++ scripts/test-atto-actor-interface-v1.sh | tail -5
+        shell: bash
+  nominal:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { RUST_MIN_STACK: '16777216' }
+    timeout-minutes: 90
+    env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0 }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.rs, ref: 8c095aca6142936e8ff2d533225edfc31c980d5b, persist-credentials: false }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: { node-version: 24 }
+        with: { repository: atto-lang/atto-source.llvm, ref: 95f8f9faad1c61a7ff5d3a43cccbf3903e8d20f7, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm-dev libsqlite3-dev zlib1g-dev libssl-dev
+      - run: cargo test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml 2>&1 | grep -E 'test result|FAILED|^error' | sort | uniq -c; exit ${PIPESTATUS[0]}
+        shell: bash {0}
+  tenant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 95f8f9faad1c61a7ff5d3a43cccbf3903e8d20f7, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm-dev cmake ninja-build libsqlite3-dev zlib1g-dev libssl-dev wabt python3
+      - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build build --target oreslang-llvmc --parallel 4 | tail -1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: f22335bdd0f905481ec64e2ab9ec3c635e3beb9c, path: build/rs, persist-credentials: false }
       - run: |
-          rustup target add wasm32-unknown-unknown
-          cargo build --locked --release --bin attoc
-          cargo rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib -- -C link-arg=--max-memory=67108864
-          ATTOC="$PWD/target/release/attoc" node tests/conformance.mjs > "$RUNNER_TEMP/log" 2>&1 || { tail -40 "$RUNNER_TEMP/log"; exit 1; }
-          tail -3 "$RUNNER_TEMP/log"; grep -n '1109-actor-public-state' "$RUNNER_TEMP/log" || true
-      - if: always()
-        name: The LLVM adapter refuses it for the same reason
-        run: |
-          rustup toolchain install 1.85.1 --profile minimal
-          cargo +1.85.1 build --release --manifest-path experimental/llvm-aot/Cargo.toml --target-dir "$RUNNER_TEMP/a"
-          C=$(find "$RUNNER_TEMP/a/release" -maxdepth 1 -type f -perm -u+x | head -1); echo "$C"
-          ! "$C" experimental/llvm-aot/fixtures/201-target-public-sealed-state.atto -o "$RUNNER_TEMP/x.ll" --emit-llvm > "$RUNNER_TEMP/out" 2>&1; cat "$RUNNER_TEMP/out"; grep -F 'actor state is never public' "$RUNNER_TEMP/out"; test ! -e "$RUNNER_TEMP/x.ll"
+          cargo build --locked --release --manifest-path build/rs/nominal/wasm/Cargo.toml
+          cmake -S tests/tenant-vm -B build/core -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_ATTO_COMPILER="$PWD/build/oreslang-llvmc" -DTENANT_VM_TYPED_COMPILER="$PWD/build/rs/nominal/wasm/target/release/atto-nominal-wasm" -DTENANT_VM_REQUIRE_TLS=ON
+          cmake --build build/core -j 4 2>&1 | tail -30
+          ctest --test-dir build/core --no-tests=error --output-on-failure
