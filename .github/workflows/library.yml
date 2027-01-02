@@ -1,7 +1,10 @@
-name: "llvm: shared library"
+name: "cranelift: shared library"
 on:
   push:
-    branches: ["mirror/llvm-library-20270102"]
+    branches: ["mirror/cranelift-library-20270102"]
+concurrency:
+  group: cranelift-library
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -10,19 +13,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 71fdd992b09f2e9f4a8bb467d47e8486b7a5d91b, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: 1f2b7652f70a5e36c05a50a444b9e59e579e2f18, path: cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 5ed9850d7a9a6990f930b7ef62e5029701243ab1, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: 214b4c1c4f1f46029dc3300b3f615cda6ebac410, path: common, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 682e0a662dca6a8e98787c9dd6280bb2b9c88262, path: native, persist-credentials: false }
       - name: Guests
         run: |
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | grep -E "^error|Finished" -A6
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/objects"
+          (cd cranelift && cargo build --locked --bin orescranelift 2>&1 | grep -E "^error|Finished" -A6)
           cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests" 2>&1 | tail -1
-          compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/llvm/scripts/compile-nominal-aot.sh $PWD/llvm/nominal-compiler/target/release/atto-llvm"
+          compiler="env ATTO_NATIVE_RUNTIME=$PWD/native/src/main/cpp/oreslang/runtime sh $PWD/cranelift/scripts/compile-nominal-aot.sh $PWD/cranelift/target/debug/orescranelift"
           cd common
-          "$RUNNER_TEMP/guests/release/atto-guests" run --backend llvm-nominal --compiler "$compiler" --revision 71fdd992b09f2e9f4a8bb467d47e8486b7a5d91b --jobs 4 --timeout 120 --out "$RUNNER_TEMP/r.tsv" | tail -3 || true
+          "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "$compiler" --revision 1f2b7652f70a5e36c05a50a444b9e59e579e2f18 --jobs 4 --timeout 120 --out "$RUNNER_TEMP/r.tsv" | tail -3 || true
           echo "GUESTS $(awk -F'\t' '!/^#/{print $2}' "$RUNNER_TEMP/r.tsv" | sort | uniq -c | tr '\n' ' ')"
           awk -F'\t' '!/^#/&&$2!="pass"{print "GUESTS",$1,$2,substr($3,1,140)}' "$RUNNER_TEMP/r.tsv"
-          "$RUNNER_TEMP/guests/release/atto-guests" gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results "$RUNNER_TEMP/r.tsv"
+          "$RUNNER_TEMP/guests/release/atto-guests" gate --baseline contracts/stdlib-guests-v1/results/cranelift.tsv --results "$RUNNER_TEMP/r.tsv"
