@@ -1,109 +1,83 @@
 ---
-name: 'rs: suite, guests, size, node'
+name: 'llvm split: ctest, nominal, guests, node'
 'on':
   push:
     branches:
-    - mirror/rs-pin-0102e
+    - mirror/llvm-pin-0102e
 concurrency:
-  group: rs-pin-0102e
+  group: llvm-pin-0102e
   cancel-in-progress: true
 permissions:
   contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  suite:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         side:
-        - 75cd30d9b1019600760145f462880a6a2ac433f7
+        - 960c684ebcb3a8d9bb8ccecced5fa99279fc45a9
+        - b18a087f4a4db7922c55f90aa17c018b859d3cee
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: "${{ matrix.side }}"
+        persist-credentials: false
+    - run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq build-essential cmake clang llvm-dev python3 libsqlite3-dev zlib1g-dev zstd >/dev/null
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        cmake --build build --parallel 4
+        tar --zstd -cf build.tar.zst build
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: build-${{ matrix.side }}
+        path: build.tar.zst
+        compression-level: 0
+        retention-days: 1
+  ctest:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 960c684ebcb3a8d9bb8ccecced5fa99279fc45a9
+        - b18a087f4a4db7922c55f90aa17c018b859d3cee
         shard:
-        - 0
         - 1
         - 2
         - 3
+        - 4
+        - 5
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.rs
+        repository: atto-lang/atto-source.llvm
         ref: "${{ matrix.side }}"
-        fetch-depth: 0
         persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        node-version: '24'
-    - env:
-        CARGO_PROFILE_DEV_DEBUG: 0
-        CARGO_PROFILE_TEST_DEBUG: 0
-      run: |
-        set +e -uo pipefail
-        rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup component add clippy --toolchain 1.85.1 && rustup default 1.85.1
-        args=""; i=0
-        for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 4)) = "${{ matrix.shard }}" ]; then args="$args --test $t"; fi; i=$((i+1)); done
-        if [ "${{ matrix.shard }}" = 0 ]; then args="$args --lib --bins"; fi
-        cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
-        grep -E '^error' log.txt | head -20
-        echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6}} END {print p" passed "f" failed"}') rc=$rc"
-        grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
-        if [ "${{ matrix.shard }}" = 1 ]; then cargo clippy --locked --all-targets -- -D warnings > clippy.txt 2>&1; echo "TOTAL clippy rc=$?"; grep -E '^error' clippy.txt | sort | uniq -c | sed 's/^/FAILURE clippy /' | head; fi
-        grep -q '^test result' log.txt
-  rest:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        side:
-        - 75cd30d9b1019600760145f462880a6a2ac433f7
-        - a60db05a27ceaf29301955455ff3983d6edd81c5
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-source.rs
-        ref: "${{ matrix.side }}"
-        path: rs
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-common-source
-        ref: 18d69811d43b0f72f78cf7c0f0ca94c05df2d62b
-        path: common
-        persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-    - name: Guests
-      run: |
-        set -euo pipefail
-        rustup toolchain install stable --profile minimal
-        cargo +stable build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-        rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.85.1
-        (cd rs && cargo build --locked --release --bin attoc)
-        cd common
-        for library in staged built-in; do
-          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend rs --compiler "$GITHUB_WORKSPACE/rs/target/release/attoc" --runner "node tools/atto-guests/wasm-main.mjs" --revision "${{ matrix.side }}" --jobs 4 --timeout 60 --out "$RUNNER_TEMP/$library.tsv" 2>&1 | tail -1 | sed "s/^/GUESTS $library /" || true
-        done
-    - name: Libraries and Node
-      if: always()
-      working-directory: rs
-      run: |
+        name: build-${{ matrix.side }}
+    - run: |
+        sudo apt-get update -q && sudo apt-get install -yq build-essential cmake clang llvm-dev python3 libsqlite3-dev zlib1g-dev zstd >/dev/null
+        tar --zstd -xf build.tar.zst && rm build.tar.zst
         set +e
-        node tests/atto_libraries.mjs target/release/attoc | tail -1 | sed 's/^/TOTAL /'
-        node --test tests/*.test.mjs > log.txt 2>&1
-        grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
-        grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
-        test -s log.txt
-    - name: Size and browser
+        ctest --test-dir build -I ${{ matrix.shard }},,5 --timeout 300 --parallel 3 --output-on-failure > log.txt 2>&1
+        grep -E 'tests passed|tests failed' log.txt | sed 's/^/TOTAL /'
+        sed -n '/The following tests FAILED/,$p' log.txt | grep -E '^[[:space:]]+[0-9]+ - ' | sed 's/^/FAILURE /'
+        grep -q 'tests passed' log.txt
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       if: always()
-      working-directory: rs
-      run: |
-        set +e
-        cargo fetch --locked
-        bash ci/verify-rust-browser-wasm.sh > size.txt 2>&1; echo "TOTAL browser rc=$?"
-        grep -E 'COMPILER_SIZE|^PASS|^(#|ℹ) (pass|fail) ' size.txt | sed 's/^/TOTAL /'
-        tail -4 size.txt | cut -c1-300
+      with:
+        name: ctest-${{ matrix.side }}-${{ matrix.shard }}
+        path: log.txt
   nominal:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -111,27 +85,119 @@ jobs:
       fail-fast: false
       matrix:
         side:
-        - 75cd30d9b1019600760145f462880a6a2ac433f7
-        - a60db05a27ceaf29301955455ff3983d6edd81c5
+        - 960c684ebcb3a8d9bb8ccecced5fa99279fc45a9
+        - b18a087f4a4db7922c55f90aa17c018b859d3cee
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.rs
+        repository: atto-lang/atto-source.llvm
+        ref: "${{ matrix.side }}"
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
+        rustup toolchain install 1.97.0 --profile minimal
+        set +e
+        python3 frontend/nominal_shared/tools/check_upstream_delta.py 2>&1 | sed 's/^/TOTAL delta: /'
+        python3 tests/test_nominal_upstream_delta.py 2>&1 | tail -3 | sed 's/^/TOTAL delta test: /'
+        for crate in frontend/nominal_shared nominal-compiler; do
+          cargo +1.97.0 test --locked --no-fail-fast --manifest-path $crate/Cargo.toml > log.txt 2>&1; rc=$?
+          grep -E '^error' log.txt | head
+          echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
+          grep -E '^test .* FAILED$' log.txt | sed 's/^/FAILURE /'
+          sed -n '/^failures:/,/^test result/p' log.txt | cut -c1-400 | head -80
+        done
+        python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm > http.txt 2>&1; echo "TOTAL http faults rc=$?"; tail -3 http.txt
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: 960c684ebcb3a8d9bb8ccecced5fa99279fc45a9
+        path: llvm
+        persist-credentials: false
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-common-source
+        ref: 18d69811d43b0f72f78cf7c0f0ca94c05df2d62b
+        path: common
+        persist-credentials: false
+    - run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
+        rustup toolchain install 1.97.0 --profile minimal
+        (cd llvm && cargo +1.97.0 build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm)
+        cargo +1.97.0 build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+        compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/llvm/scripts/compile-nominal-aot.sh $PWD/llvm/nominal-compiler/target/release/atto-llvm"
+        cd common
+        for library in staged built-in; do
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "$compiler" --revision "960c684ebcb3a8d9bb8ccecced5fa99279fc45a9" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
+        done
+        test -s "$RUNNER_TEMP/built-in.tsv"
+        cp "$RUNNER_TEMP/"*.tsv ..
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: guests
+        path: "*.tsv"
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 960c684ebcb3a8d9bb8ccecced5fa99279fc45a9
+        - b18a087f4a4db7922c55f90aa17c018b859d3cee
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
         ref: "${{ matrix.side }}"
         fetch-depth: 0
         persist-credentials: false
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: '24'
+    - run: |
+        sudo apt-get update -q && sudo apt-get install -yq clang llvm-dev >/dev/null
+        set +e
+        node --test tests/*.test.mjs > log.txt 2>&1
+        grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
+        grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
+        test -s log.txt
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize:
+        - '0'
+        - '1'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: 960c684ebcb3a8d9bb8ccecced5fa99279fc45a9
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
     - env:
-        CARGO_PROFILE_DEV_DEBUG: 0
-        CARGO_PROFILE_TEST_DEBUG: 0
+        SANITIZE: "${{ matrix.sanitize }}"
+        ATTO_ACTOR_BOUNDARY: '1'
       run: |
-        set +e -uo pipefail
-        rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.99.1
-        for crate in nominal/frontend/nominal_shared nominal/wasm nominal/attoassembly; do
-          (cd $crate && cargo test --locked --no-fail-fast) > log.txt 2>&1; rc=$?
-          grep -E '^error' log.txt | head -5
-          echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
-          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /'
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq clang lld libsqlite3-dev zlib1g-dev >/dev/null
+        cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+        A=nominal-compiler/target/release/atto-llvm
+        set +e
+        for t in loop_rounds_v1 general_actor_mailbox_v1 general_actor_heap_v1 general_actor_capacity_v1 actor_retirement_v1 actor_boundary_v1; do
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/$t.mjs --compiler $A --sanitize $SANITIZE > log.txt 2>&1; rc=$?
+          echo "TOTAL $t rc=$rc $(tail -1 log.txt | cut -c1-200)"; [ $rc = 0 ] || tail -40 log.txt
         done
+        scripts/test-native-threads.sh $A "$RUNNER_TEMP/threads" > log.txt 2>&1; echo "TOTAL threads rc=$? $(tail -1 log.txt)"
+        scripts/test-native-programs.sh $A "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 enum-actors-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 > log.txt 2>&1; echo "TOTAL programs rc=$? $(tail -1 log.txt)"; grep -A12 '^FAIL' log.txt | head -60
