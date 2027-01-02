@@ -1,0 +1,40 @@
+// LLVM/native Atto telemetry data-policy candidate.
+// Keep real-time actor turns allocation-free: native runtime owns fixed rings,
+// span tokens, clocking, W3C wire parsing and all exporter access.
+// Values below are snapshots only, never ambient authority.
+// The sampling, header and probe rules are shared: import `std/telemetry`.
+define module Telemetry as
+  // Two signed 64-bit limbs encode a 128-bit opaque W3C trace ID.
+  // This guest-constructible snapshot is NOT a trusted SpanContext.
+  pub define class SpanSnapshot as
+    pub val int trace_id_high;
+    pub val int trace_id_low;
+    pub val int span_id;
+    pub val int parent_span_id;
+    pub val int operation_id;
+    pub val int code_generation;
+    pub val int trace_flags;
+    pub val int span_kind;
+    pub val int start_ns;
+    pub val int end_ns;
+    pub val int status_code;
+  end
+
+  // Fixed-capacity, single-owner collector admission. All comparisons are
+  // subtraction-free so 64-bit signed overflow cannot enable an overfill.
+  pub fnc ring_admissible(int count, int capacity, int required_bytes, int free_bytes): bool {
+    if capacity < 1 || count < 0 || count >= capacity then return false; fi
+    if required_bytes < 0 || free_bytes < 0 then return false; fi
+    return required_bytes <= free_bytes;
+  }
+
+  pub fnc snapshot(int high, int low, int span_id, int parent_id,
+                   int operation_id, int generation, int flags, int kind,
+                   int start_ns, int end_ns, int status_code): SpanSnapshot {
+    // No implicit sanitization. The runtime must validate all provenance,
+    // boundary and range constraints before exporting a snapshot.
+    return new SpanSnapshot(high, low, span_id, parent_id, operation_id,
+                            generation, flags, kind, start_ns, end_ns,
+                            status_code);
+  }
+end
