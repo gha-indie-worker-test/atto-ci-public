@@ -1,0 +1,18 @@
+name: widths 1d189ff0
+on: {push: {branches: ["mirror/widths-1d189ff0"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.cranelift", SHA: "1d189ff08312712bbce3f45c148ef812f66b58a6"}
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {part: [lib, nominal]}}
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q . && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.cranelift.git 1d189ff08312712bbce3f45c148ef812f66b58a6 && git checkout -q 1d189ff08312712bbce3f45c148ef812f66b58a6
+          git init -q ../llvm && git -C ../llvm fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm.git 80b4fd61b0509d8fc1ada35c1f12869eca7e4b42 && git -C ../llvm checkout -q 80b4fd61b0509d8fc1ada35c1f12869eca7e4b42
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld libsqlite3-dev
+          export CC=clang
+          if [ ${{ matrix.part }} = nominal ]; then cargo test --locked --no-fail-fast $(ls tests | sed -n 's/^\(nominal_.*\)\.rs$/--test \1/p'); exit; fi
+          cargo fmt --check; cargo clippy --locked --all-targets -- -D warnings || echo "::warning::clippy"; cargo test --locked --no-fail-fast --lib --bins
