@@ -1,0 +1,18 @@
+name: net only actors
+on: push
+permissions: { contents: read }
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { test: [general-actor-upgrade] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: 8c06bde67e340fa2b44bbe2e3450cb71f4b5bb12, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: e33a65a704f20639cd5a8dafc678f237299e8f95, path: _deploy, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: |
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          ATTO_DEPLOY="$RUNNER_TEMP/deploy/debug/atto-deploy" ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" bash ci/test-${{ matrix.test }}.sh
