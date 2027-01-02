@@ -1,0 +1,30 @@
+name: staterefs b52c03a7
+on: {push: {branches: ["mirror/staterefs-b52c03a7"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.rs", SHA: "b52c03a7f68478a901924634648a8c3b4878ed18"}
+jobs:
+  test:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], part: [lint, faults, random, refusals, texts, tenant_vm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Fetch the exact commits
+        run: |
+          get() { git init -q $3 && git -C $3 fetch -q --depth 1 https://github.com/atto-lang/$1.git $2 && git -C $3 checkout -q FETCH_HEAD; test "$(git -C $3 rev-parse HEAD)" = $2; }
+          get atto-source.rs $SHA rs; get atto-source.llvm 1e0d6e03525b137d70c1904a8e5541f49bfb3d2a runtime
+          rustup toolchain install 1.99.1 --profile minimal --component clippy,rustfmt
+      - if: matrix.part == 'lint'
+        run: cd rs/nominal/attoassembly && cargo +1.99.1 fmt --check && cargo +1.99.1 clippy --locked --all-targets -- -D warnings && cargo +1.99.1 test --locked --bins --lib
+      - if: matrix.part != 'lint'
+        run: cd rs/nominal/attoassembly && ATTO_LLVM_SOURCE=$PWD/../../../runtime cargo +1.99.1 test --locked --test ${{ matrix.part }} -- --include-ignored --nocapture
+  wasm:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q rs && git -C rs fetch -q --depth 1 https://github.com/atto-lang/atto-source.rs.git $SHA && git -C rs checkout -q FETCH_HEAD; test "$(git -C rs rev-parse HEAD)" = $SHA
+          rustup toolchain install 1.99.1 --profile minimal --component clippy
+          (cd rs/nominal/frontend/nominal_shared && cargo +1.99.1 test --locked --lib)
+          cd rs/nominal/wasm && cargo +1.99.1 clippy --locked --all-targets -- -D warnings && cargo +1.99.1 test --locked --no-fail-fast
