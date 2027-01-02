@@ -1,43 +1,61 @@
 ---
-name: 'rs: suite, guests, size, node'
+name: 'cranelift split: full suite, guests, actors'
 'on':
   push:
     branches:
-    - mirror/t-rs
+    - mirror/t-cranelift
 concurrency:
-  group: t-rs
+  group: t-cranelift
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  nominal:
+  library:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        side:
-        - 05f665f7ac9ad24c48abe86d83ed0e4c40840d61
-        - 88c95cd8f76b7faade5cc113f5a02d20df9e7be0
+        merge:
+        - ''
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.rs
-        ref: "${{ matrix.side }}"
+        repository: atto-lang/atto-source.cranelift
+        ref: 5f99c027e7cd8bacf4f48089401bb843816a833d
+        path: cranelift
         fetch-depth: 0
         persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        node-version: '24'
-    - env:
-        CARGO_PROFILE_DEV_DEBUG: 0
-        CARGO_PROFILE_TEST_DEBUG: 0
+        repository: atto-lang/atto-source.llvm
+        ref: a7e9d9c32cdf49abd165314c0d69f25710162312
+        path: llvm
+        persist-credentials: false
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-common-source
+        ref: cdff273a9a85254bab2b2a8372ab320e6e33cf37
+        path: common
+        persist-credentials: false
+    - name: Build
       run: |
-        set +e -uo pipefail
-        rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.99.1
-        for crate in nominal/frontend/nominal_shared nominal/wasm nominal/attoassembly; do
-          (cd $crate && cargo test --locked --no-fail-fast) > log.txt 2>&1; rc=$?
-          grep -E '^error' log.txt | head -5
-          echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
-          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /'
+        set -euo pipefail
+        rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+        if [ -n "${{ matrix.merge }}" ]; then
+          git -C cranelift -c user.name=ci -c user.email=ci@example.invalid merge --no-edit "${{ matrix.merge }}"
+        fi
+        (cd cranelift && cargo build --locked --release)
+        cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+        echo "ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime" >> "$GITHUB_ENV"
+        echo "COMPILER=$PWD/cranelift/target/release/orescranelift" >> "$GITHUB_ENV"
+        echo "BUILDER=$(find "$PWD/llvm" -name build-native-source-cli.sh | head -1)" >> "$GITHUB_ENV"
+        echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
+    - name: Library guests
+      if: always()
+      run: |
+        for library in staged built-in; do
+          (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $COMPILER" --revision local --timeout 120 --out "$RUNNER_TEMP/$library.tsv" --jobs 4) > guests.log 2>&1
+          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
         done
+        test -s "$RUNNER_TEMP/built-in.tsv"
