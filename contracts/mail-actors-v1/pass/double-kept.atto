@@ -1,0 +1,74 @@
+// Doubles keep their exact bits on every way through an actor: as the message
+// itself, in locals that are saved while a receive waits, in state that a
+// failed turn puts back, in columns, and in a list of targets.
+define inverted class Body as
+  pub let double x;
+  pub val double v;
+  pub constructor(double x, double v) { self.x = x; self.v = v; }
+  pub step(double dt): void { self.x = self.x + self.v * dt; return; }
+end
+define enum Reading { Gone, At { place: String, degrees: double } }
+define actor Printer receives String as
+  receive(ActorMail<String> mail): void { stdio.println(mail.value); return; }
+end
+define actor Waiter receives double as
+  val ActorRef<Printer> printer;
+  init(ActorRef<Printer> printer): void using state.write {
+    self.handle_state(critical-write |s| -> { set s.printer <- printer; });
+  }
+  susp receive(ActorMail<double> mail): void using state.read {
+    val double x = mail.value;
+    val out = self.handle_state(critical-read |s| -> s.printer);
+    val reading = Reading.At { place: "hall", degrees: x / 4 };
+    val Option<double> maybe = x > 1 ? Some(x * 2) : None;
+    let double sum = 0.0;
+    for (let int i = 1; i <= 4; i++) { await process.sleep_async(1); set sum <- sum + x / i; }
+    val double kept = match reading over on Reading.At { place, degrees } -> degrees, on Reading.Gone -> 0.0 end;
+    out.send("kept " + to_string(x) + " " + to_string(sum) + " " + to_string(kept) + " " + to_string(maybe.unwrap_or(-0.0)));
+  }
+end
+define actor World receives int as
+  let double last = -0.0;
+  let Array<double> seen = new Array<double>();
+  let InvertedArray<Body> bodies = new InvertedArray<Body>();
+  val ActorRef<Printer> printer;
+  init(ActorRef<Printer> printer): void using state.write {
+    self.handle_state(critical-write |s| -> { set s.printer <- printer; });
+  }
+  receive(ActorMail<int> mail): void using state.read, state.write {
+    val int n = mail.value;
+    self.handle_state(critical-write |s| -> {
+      s.seen.add(n / 8); s.bodies.push(new Body(0.5, n / 4));
+      for (borrow! mut b of s.bodies) { b.step(0.1); }
+    });
+    if n eq 2 do
+      self.handle_state(critical-write |s| -> { s.last = 1 / 0; s.seen[0] = 0 / 0; s.bodies[0].x = -1.5; });
+      panic! new Error("two");
+    fi
+    val text = self.handle_state(critical-read |s| -> {
+      let double sum = 0.0; let double far = 0.0;
+      for (const x of s.seen) { set sum <- sum + x; }
+      for (const b of s.bodies) { set far <- far + b.x; }
+      return to_string(s.last) + " " + to_string(sum) + " " + to_string(far);
+    });
+    self.handle_state(critical-write |s| -> { s.last = n / 3; });
+    val out = self.handle_state(critical-read |s| -> s.printer);
+    out.send(text);
+  }
+end
+define actor Fan receives double as
+  val ActorTargets<double> targets;
+  init(ActorTargets<double> list): void using state.write { self.handle_state(critical-write |s| -> { s.targets = list; }); }
+  receive(ActorMail<double> mail): void using state.read { if self.targets.broadcast(mail.value * 2).admitted_count neq 2 do panic! new Error("refused"); fi }
+end
+pub fnc main(): Result<int, TargetsError> {
+  val p = spawn Printer();
+  val a = spawn Waiter(p); val b = spawn Waiter(p);
+  a.send(2.5); a.send(-0.0); b.send(1 / 0);
+  val list = ActorTargets<double>.builder(2);
+  list.add(a); list.add(b);
+  val fan = spawn Fan(list.build()?); fan.send(0.1);
+  val w = spawn World(p);
+  w.send(1); w.send(2); w.send(3);
+  return Ok(0);
+}

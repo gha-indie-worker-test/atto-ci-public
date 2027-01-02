@@ -1,0 +1,16 @@
+// expect: NET_NOMINAL_MOVED: root: `mail.value` has already moved
+define class Parcel as
+  pub let int value = 1;
+end
+fnc keep(rebind Parcel p): int { return p.value; }
+define actor Sink as
+  receive(ActorMail<Parcel> mail): void {
+    val int first = keep(take! mail.value);
+    val int second = keep(take! mail.value);
+  }
+end
+pub susp fnc main(): int {
+  val sink = await spawn Sink();
+  sink.send(new Parcel());
+  return 0;
+}
