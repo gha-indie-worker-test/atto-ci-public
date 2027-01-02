@@ -1,0 +1,41 @@
+name: llvm runtime digest
+on: push
+permissions: { contents: read }
+env: { HEAD_COMMIT: 1f33b5d4e24942ba5b32c82ebe170ceae09732ea }
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 1f33b5d4e24942ba5b32c82ebe170ceae09732ea, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: f83bc7f1c8c06377fa1e7043aaf1123ab4109a43, path: _deploy, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --locked -p atto-deploy --bin atto-deploy --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+      - name: Deploy to live actors
+        run: node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" --compiler nominal-compiler/target/release/atto-llvm --carriers 1,4 --rounds 1 --sanitize ${{ matrix.sanitize }}
+      - name: The HTTP server says it too
+        if: matrix.sanitize == '0'
+        run: |
+          set -euo pipefail
+          nominal-compiler/target/release/atto-llvm --emit-nominal-llvm-v1 tests/fixtures/http_actor_upgrade_v1.atto -o "$RUNNER_TEMP/h.ll"
+          clang -Wno-override-module -O2 -fPIC -c "$RUNNER_TEMP/h.ll" -o "$RUNNER_TEMP/h.o"
+          ATTO_ACTOR_UPGRADE=1 bash scripts/build-native-source-http.sh "$RUNNER_TEMP/h.o" "$RUNNER_TEMP/h"
+          mkdir -m 700 "$RUNNER_TEMP/s"
+          "$RUNNER_TEMP/h/native-http-server" 0 256 4 "--actor-control-socket=$RUNNER_TEMP/s/ctl" & pid=$!
+          for i in $(seq 50); do [ -S "$RUNNER_TEMP/s/ctl" ] && break; sleep 0.1; done
+          code=$(scripts/runtime-code.sh http)
+          deploy="$RUNNER_TEMP/deploy/debug/atto-deploy"
+          "$deploy" inspect --socket "$RUNNER_TEMP/s/ctl" | grep -Fx "$(printf 'runtime_code\t%s' "$code")"
+          "$deploy" inspect --socket "$RUNNER_TEMP/s/ctl" --summary | tee "$RUNNER_TEMP/sum"
+          grep -F "$(printf 'same\truntime\t%s' "$(printf %s "$code" | cut -c1-12)")" "$RUNNER_TEMP/sum"
+          kill "$pid"
