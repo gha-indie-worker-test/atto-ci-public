@@ -1,0 +1,35 @@
+// exit: 42
+// The rule holds at every depth, and for a parameter that the caller gives away.
+define class P as pub val int v; end
+define interface Sized as size(): int; end
+define class Q implements Sized as
+  pub val int n;
+  pub size(): int { return self.n; }
+end
+fnc deep(): Result<Option<P>, String> { val p = new P(1); return Ok(Some(p)); }
+fnc grouped(): Option<P> { val p = new P(2); return (Some((p))); }
+fnc given(rebind P p): Option<P> { return Some(p); }
+fnc either(bool a, rebind P p, rebind P q): Option<P> { return a ? Some(p) : Some(q); }
+fnc inside(bool a, rebind P p, rebind P q): Option<P> { return Some(a ? p : q); }
+fnc chain(int n): P {
+  val p = new P(3); val q = new P(4);
+  return if n eq 1 then p elif n eq 2 then q else new P(5) fi;
+}
+fnc late(bool a): Option<P> { val p = new P(6); if a { return Some(p); } return Some(new P(p.v + 1)); }
+fnc wrap<T>(rebind T made): Option<T> { return Some(made); }
+fnc shape(): Sized { val q = new Q(8); return q; }
+fnc list(): Result<Array<int>, String> { val a = Array.of(1, 2, 3); return Ok(a); }
+fnc read(Option<P> made): int { match made over on Some(p) -> { return p.v; } on None -> { return 1000; } end }
+pub fnc main(): int {
+  val a = deep(); if a.is_err() { return 1; }
+  val b = grouped(); val p = new P(20); val c = given(take! p);
+  val x = new P(30); val y = new P(31); val d = either(true, take! x, take! y);
+  val m = new P(40); val n = new P(41); val e = inside(false, take! m, take! n);
+  val f = chain(1); val g = chain(2); val h = chain(3);
+  val i = late(true); val j = late(false);
+  val k = new P(9); val l = wrap<P>(take! k); val number = wrap<int>(5);
+  val s = shape(); val t = list(); if t.is_err() { return 2; }
+  val sum = read(b) + read(c) + read(d) + read(e) + f.v + g.v + h.v + read(i) + read(j) + read(l) + s.size();
+  if sum != 2 + 20 + 30 + 41 + 3 + 4 + 5 + 6 + 7 + 9 + 8 { return 3; }
+  return 42;
+}

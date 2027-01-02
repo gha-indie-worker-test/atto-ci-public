@@ -1,0 +1,65 @@
+// Objects that a receive makes and keeps across waits: classes, Option, Result
+// and arrays, also inside each other. All of them are changed after a wait.
+define enum Level { Low, High { by: int } }
+define class Point as
+  pub let mut int x;
+  pub let mut int y;
+  pub move(mut self)(int by): void { self.x = self.x + by; self.y = self.y - by; }
+end
+define class Job as
+  pub let mut int id;
+  pub val String name;
+  pub val Level level;
+  pub let mut Point at;
+  pub let mut Array<int> seen;
+end
+susp fnc later(int n): int { await process.sleep_async(2); return n; }
+fnc half(int n): Option<int> { return n eq 1 ? None : Some(n * 5); }
+fnc check(int n): Result<Point, String> {
+  if (n eq 1) { return Err("no 1"); }
+  return Ok(new Point(n, n));
+}
+// The caller lends its object to the call it waits for and still owns it.
+susp fnc show(Job job): String {
+  val int id = job.id;
+  await process.sleep_async(2);
+  return to_string(id) + job.name + to_string(job.seen.size);
+}
+susp fnc lend(int n): String {
+  let mut Job job = new Job(n, "lent", Level.Low, new Point(0, 0), Array.of(1, 2, 3));
+  val String shown = await show(job);
+  await process.sleep_async(1);
+  return shown + job.name;
+}
+define serial actor Worker as
+  susp receive(ActorMail<int> mail): void {
+    val int n = mail.value;
+    let mut Job job = new Job(n, "é" + to_string(n), Level.High { by: n }, new Point(1, 2), new Array<int>());
+    let mut Array<Point> points = new Array<Point>();
+    for (let i = 0; i < 3; i++) {
+      job.seen.add(i * n);
+      job.at.move(i);
+      points.add(new Point(i, n));
+      await process.sleep_async(1);
+    }
+    val String shown = await lend(n);
+    set job.id <- await later(job.id + 10);
+    val String level = match job.level over on Low -> "low", on High { by } -> "high" + to_string(by) end;
+    stdio.println(shown + ":" + to_string(job.id) + level + to_string(job.at.x) + "," + to_string(job.at.y) + "," +
+      to_string(job.seen.size) + "," + to_string(points.size));
+    val Option<int> maybe = half(n);
+    val Result<Point, String> checked = check(n);
+    val Job moved = take! job;
+    await process.sleep_async(1);
+    val int found = maybe.unwrap_or(-1);
+    do match checked over
+      on Ok(point) -> { await process.sleep_async(1); stdio.println("ok " + to_string(point.x) + " " + to_string(found) + moved.name); }
+      on Err(why) -> { await process.sleep_async(1); stdio.println(why + " " + to_string(found) + moved.name); }
+    end
+  }
+end
+pub fnc main(): int {
+  val worker = spawn Worker();
+  worker.send(1); worker.send(2);
+  return 0;
+}
