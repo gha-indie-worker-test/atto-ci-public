@@ -1,9 +1,9 @@
 name: "cranelift split: full suite, guests, actors"
 on:
   push:
-    branches: ["mirror/cranelift-library-20270101"]
+    branches: ["mirror/cranelift-pin-3"]
 concurrency:
-  group: cranelift-library
+  group: cranelift-pin-3
   cancel-in-progress: true
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["318addc697426563b36da83d9fcf07e0061a3c2f"]
+        side: ["351a15c1dfb6fe85409f77b6184db113cfa7f38e"]
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -59,11 +59,11 @@ jobs:
         merge: [""]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 318addc697426563b36da83d9fcf07e0061a3c2f, path: cranelift, fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: 351a15c1dfb6fe85409f77b6184db113cfa7f38e, path: cranelift, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: e833d421f13c41ca9764ed80b5cf2ad0b3738264, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: b63efcfd356ed76c67323b714953172ec4dc2486, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: bb9e95d45cb4ce9a75d9291cdcf899584f2e941f, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: 3c716b366eaa0ed6be6ce5711299d02636eb1f17, path: common, persist-credentials: false }
       - name: Build
         run: |
           set -euo pipefail
@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["318addc697426563b36da83d9fcf07e0061a3c2f"]
+        side: ["351a15c1dfb6fe85409f77b6184db113cfa7f38e", "46da201a7ca0887798f8e765f659d308339c1fb5"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
@@ -103,3 +103,21 @@ jobs:
           grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
           grep -E '^(✖|not ok)' log.txt | sort -u | sed 's/^/FAILURE /'
           test -s log.txt
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: "351a15c1dfb6fe85409f77b6184db113cfa7f38e", path: cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: b63efcfd356ed76c67323b714953172ec4dc2486, path: llvm, persist-credentials: false }
+      - run: |
+          set +e -uo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy && rustup default 1.99.1
+          cd cranelift
+          cargo fmt --all -- --check > /dev/null; echo "TOTAL fmt rc=$?"
+          cargo clippy --locked --all-targets -- -D warnings > clippy.txt 2>&1; echo "TOTAL clippy rc=$?"; grep -E '^error' clippy.txt | head | sed 's/^/FAILURE /'
+          cargo build --locked --bins
+          names=$(grep -oE 'test-native-programs.sh .*' .github/workflows/nominal-native-guests.yml | head -1 | sed 's/.*programs" //')
+          ATTO_LLVM_ROOT=$PWD/../llvm scripts/test-native-threads.sh target/debug/attoc-cranelift "$RUNNER_TEMP/threads" > log.txt 2>&1; echo "TOTAL threads rc=$?"; tail -3 log.txt | sed 's/^/TOTAL end: /'
+          ATTO_LLVM_ROOT=$PWD/../llvm scripts/test-native-programs.sh target/debug/attoc-cranelift "$RUNNER_TEMP/programs" $names > log.txt 2>&1; echo "TOTAL programs rc=$? ($names)"; tail -4 log.txt | cut -c1-300 | sed 's/^/TOTAL end: /'
