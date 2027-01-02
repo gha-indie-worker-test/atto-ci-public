@@ -1,0 +1,77 @@
+// `finally` runs once on every way out of a `try`: atto-spec
+// language/imperative-try-blocks-v1.md.
+pub define class Box as
+  pub let mut int n;
+  pub constructor(int n) { self.n = n; }
+end
+
+fnc fail(): int { throw! new Error("no"); }
+
+// The result is known before the block runs.
+fnc returns(mut Array<int> log): int {
+  let mut int value = 1;
+  try { return value; } finally { set value <- 9; log.add(value); }
+}
+
+fnc loops(mut Array<int> log): int {
+  let mut int sum = 0;
+  for (let int i = 0; i < 4; set i <- i + 1) {
+    try {
+      if i == 1; do continue; fi
+      if i == 3; do break; fi
+      set sum <- sum + i;
+    } finally { log.add(i); }
+  }
+  return sum;
+}
+
+fnc nested(mut Array<int> log): int {
+  try {
+    try { return fail(); } finally { log.add(1); }
+  } catch (e) { log.add(2); return 5; }
+  finally { log.add(3); }
+}
+
+// A new error from the block replaces the first one.
+fnc replaces(): string {
+  try {
+    try { val n = fail(); } finally { throw! new Error("second"); }
+  } catch (e) { return e.message; }
+}
+
+// The block can use an object on every path, and take it over.
+fnc object(bool early): int {
+  val box = new Box(3);
+  let mut int seen = 0;
+  try { if early; do return box.n; fi set seen <- box.n; } finally { set box.n = box.n + 1; }
+  return seen * 10 + box.n;
+}
+
+susp fnc waits(): int {
+  let mut int seen = 0;
+  try { await sleep(1); set seen <- fail(); }
+  catch (e) { await sleep(1); set seen <- 7; }
+  finally { await sleep(1); set seen <- seen * 10 + 4; }
+  return seen;
+}
+
+fnc digits(Array<int> log): int {
+  let mut int all = 0;
+  for (let int i = 0; i < log.size; set i <- i + 1) { set all <- all * 10 + log[i]; }
+  return all;
+}
+
+pub susp fnc main(): int {
+  let mut Array<int> a = new Array<int>();
+  stdio.println(returns(borrow! mut a) * 10 + digits(a));
+  let mut Array<int> b = new Array<int>();
+  stdio.println(loops(borrow! mut b));
+  stdio.println(digits(b));
+  let mut Array<int> c = new Array<int>();
+  stdio.println(nested(borrow! mut c));
+  stdio.println(digits(c));
+  stdio.println(replaces());
+  stdio.println(object(true) * 100 + object(false));
+  stdio.println(await waits());
+  return 0;
+}
