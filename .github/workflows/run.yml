@@ -7,14 +7,15 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-        side: [head]
+        side: [head, base]
         include:
-          - { side: head, sha: 625a80ee023ed1b95be9626171c8e707002e14c1 }
+          - { side: head, sha: 87507b56e672f465edc2ab64327b8116529e0ed9 }
+          - { side: base, sha: 35a826f39d85d778b24700ea56dd9f1606cc14b5 }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.java, ref: '${{ matrix.sha }}', persist-credentials: false }
+        with: { repository: atto-lang/atto-source.graal, ref: '${{ matrix.sha }}', persist-credentials: false }
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with: { distribution: graalvm, java-version: '25' }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq z3
@@ -26,4 +27,4 @@ jobs:
           mvn -B -ntp test -Dsurefire.includesFile="$RUNNER_TEMP/tests.txt" -Dmaven.test.failure.ignore=true > "$RUNNER_TEMP/log" 2>&1; echo "mvn=$?"
           grep -aE 'Tests run:.*(Fail|Err)' "$RUNNER_TEMP/log" | tail -1
           grep -aE '^\[ERROR\]   |BUILD|crashed' "$RUNNER_TEMP/log" | sort -u | cut -c1-300 | head -150
-          grep -aE 'Tests run:.*(QuestionMark|ProtocolActor)' "$RUNNER_TEMP/log" || true
+          grep -aE 'Tests run:.*(WaitingRequests|ProtocolActor)' "$RUNNER_TEMP/log" || true
