@@ -1,0 +1,62 @@
+// Class messages wait in the queue and during a receive: every kind of field,
+// a class inside a class, fields with a default, a private field, a source
+// constructor, and no fields at all.
+define enum Level { Low, High { by: int, why: String } }
+define enum Colour { Red, Green }
+define class Point as
+  pub val int x;
+  pub val int y;
+end
+define class Job as
+  pub val int id;
+  pub val String name;
+  pub val bool urgent;
+  pub val Level level;
+  pub val Colour colour;
+  pub val Point at;
+  pub let int tries = 7;
+  val String secret;
+  pub label(): String { return self.name + "/" + self.secret; }
+end
+define class Counted as
+  pub val int doubled;
+  pub constructor(int n) { self.doubled = n * 2; }
+end
+define class Nothing as
+end
+fnc colour_name(Colour c): String {
+  return match c over on Red -> "red", on Green -> "green" end;
+}
+define serial actor Worker as
+  susp receive(ActorMail<Job> mail): void {
+    val int before = mail.value.id;
+    await process.sleep_async(2);
+    val String level = match mail.value.level over
+      on Low -> "low",
+      on High { by, why } -> to_string(by) + why
+    end;
+    val String text = to_string(before) + mail.value.label() + level + colour_name(mail.value.colour);
+    await process.sleep_async(2);
+    stdio.println(text + to_string(mail.value.at.x) + "," + to_string(mail.value.at.y) + "," + to_string(mail.value.tries) + to_string(mail.value.urgent));
+    return;
+  }
+end
+define serial actor Other as
+  susp receive(ActorMail<Counted | Nothing | int> mail): void {
+    do match mail.value over
+      is Counted as c -> { await process.sleep_async(2); stdio.println("counted " + to_string(c.doubled)); }
+      is Nothing as n -> { await process.sleep_async(2); stdio.println("nothing"); }
+      is int as i -> { stdio.println("int " + to_string(i)); }
+    end
+  }
+end
+pub fnc main(): int {
+  val worker = spawn Worker();
+  worker.send(new Job(1, "é;😀", true, Level.Low, Colour.Red, new Point(-3, 4), "3:x"));
+  worker.send(new Job(-2, "", false, Level.High { by: 5, why: "7;" }, Colour.Green, new Point(0, 9), ""));
+  val other = spawn Other();
+  other.send(new Counted(21));
+  other.send(new Nothing());
+  other.send(5);
+  return 0;
+}
