@@ -1,0 +1,15 @@
+name: clif-clippy
+on: { push: { branches: ["mirror/clif-clippy-1"] } }
+permissions: { contents: read }
+jobs:
+  clippy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: a8aefdff167fef8328f4c42e8383b17deee0937c, persist-credentials: false }
+      - run: |
+          set -o pipefail
+          cargo fmt --check 2>&1 | head -30 || exit 1
+          cargo clippy --locked --bin attoc-cranelift 2>&1 | tee all.txt | tail -3 || exit 1
+          ! grep -A8 -B4 "nominal_purity\|nominal_messages\|nominal_mail_native" all.txt
