@@ -1,0 +1,41 @@
+name: Compiled live successor cleanup
+# Runs nightly, and on a change to its own files. ci.yml tests every change.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - tests/task_cleanup_live_successors.rs
+      - .github/workflows/task-cleanup-live-successors.yml
+  pull_request:
+    paths:
+      - tests/task_cleanup_live_successors.rs
+      - .github/workflows/task-cleanup-live-successors.yml
+  schedule:
+    - cron: 25 9 * * *
+  workflow_dispatch:
+
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: task-cleanup-live-successors-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Actual compiler and simultaneous recycled successor frames
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo test --locked --test task_cleanup_live_successors -- --nocapture | tee "$RUNNER_TEMP/receipt"
+          grep -Fx 'LIVE_SUCCESSOR_CLEANUP_PASS histories=576 reuses=2304 stale=16' "$RUNNER_TEMP/receipt"
+          git diff --exit-code HEAD --
