@@ -1,37 +1,31 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: sort rows net 4d61ce1e
+name: java sort rows 1776f7e5
 on: push
 permissions:
   contents: read
 jobs:
-  net:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+  suite:
+    name: ${{ matrix.repo.name }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        head: [4d61ce1ea14815f2786ede4905ef414b21965ef3]
-        part: [suite, actors, actors-aot, upgrade, shared, durable]
+        repo:
+          - {name: java, repository: atto-lang/atto-source.java, ref: 1776f7e54c5f764fe25e5638f5a66227d9dee978}
+        part: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.net, ref: "${{ matrix.head }}", path: net, persist-credentials: false}
-      - name: ${{ matrix.part }}
+        with: {repository: "${{ matrix.repo.repository }}", ref: "${{ matrix.repo.ref }}", path: src, persist-credentials: false}
+      - name: Test part ${{ matrix.part }} of 6
         run: |
-          set -euo pipefail
-          test "$(git -C net rev-parse HEAD)" = "${{ matrix.head }}"; cd net
-          command -v dotnet >/dev/null && dotnet --list-sdks | grep -q '^10\.' || { curl -fsSL https://dot.net/v1/dotnet-install.sh -o $RUNNER_TEMP/i.sh; bash $RUNNER_TEMP/i.sh --channel 10.0 --install-dir $RUNNER_TEMP/dn; export PATH=$RUNNER_TEMP/dn:$PATH DOTNET_ROOT=$RUNNER_TEMP/dn; }
-          case "${{ matrix.part }}" in
-            suite) dotnet run --project verification/Ores.Net.Tests -c Release 2>&1 | tee $RUNNER_TEMP/o | grep -a "SUITE_\|error"; grep -aq "SUITE_LEDGER ran=[0-9]* failed=0" $RUNNER_TEMP/o ;;
-            actors) python3 verification/verify-mail-actors.py --rounds 3 ;;
-            actors-aot)
-              sudo apt-get update -qq; sudo apt-get install -y clang zlib1g-dev >/dev/null
-              python3 verification/verify-mail-actors.py --rounds 2 --aot linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64) ;;
-            upgrade) bash ci/test-general-actor-upgrade.sh 2>&1 | tail -60 ;;
-            shared)
-              dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
-              dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
-              ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" actor-pools-v1 tasks-v1 actor-tasks-v1 task-scope-v1 cleanup-v1 threads-v1 return-owner-v1 enum-actors-v1 enums-v1 if-forms-v1
-              ci/test-nominal-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" ;;
-            durable) sudo apt-get update -qq; sudo apt-get install -y clang zlib1g-dev >/dev/null; bash ci/test-durable-general-actors.sh 100 native 2>&1 | tail -60 ;;
-          esac
+          set -euo pipefail; cd src
+          test "$(git rev-parse HEAD)" = "${{ matrix.repo.ref }}"
+          sudo apt-get update -qq; sudo apt-get install -y z3 >/dev/null
+          export JAVA_HOME="$JAVA_HOME_25_X64"; export PATH="$JAVA_HOME/bin:$PATH"; java -version
+          git grep -l '@Test\|@ParameterizedTest\|@TestFactory\|@RepeatedTest' -- 'src/test/java/*.java' | sed 's|.*/||; s|\.java$||' | grep 'Test$\|Tests$' | sort -u | awk 'NR%6==${{ matrix.part }}' > part; wc -l part
+          for i in 1 2 3; do mvn -B -ntp -q -DskipTests test-compile > warm 2>&1 && break; sleep 20; done
+          mvn -B -ntp -Dmaven.test.failure.ignore=true -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=$(paste -sd, part)" test > log 2>&1 || { grep 'ERROR' log | head -60; exit 1; }
+          grep -a 'Tests run:.*Fail' log | tail -1
+          grep -aE '^\[ERROR\]   ?[A-Za-z]' log | sort -u | cut -c1-300 | head -120 || true
+          grep -aqE '^\[(WARNING|INFO|ERROR)\] Tests run: [0-9]+, Failures: 0, Errors: 0' <(grep -a 'Tests run:' log | tail -1)
