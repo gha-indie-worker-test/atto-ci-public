@@ -1,0 +1,31 @@
+name: net-boundary-1
+on: { push: { branches: ['mirror/net-boundary-1'] } }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        part: [upgrade, saved, suite]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: 88c72542fade1b1a577d5a15b7e5aa52ddf326a2, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - if: matrix.part == 'upgrade'
+        run: |
+          export ATTO_ACTOR_BOUNDARY=1
+          bash ci/test-general-actor-upgrade.sh "$PWD/work"
+          for i in 1 2 3 4 5; do for p in late receive drain rules restart crash; do dotnet work/probe/Ores.Net.ActorUpgradeProbe.dll "$PWD/work" "$p"; done; done
+      - if: matrix.part == 'saved'
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+          bash ci/test-actor-image.sh
+          bash ci/test-durable-deploy.sh
+      - if: matrix.part == 'suite'
+        run: |
+          dotnet run -c Release --project verification/Ores.Net.Tests
+          dotnet run -c Release --project verification/Ores.Net.HttpProbe -p:PublishAot=false -p:NuGetAudit=false
