@@ -1,93 +1,20 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: upgrade arrays db8e1dcd bf839e29
+name: http keep-alive check
 on: push
 permissions:
   contents: read
-env:
-  CL_SHA: bf839e2922fc7dbe80203517abdcb1dcbd5b3631
-  LL_SHA: db8e1dcdb42af6429c645c4a44754af53933452a
-  CARGO_INCREMENTAL: 0
-  CARGO_PROFILE_DEV_DEBUG: 0
-  CARGO_PROFILE_TEST_DEBUG: 0
 jobs:
-  gate:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [live, saved, mail-llvm, runtime, upgrade, rest, deploy, programs-llvm, heap]
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: bf839e2922fc7dbe80203517abdcb1dcbd5b3631, path: cl, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: db8e1dcdb42af6429c645c4a44754af53933452a, path: ll, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-common-source, ref: main, path: common, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-deploy.rs, ref: f83bc7f1c8c06377fa1e7043aaf1123ab4109a43, path: deploy, persist-credentials: false}
-      - name: ${{ matrix.part }}
-        run: |
-          set -euo pipefail
-          test "$(git -C cl rev-parse HEAD)" = "$CL_SHA"; test "$(git -C ll rev-parse HEAD)" = "$LL_SHA"
-          sudo apt-get update -qq
-          sudo apt-get install -y clang lld libsqlite3-dev python3 >/dev/null
-          export CLANG=clang CC=clang CXX=clang++
-          B=$PWD/ll/scripts/build-native-source-cli.sh; R=$PWD/ll/src/main/cpp
-          mail() { for s in "" --sanitize; do python3 $T/tests/native_nominal_mail_actors.py --compiler $C --native-builder $B --backend $1 --rounds 1 --carriers 1,4 --jobs 4 $s; done; }
-          case "${{ matrix.part }}" in
-            mail-cranelift) (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; T=cl; mail cranelift ;;
-            mail-llvm) (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; T=cl; mail llvm ;;
-            programs-llvm)
-              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$C"
-              for z in 0 1; do SANITIZE=$z bash ll/scripts/test-native-programs.sh $C $RUNNER_TEMP/p$z tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1; done ;;
-            runtime)
-              for f in "" "-fsanitize=address,undefined"; do
-                clang -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -Wpedantic $f -I$R ll/tests/native_int_array_region_test.c $R/oreslang/runtime/NativeIntArrayRegion.c -o $RUNNER_TEMP/a; $RUNNER_TEMP/a; echo "array region ok $f"
-                clang -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -Wpedantic $f -DORESLANG_NATIVE_TEST_ALLOC_FAILURE=1 -I$R ll/tests/native_int_array_transfer_test.c $R/oreslang/runtime/NativeIntArrayRegion.c -o $RUNNER_TEMP/t; $RUNNER_TEMP/t; echo "array transfer ok $f"
-                clang++ -std=c++20 -Wall -Wextra -Wpedantic -Werror $f -I$R ll/tests/atto_actor_memory_v1_test.cpp -o $RUNNER_TEMP/m; $RUNNER_TEMP/m
-              done
-              (cd ll && cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast && cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast && python3 tests/test_nominal_upstream_delta.py) ;;
-            heap)
-              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
-              C=$PWD/cl/target/debug/orescranelift; L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; cd ll
-              for z in 0 1; do node tests/loop_rounds_v1.mjs --compiler $L --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --carriers 1,4 --sanitize $z; done
-              ATTO_LLVM=$L node --test tests/event_sourced_actor_v1.test.mjs ;;
-            threads)
-              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
-              L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"
-              for z in 0 1; do SANITIZE=$z bash ll/scripts/test-native-threads.sh $L $RUNNER_TEMP/tl$z; SANITIZE=$z ATTO_LLVM_ROOT=$PWD/ll bash cl/scripts/test-native-threads.sh $PWD/cl/target/debug/orescranelift $RUNNER_TEMP/tc$z; done ;;
-            saved)
-              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; cd ll; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt
-              for z in 0 1; do node tests/saved_actor_host_v1.mjs --compiler $L --sanitize $z --carriers 1,4 --kills 20; node tests/general_actor_mailbox_v1.mjs --compiler $L; done ;;
-            live)
-              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; cd ll
-              for z in 0 1; do
-                node tests/general_actor_upgrade_trial_v1.mjs --compiler $L --sanitize $z
-                node tests/actor_boundary_v1.mjs --compiler $L --sanitize $z
-                node tests/general_actor_upgrade_rules_v1.mjs --compiler $L --common ../common --sanitize $z
-              done
-              node tests/schedule_control_v1.mjs --compiler $L ;;
-            rest)
-              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; cd ll
-              for z in 0 1; do for t in general_actor_heap_v1 general_actor_capacity_v1 loop_rounds_v1 general_actor_mailbox_v1 actor_events_v1 actor_events_upgrade_v1 actor_retirement_v1; do echo "== $t $z"; node tests/$t.mjs --compiler $L --sanitize $z; done; done ;;
-            deploy)
-              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; (cd cl && cargo build --bin attoc-cranelift 2>&1 | tail -3); cargo build --locked --workspace --manifest-path deploy/Cargo.toml --target-dir $RUNNER_TEMP/deploy 2>&1 | tail -3
-              D=$RUNNER_TEMP/deploy/debug/atto-deploy; C=$PWD/cl/target/debug/attoc-cranelift; E=emit-hosted-nominal-object-v1; cd ll
-              for z in 0 1; do
-                node tests/atto_deploy_general_actors_v1.mjs --deploy $D --compiler $L --carriers 1,4 --rounds 1 --sanitize $z
-                node tests/atto_deploy_general_actors_v1.mjs --deploy $D --compiler $L --image-compiler $C --image-emit $E --carriers 1 --rounds 1 --only "new source changes" --sanitize $z
-                node tests/atto_deploy_release_v1.mjs --deploy $D --compiler $C --emit $E --sanitize $z
-                node tests/atto_deploy_release_v1.mjs --deploy $D --compiler $L --sanitize $z
-                node tests/general_actor_compare_v1.mjs --deploy $D --compiler $L --sanitize $z
-              done ;;
-            unit-cranelift) cd cl; cargo test --no-fail-fast ;;
-            upgrade)
-              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
-              C=$PWD/cl/target/debug/orescranelift; L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; E=emit-hosted-nominal-object-v1; cd ll
-              for z in 0 1; do node tests/general_actor_upgrade_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; done
-              node tests/general_actor_upgrade_v1.mjs --compiler $C --emit $E --carriers 1,4
-              node tests/general_actor_upgrade_v1.mjs --compiler $L --image-compiler $C --image-emit $E --carriers 1,4
-              node tests/general_actor_upgrade_v1.mjs --compiler $C --emit $E --image-compiler $L --image-emit "" --carriers 1,4 ;;
-          esac
+      - run: |
+          export JAVA_HOME="$JAVA_HOME_25_X64"; export PATH="$JAVA_HOME/bin:$PATH"; java -version
+          echo aW1wb3J0IGNvbS5zdW4ubmV0Lmh0dHBzZXJ2ZXIuKjsgaW1wb3J0IGphdmEubmV0Lio7IGltcG9ydCBqYXZhLm5pby5jaGFyc2V0Lio7IGltcG9ydCBqYXZhLnV0aWwuY29uY3VycmVudC4qOwpwdWJsaWMgY2xhc3MgTGl2ZSB7CiAgcHVibGljIHN0YXRpYyB2b2lkIG1haW4oU3RyaW5nW10gYSkgdGhyb3dzIEV4Y2VwdGlvbiB7CiAgICBib29sZWFuIGRyYWluID0gYS5sZW5ndGggPiAwICYmIGFbMF0uZXF1YWxzKCJkcmFpbiIpOyBpbnQgbiA9IGEubGVuZ3RoID4gMSA/IEludGVnZXIucGFyc2VJbnQoYVsxXSkgOiA0MDAwOwogICAgSHR0cFNlcnZlciBzID0gSHR0cFNlcnZlci5jcmVhdGUobmV3IEluZXRTb2NrZXRBZGRyZXNzKEluZXRBZGRyZXNzLmdldEJ5TmFtZSgiMTI3LjAuMC4xIiksIDApLCAxNik7CiAgICBUaHJlYWRQb29sRXhlY3V0b3IgcG9vbCA9IG5ldyBUaHJlYWRQb29sRXhlY3V0b3IoMiwgMiwgMCwgVGltZVVuaXQuTUlMTElTRUNPTkRTLCBuZXcgQXJyYXlCbG9ja2luZ1F1ZXVlPD4oMzIpLCByIC0+IHsgVGhyZWFkIHQgPSBuZXcgVGhyZWFkKHIpOyB0LnNldERhZW1vbih0cnVlKTsgcmV0dXJuIHQ7IH0sIG5ldyBUaHJlYWRQb29sRXhlY3V0b3IuQWJvcnRQb2xpY3koKSk7CiAgICBzLmNyZWF0ZUNvbnRleHQoIi9tY3AiLCB4IC0+IHsgdHJ5IHsgaWYgKGRyYWluKSB4LmdldFJlcXVlc3RCb2R5KCkucmVhZE5CeXRlcyg2NTUzNyk7IGJ5dGVbXSBiID0gIntcImVycm9yXCI6XCJ1bmF1dGhvcml6ZWRcIn0iLmdldEJ5dGVzKCk7IHguc2VuZFJlc3BvbnNlSGVhZGVycyg0MDEsIGIubGVuZ3RoKTsgdHJ5ICh2YXIgbyA9IHguZ2V0UmVzcG9uc2VCb2R5KCkpIHsgby53cml0ZShiKTsgfSB9IGZpbmFsbHkgeyB4LmNsb3NlKCk7IH0gfSk7CiAgICBzLnNldEV4ZWN1dG9yKHBvb2wpOyBzLnN0YXJ0KCk7IGludCBwb3J0ID0gcy5nZXRBZGRyZXNzKCkuZ2V0UG9ydCgpOyBpbnRbXSBiYWQgPSBuZXcgaW50WzZdOyBpbnQgb3RoZXIgPSAwOwogICAgYnl0ZVtdIHJlcSA9ICgiUE9TVCAvbWNwIEhUVFAvMS4xXHJcbkhvc3Q6IDEyNy4wLjAuMToiICsgcG9ydCArICJcclxuQ29udGVudC1MZW5ndGg6IDQwMFxyXG5cclxuIiArICJ4Ii5yZXBlYXQoNDAwKSkuZ2V0Qnl0ZXMoKTsKICAgIGZvciAoaW50IGkgPSAwOyBpIDwgbjsgaSsrKSB0cnkgKHZhciBrID0gbmV3IFNvY2tldCgiMTI3LjAuMC4xIiwgcG9ydCkpIHsgay5zZXRTb1RpbWVvdXQoMTAwMDApOyB2YXIgaW4gPSBrLmdldElucHV0U3RyZWFtKCk7CiAgICAgIGZvciAoaW50IHQgPSAwOyB0IDwgMzsgdCsrKSB7IHRyeSB7IGsuZ2V0T3V0cHV0U3RyZWFtKCkud3JpdGUocmVxKTsgU3RyaW5nQnVpbGRlciBoID0gbmV3IFN0cmluZ0J1aWxkZXIoKTsgYm9vbGVhbiBvayA9IHRydWU7IHdoaWxlIChoLmluZGV4T2YoIlxyXG5cclxuIikgPCAwKSB7IGludCBjID0gaW4ucmVhZCgpOyBpZiAoYyA8IDApIHsgb2sgPSBmYWxzZTsgYnJlYWs7IH0gaC5hcHBlbmQoKGNoYXIpIGMpOyB9IGlmICghb2spIHsgYmFkW3RdKys7IGJyZWFrOyB9IGluLnJlYWROQnl0ZXMoMjQpOyB9IGNhdGNoIChFeGNlcHRpb24gZSkgeyBiYWRbMyArIHRdKys7IGlmIChvdGhlcisrIDwgMikgU3lzdGVtLm91dC5wcmludGxuKGUpOyBicmVhazsgfSB9IH0KICAgIFN5c3RlbS5vdXQucHJpbnRsbigiZHJhaW49IiArIGRyYWluICsgIiBlb2YgcGVyIGF0dGVtcHQgIiArIGphdmEudXRpbC5BcnJheXMudG9TdHJpbmcoYmFkKSk7IHMuc3RvcCgwKTsKICB9Cn0K | base64 -d > Live.java; javac Live.java
+          for m in no drain; do timeout 200 java -ea Live $m 9000; done
+          for i in 1 2 3 4 5 6 7 8; do (while :; do :; done) & done
+          for m in no drain; do timeout 200 java -ea Live $m 9000; done
+          kill $(jobs -p)
+          mkdir src; unzip -q "$JAVA_HOME/lib/src.zip" 'jdk.httpserver/sun/net/httpserver/ServerImpl.java' -d src || true
+          grep -n "void handleEvent" -A55 src/jdk.httpserver/sun/net/httpserver/ServerImpl.java || true
+          grep -n "void reRegister" -A20 src/jdk.httpserver/sun/net/httpserver/ServerImpl.java || true
