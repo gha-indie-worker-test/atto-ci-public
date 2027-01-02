@@ -4,19 +4,18 @@ permissions: { contents: read }
 env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0 }
 jobs:
   threads:
-    if: false
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
         sanitize: ['0', '1', thread]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: a40eacc5f793e39451d34ca6f1741bdfa965c86b
+          ref: 4f4d13d68ef65da557b6b3954bb817e4a0582aa9
           persist-credentials: false
       - name: Run the thread and task programs
         env:
@@ -28,11 +27,11 @@ jobs:
           sudo apt-get install -y -qq clang libsqlite3-dev
           cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
           scripts/test-native-threads.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/threads"
-          scripts/test-native-programs.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 actor-end-failure-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1
+          scripts/test-native-programs.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 actor-end-failure-v1 enum-actors-v1 object-state-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 susp-function-values-v1 lambda-variables-v1 if-forms-v1 files-v1
+
   upgrade:
-    if: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -41,7 +40,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: a40eacc5f793e39451d34ca6f1741bdfa965c86b
+          ref: 4f4d13d68ef65da557b6b3954bb817e4a0582aa9
           persist-credentials: false
       - name: Shared upgrade rules (atto-common-source main)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -90,9 +89,17 @@ jobs:
           "$RUNNER_TEMP/saved-actor-v1-test"
           ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/saved_actor_host_v1.mjs \
             --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Run a program inside an app
+        run: |
+          node tests/app_host_v1.mjs --android "$ANDROID_NDK_LATEST_HOME" \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
       - name: Keep what a receive creates in its actor's heap
         run: |
           node tests/general_actor_heap_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Have many actors, at once and one after the other
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_capacity_v1.mjs \
             --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
       - name: Free what each round of a loop made
         run: |
@@ -112,7 +119,7 @@ jobs:
             --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
   deploy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -121,11 +128,19 @@ jobs:
       DEPLOY_COMMIT: f83bc7f1c8c06377fa1e7043aaf1123ab4109a43
       # Also builds images for processes of this compiler, and says who sends what.
       CRANELIFT_COMMIT: 46da201a7ca0887798f8e765f659d308339c1fb5
+      # The list of edits that must or may change an actor's code, the same for every compiler.
+      COMMON_COMMIT: 4b94af8aa8106ef1ab2eb171e44989b7f069f165
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: a40eacc5f793e39451d34ca6f1741bdfa965c86b
+          ref: 4f4d13d68ef65da557b6b3954bb817e4a0582aa9
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: ${{ env.COMMON_COMMIT }}
+          path: _common
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -147,6 +162,12 @@ jobs:
           cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
           cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
           cargo build --locked --manifest-path _cranelift/Cargo.toml --bin attoc-cranelift
+      - name: Name the actor types that an edit changes
+        if: matrix.sanitize == '0'
+        run: |
+          for compiler in "$PWD/nominal-compiler/target/release/atto-llvm --print-actor-code-v1" "$PWD/_cranelift/target/debug/attoc-cranelift print-actor-code-v1"; do
+            ATTO_ACTOR_CODE="$compiler" node --test _common/tests/actor-code-vectors.test.mjs
+          done
       - name: Deploy to live actors with atto-deploy
         run: |
           node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
@@ -161,15 +182,26 @@ jobs:
         run: |
           node tests/atto_deploy_release_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
             --compiler _cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }}
+          node tests/atto_deploy_release_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Answer HTTP requests while versions change
+        if: matrix.sanitize == '0'
+        run: |
+          node tests/atto_deploy_load_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler nominal-compiler/target/release/atto-llvm --cycles 10
+      - name: Compare a new version on real messages
+        run: |
+          node tests/general_actor_compare_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+
   units:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: a40eacc5f793e39451d34ca6f1741bdfa965c86b
+          ref: 4f4d13d68ef65da557b6b3954bb817e4a0582aa9
           persist-credentials: false
       - name: Unit tests and host tests
         run: |
