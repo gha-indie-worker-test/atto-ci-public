@@ -1,0 +1,18 @@
+name: net runtime digest
+on: push
+permissions: { contents: read }
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { test: [durable-deploy], n: [1, 2, 3], include: [{ test: general-actor-upgrade, n: 1 }] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: ed019e0c30f08678aa61459970d9a02c32f18fed, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: f83bc7f1c8c06377fa1e7043aaf1123ab4109a43, path: _deploy, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: |
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          ATTO_DEPLOY="$RUNNER_TEMP/deploy/debug/atto-deploy" ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" bash ci/test-${{ matrix.test }}.sh
