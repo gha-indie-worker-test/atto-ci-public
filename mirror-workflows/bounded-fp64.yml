@@ -1,0 +1,41 @@
+name: FP64 bounded guest CIL and Native AOT
+on:
+  pull_request:
+    paths: ['compiler/Atto.Cil.Compiler/**', 'verification/fp64/**', '.github/workflows/bounded-fp64.yml']
+  push:
+    branches: [main]
+    paths: ['compiler/Atto.Cil.Compiler/**', 'verification/fp64/**', '.github/workflows/bounded-fp64.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: source.net
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Fetch pinned shared Atto cases
+        run: |
+          git init source.rs
+          git -C source.rs -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 530e6ded1869224456852a08d9862200078673e0
+          git -C source.rs checkout --detach FETCH_HEAD
+          test "$(git -C source.rs rev-parse HEAD)" = 530e6ded1869224456852a08d9862200078673e0
+          test "$(git -C source.rs rev-parse 'HEAD^{tree}')" = e8ed6c931a3d16dbbb0ae164bd52cefb2f741b54
+      - name: Compile hosted CIL compiler
+        working-directory: source.net
+        run: |
+          dotnet --list-sdks
+          dotnet build compiler/Atto.Cil.Compiler/Atto.Cil.Compiler.csproj -c Release
+      - name: Compile shared guests and execute managed and native binaries
+        working-directory: source.net
+        run: |
+          export ATTO_FP64_EXPORT="$RUNNER_TEMP/batch"
+          mkdir "$ATTO_FP64_EXPORT"
+          for suite in bounded-fp64-array bounded-fp64-tensor fp64-network fp64-runtime-index; do
+            node "../source.rs/tests/$suite.mjs"
+          done
+          python3 verification/fp64/guest.py compiler/Atto.Cil.Compiler/bin/Release/net8.0/Atto.Cil.Compiler.dll "$ATTO_FP64_EXPORT"

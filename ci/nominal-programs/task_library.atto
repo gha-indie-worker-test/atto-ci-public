@@ -1,0 +1,37 @@
+// std.task under its own name, next to `task { }`, outside and inside actors.
+import task from std.task;
+import std.future;
+import * as num from core.num;
+
+define actor Common as
+  susp receive(ActorMail<int> mail): void {
+    val t = task<int> { await process.sleep_async(1); return 2; };
+    val int two = await t;
+    if task.can_admit(0, two) do stdio.println("shared " + task.remaining_slots(1, two).to_string()); fi
+    return;
+  }
+end
+
+define isolated actor Own as
+  susp receive(ActorMail<int> mail): void {
+    val t = task { return 3; };
+    val int three = await t;
+    if task.deadline_reached(three, 2) do stdio.println("own " + task.remaining_slots(1, three).to_string()); fi
+    return;
+  }
+end
+
+pub susp fnc main(): int {
+  val s = await spawn Common();
+  s.send(1);
+  stop! s;
+  await s.get_done();
+  val o = await spawn Own();
+  o.send(1);
+  stop! o;
+  await o.get_done();
+  val twice = await future.map_limit([1, 2, 3], 2, susp |int n| : int -> { return n * 2; });
+  stdio.println("mapped " + twice[2].to_string());
+  if !task.can_admit(1, 1) do return num.clamp(50, 0, 42); fi
+  return 1;
+}
