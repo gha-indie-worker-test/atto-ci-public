@@ -1,111 +1,121 @@
 ---
-name: 'llvm split: ctest, nominal, guests, node'
+name: 'java: suite, guests, node'
 'on':
   push:
     branches:
-    - mirror/llvm-read-0102c
+    - mirror/java-imp-0102
 concurrency:
-  group: llvm-read-0102c
+  group: java-imp-0102
   cancel-in-progress: true
 permissions:
   contents: read
-env:
-  PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  nominal:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 5c9812410c21c0cd179ec27e62b54e5df9747564
+        part:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+        - 7
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.java
+        ref: "${{ matrix.side }}"
+        persist-credentials: false
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      with:
+        java-version: '25'
+        distribution: graalvm
+    - name: Corpora and solver
+      run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends z3 >/dev/null
+        mkdir -p target
+        node contracts/queue-delivery-v1/materialize-boundaries.mjs target/queue-lease-portable
+        curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-platform-conformance/d61f481a5351fd4411cedb7458aaaf19cf1c2499/fixtures/nested-closure-checked-v1/corpus.mjs -o "$RUNNER_TEMP/nested-corpus.mjs"
+        node --input-type=module - "$RUNNER_TEMP/nested-corpus.mjs" <<'JS' > "$RUNNER_TEMP/nested.tsv"
+        import {pathToFileURL} from 'node:url';
+        const {nestedCases,sourceFor}=await import(pathToFileURL(process.argv[2]));
+        for(const row of nestedCases())for(const profile of ['direct-angle','direct-bullet'])console.log([row.id+'-'+profile,row.expected.outcome==='trap'?'trap':row.expected.value,sourceFor(row,profile)].join('\t'));
+        JS
+    - name: Tests
+      run: |
+        set +e
+        git ls-files src/test/java | grep -E 'Test(s|Case)?\.java$' | sed 's#^src/test/java/##' | sort | awk 'NR % 8 == ${{ matrix.part }}' > "$RUNNER_TEMP/list"
+        echo "TOTAL files $(wc -l < "$RUNNER_TEMP/list")"
+        mvn -B -ntp -Dores.runtime.carriers=native -Datto.nested.closure.corpus="$RUNNER_TEMP/nested.tsv" \
+          -Dsurefire.includesFile="$RUNNER_TEMP/list" -Dsurefire.failIfNoSpecifiedTests=false test > log.txt 2>&1
+        echo "TOTAL suite rc=$?"
+        grep -aE 'Tests run:.*[0-9]$' log.txt | tail -1 | sed 's/^/TOTAL /'
+        grep -aE '^\[ERROR\] +[A-Za-z].*(:[0-9]+|»|expected)|COMPILATION ERROR|The forked VM|OutOfMemory|There was a timeout' log.txt | cut -c1-400 | sort -u | sed 's/^/FAILURE /' | head -60
+        tail -3 log.txt | cut -c1-300
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.java
+        ref: 5c9812410c21c0cd179ec27e62b54e5df9747564
+        path: java
+        persist-credentials: false
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-common-source
+        ref: cae7335be0ec93400b2e13744e8baf47b1c518aa
+        path: common
+        persist-credentials: false
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      with:
+        java-version: '25'
+        distribution: graalvm
+    - run: |
+        set -euo pipefail
+        (cd java && mvn -B -ntp -q -Dmaven.test.skip=true compile dependency:build-classpath -Dmdep.outputFile=target/cp)
+        cp="$GITHUB_WORKSPACE/java/target/classes:$(cat java/target/cp)"
+        cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+        cd common
+        for library in staged built-in; do
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend java --compiler "java --enable-native-access=ALL-UNNAMED -Dpolyglot.engine.WarnInterpreterOnly=false -cp $cp dev.oreslang.launcher.OresMain" --revision "5c9812410c21c0cd179ec27e62b54e5df9747564" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
+        done
+  node:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         side:
-        - 614a10162a5f23a87d75caab7c86add38fdf2fa7
-        - e51b871d365a9b2da2b0aa5dc8b695fca7f194e5
+        - 5c9812410c21c0cd179ec27e62b54e5df9747564
+        - a69a670d49d60ae41f075fbe07ff72d7c932c342
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.llvm
+        repository: atto-lang/atto-source.java
         ref: "${{ matrix.side }}"
+        fetch-depth: 0
         persist-credentials: false
-    - run: |
-        sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
-        rustup toolchain install 1.97.0 --profile minimal
-        set +e
-        python3 frontend/nominal_shared/tools/check_upstream_delta.py 2>&1 | sed 's/^/TOTAL delta: /'
-        python3 tests/test_nominal_upstream_delta.py 2>&1 | tail -3 | sed 's/^/TOTAL delta test: /'
-        for crate in frontend/nominal_shared nominal-compiler; do
-          cargo +1.97.0 test --locked --no-fail-fast --manifest-path $crate/Cargo.toml > log.txt 2>&1; rc=$?
-          grep -E '^error' log.txt | head
-          echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
-          grep -E '^test .* FAILED$' log.txt | sed 's/^/FAILURE /'
-          sed -n '/^failures:/,/^test result/p' log.txt | cut -c1-400 | head -80
-        done
-        python3 tests/native_http_client_faults.py nominal-compiler/target/debug/atto-llvm > http.txt 2>&1; echo "TOTAL http faults rc=$?"; tail -3 http.txt
-  library:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
       with:
-        repository: atto-lang/atto-source.llvm
-        ref: 614a10162a5f23a87d75caab7c86add38fdf2fa7
-        path: llvm
-        persist-credentials: false
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-common-source
-        ref: 29f37d8492d51cab56ed15770f95ee5562f26e64
-        path: common
-        persist-credentials: false
-    - run: |
-        set -euo pipefail
-        sudo apt-get update -q && sudo apt-get install -yq clang libsqlite3-dev zlib1g-dev >/dev/null
-        rustup toolchain install 1.97.0 --profile minimal
-        (cd llvm && cargo +1.97.0 build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm)
-        cargo +1.97.0 build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-        compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/llvm/scripts/compile-nominal-aot.sh $PWD/llvm/nominal-compiler/target/release/atto-llvm"
-        cd common
-        for library in staged built-in; do
-          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "$compiler" --revision "614a10162a5f23a87d75caab7c86add38fdf2fa7" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
-          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
-        done
-        test -s "$RUNNER_TEMP/built-in.tsv"
-        cp "$RUNNER_TEMP/"*.tsv ..
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      if: always()
-      with:
-        name: guests
-        path: "*.tsv"
-  programs:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    strategy:
-      fail-fast: false
-      matrix:
-        sanitize:
-        - '0'
-        - '1'
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-source.llvm
-        ref: 614a10162a5f23a87d75caab7c86add38fdf2fa7
-        persist-credentials: false
+        java-version: '25'
+        distribution: graalvm
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: '24'
-    - env:
-        SANITIZE: "${{ matrix.sanitize }}"
-        ATTO_ACTOR_BOUNDARY: '1'
-      run: |
-        set -euo pipefail
-        sudo apt-get update -q && sudo apt-get install -yq clang lld libsqlite3-dev zlib1g-dev >/dev/null
-        cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
-        A=nominal-compiler/target/release/atto-llvm
+    - run: |
         set +e
-        for t in loop_rounds_v1 general_actor_mailbox_v1 general_actor_heap_v1 general_actor_capacity_v1 actor_retirement_v1 actor_boundary_v1; do
-          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/$t.mjs --compiler $A --sanitize $SANITIZE > log.txt 2>&1; rc=$?
-          echo "TOTAL $t rc=$rc $(tail -1 log.txt | cut -c1-200)"; [ $rc = 0 ] || tail -40 log.txt
-        done
-        scripts/test-native-threads.sh $A "$RUNNER_TEMP/threads" > log.txt 2>&1; echo "TOTAL threads rc=$? $(tail -1 log.txt)"
-        scripts/test-native-programs.sh $A "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 enum-actors-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 > log.txt 2>&1; echo "TOTAL programs rc=$? $(tail -1 log.txt)"; grep -A12 '^FAIL' log.txt | head -60
+        node --test tests/*.test.mjs > log.txt 2>&1
+        grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
+        grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
+        test -s log.txt
