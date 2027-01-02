@@ -1,44 +1,67 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: net combined 95263786
+name: llvm copy 5a058db9 8999cbc5
 on: push
 permissions:
   contents: read
+env:
+  CL_SHA: 5a058db95c73603f9adcdd04a457176fa81b6be5
+  LL_SHA: 8999cbc54705cdac54c7a8752b5057d9fcc69757
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
 jobs:
-  net:
+  gate:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        head: [95263786761dcd627d0066eb7cf2f89dca1fdb97]
-        part: [suite, actors, actors-aot, upgrade, shared]
-        include:
-          - {os: ubuntu-24.04-arm, head: f545b8f5ea55c56fd1ca6beb86aa36cc9851e6a3, part: stress}
-          - {os: ubuntu-24.04-arm, head: 916e24512d93a8ed9e47f169e96a167fd74c52df, part: stress}
+        part: [mail-llvm, programs-llvm, heap, upgrade, threads, runtime]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.net, ref: "${{ matrix.head }}", path: net, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 5a058db95c73603f9adcdd04a457176fa81b6be5, path: cl, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.llvm, ref: 8999cbc54705cdac54c7a8752b5057d9fcc69757, path: ll, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-source.cranelift, ref: 1bc27e2968a1ebc15e2c4707c5256fcd8e09fe96, path: old, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
-          test "$(git -C net rev-parse HEAD)" = "${{ matrix.head }}"; cd net
-          command -v dotnet >/dev/null && dotnet --list-sdks | grep -q '^10\.' || { curl -fsSL https://dot.net/v1/dotnet-install.sh -o $RUNNER_TEMP/i.sh; bash $RUNNER_TEMP/i.sh --channel 10.0 --install-dir $RUNNER_TEMP/dn; export PATH=$RUNNER_TEMP/dn:$PATH DOTNET_ROOT=$RUNNER_TEMP/dn; }
+          test "$(git -C cl rev-parse HEAD)" = "$CL_SHA"; test "$(git -C ll rev-parse HEAD)" = "$LL_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld libsqlite3-dev python3 >/dev/null
+          export CLANG=clang CC=clang CXX=clang++
+          B=$PWD/ll/scripts/build-native-source-cli.sh; R=$PWD/ll/src/main/cpp
+          mail() { for s in "" --sanitize; do python3 $T/tests/native_nominal_mail_actors.py --compiler $C --native-builder $B --backend $1 --rounds 1 --carriers 1,4 --jobs 4 $s; done; }
           case "${{ matrix.part }}" in
-            suite) dotnet run --project verification/Ores.Net.Tests -c Release 2>&1 | tee $RUNNER_TEMP/o | grep -a "SUITE_\|error"; grep -aq "SUITE_LEDGER ran=[0-9]* failed=0" $RUNNER_TEMP/o ;;
-            actors) python3 verification/verify-mail-actors.py --rounds 3 ;;
-            actors-aot)
-              sudo apt-get update -qq; sudo apt-get install -y clang zlib1g-dev >/dev/null
-              python3 verification/verify-mail-actors.py --rounds 2 --aot linux-$([ "$(uname -m)" = aarch64 ] && echo arm64 || echo x64) ;;
-            upgrade) bash ci/test-general-actor-upgrade.sh 2>&1 | tail -60 ;;
-            shared)
-              dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
-              dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
-              ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" actor-pools-v1 tasks-v1 actor-tasks-v1 task-scope-v1 cleanup-v1 threads-v1 return-owner-v1 enum-actors-v1 enums-v1 if-forms-v1
-              ci/test-nominal-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" ;;
-            stress)
-              dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
-              dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
-              f=0; for i in $(seq 1 240); do ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" actor-tasks-v1/stopped-cleanup > $RUNNER_TEMP/s$((i%16)) 2>&1 & if (( i % 16 == 0 )); then for p in $(jobs -p); do wait $p || f=$((f+1)); done; fi; done; for p in $(jobs -p); do wait $p || f=$((f+1)); done
-              echo "STRESS runs=480 failed=$f"; grep -ah 'FAIL\|Unhandled' $RUNNER_TEMP/s[0-9]* | sort | uniq -c || true ;;
+            mail-cranelift) (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; T=cl; mail cranelift ;;
+            mail-llvm) (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; T=cl; mail llvm ;;
+            programs-llvm)
+              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$C"
+              for z in 0 1; do SANITIZE=$z bash ll/scripts/test-native-programs.sh $C $RUNNER_TEMP/p$z tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1; done ;;
+            runtime)
+              for f in "" "-fsanitize=address,undefined"; do
+                clang -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -Wpedantic $f -I$R ll/tests/native_int_array_region_test.c $R/oreslang/runtime/NativeIntArrayRegion.c -o $RUNNER_TEMP/a; $RUNNER_TEMP/a; echo "array region ok $f"
+                clang -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -Wpedantic $f -DORESLANG_NATIVE_TEST_ALLOC_FAILURE=1 -I$R ll/tests/native_int_array_transfer_test.c $R/oreslang/runtime/NativeIntArrayRegion.c -o $RUNNER_TEMP/t; $RUNNER_TEMP/t; echo "array transfer ok $f"
+                clang++ -std=c++20 -Wall -Wextra -Wpedantic -Werror $f -I$R ll/tests/atto_actor_memory_v1_test.cpp -o $RUNNER_TEMP/m; $RUNNER_TEMP/m
+              done
+              (cd ll && cargo test --manifest-path nominal-compiler/Cargo.toml --no-fail-fast && cargo test --manifest-path frontend/nominal_shared/Cargo.toml --no-fail-fast && python3 tests/test_nominal_upstream_delta.py) ;;
+            heap)
+              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
+              C=$PWD/cl/target/debug/orescranelift; L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; cd ll
+              for z in 0 1; do node tests/loop_rounds_v1.mjs --compiler $L --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --carriers 1,4 --sanitize $z; done
+              ATTO_LLVM=$L node --test tests/event_sourced_actor_v1.test.mjs ;;
+            threads)
+              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
+              L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"
+              for z in 0 1; do SANITIZE=$z bash ll/scripts/test-native-threads.sh $L $RUNNER_TEMP/tl$z; SANITIZE=$z ATTO_LLVM_ROOT=$PWD/ll bash cl/scripts/test-native-threads.sh $PWD/cl/target/debug/orescranelift $RUNNER_TEMP/tc$z; done ;;
+            unit-cranelift) cd cl; cargo test --no-fail-fast ;;
+            upgrade)
+              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
+              C=$PWD/cl/target/debug/orescranelift; L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; E=emit-hosted-nominal-object-v1; cd ll
+              for z in 0 1; do node tests/general_actor_upgrade_v1.mjs --compiler $L --carriers 1,4 --sanitize $z; done
+              node tests/general_actor_upgrade_v1.mjs --compiler $C --emit $E --carriers 1,4
+              node tests/general_actor_upgrade_v1.mjs --compiler $L --image-compiler $C --image-emit $E --carriers 1,4
+              node tests/general_actor_upgrade_v1.mjs --compiler $C --emit $E --image-compiler $L --image-emit "" --carriers 1,4 ;;
           esac
