@@ -1,0 +1,75 @@
+name: rollback to the kept state
+on: [push]
+permissions:
+  contents: read
+env:
+  LLVM: "5dc649013530e52f5fdc6043a06de9ddd2c1b1e1"
+  CLIENT: "4c15e6c3f4259c3e524cfb785bf77596aa3eb3e9"
+jobs:
+  live:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        sanitize: ["0", "1", thread]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "${{ env.LLVM }}", path: llvm, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "${{ env.CLIENT }}", path: client, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          (cd client && cargo build --release --locked --workspace) & a=$!
+          cargo build --release --locked --manifest-path llvm/nominal-compiler/Cargo.toml --bin atto-llvm
+          wait $a
+      - name: Deploy to live actors
+        run: ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node llvm/tests/atto_deploy_general_actors_v1.mjs --deploy client/target/release/atto-deploy --compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Upgrades, trials and saved actors
+        if: always()
+        run: |
+          set -euo pipefail
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime2"
+          c=(--compiler llvm/nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }})
+          node llvm/tests/general_actor_upgrade_trial_v1.mjs "${c[@]}"
+          node llvm/tests/general_actor_upgrade_v1.mjs "${c[@]}"
+          node llvm/tests/saved_actor_host_v1.mjs "${c[@]}" --kills 5 --sharing 3
+  endpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "${{ env.LLVM }}", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "${{ env.CLIENT }}", path: _deploy, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev cmake ninja-build libssl-dev
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+      - name: Receipts
+        run: ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/_common" timeout 1200 scripts/test-atto-actor-hot-deploy-v1.sh
+      - name: Control endpoint
+        if: always()
+        run: |
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" timeout 900 scripts/test-atto-deploy-control-v1.sh
+  tenants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: "${{ env.LLVM }}", persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang wabt cmake python3 libssl-dev
+      - run: |
+          set -euo pipefail
+          cmake -S tests/tenant-vm -B build/core -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build/core -j 4 --target tenant_vm_deploy_test
+          ctest --test-dir build/core --no-tests=error -V -R '^tenant_vm_deploy_test$'
