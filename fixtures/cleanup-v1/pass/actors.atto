@@ -1,0 +1,38 @@
+// flags: --carriers 1
+// flags: --carriers 4
+// order: defer 1 | finally 1 | helper 1 | caught 1 | kept 1 | defer 3 | finally 3 | helper 3 | caught 3 | kept 2 | bye
+// says: actor Worker restarted after a failure
+// never: defer 2
+// never: finally 2
+// never: skipped
+// In an actor cleanup runs on every way out but a panic: the actor ends that
+// receive at once, drops what it had changed since the last wait and restarts.
+fnc fail(int n): int { throw! new Error("caught " + to_string(n)); }
+fnc lose(): void { defer { stdio.println("skipped"); }; panic! new Error("lost"); }
+fnc helper(int n): void {
+  try { defer { stdio.println("helper " + to_string(n)); }; val x = fail(n); }
+  catch (e) { stdio.println(e.message); }
+}
+define serial actor Worker as
+  let int kept = 0;
+  susp receive(ActorMail<int> mail): void using state.read, state.write {
+    val n = mail.value;
+    try {
+      susp defer { await process.sleep_async(1); stdio.println("defer " + to_string(n)); };
+      if n == 2 do lose(); fi
+      await process.sleep_async(1);
+    } finally { stdio.println("finally " + to_string(n)); }
+    helper(n);
+    self.handle_state(critical-write |s| -> { set s.kept <- s.kept + 1; });
+    val kept = self.handle_state(critical-read |s| -> s.kept);
+    stdio.println("kept " + to_string(kept));
+  }
+  tear_down(): void { defer { stdio.println("bye"); }; }
+end
+pub susp fnc main(): int {
+  val w = await spawn Worker();
+  w.send(1); w.send(2); w.send(3);
+  stop! w;
+  await w.get_done();
+  return 42;
+}
