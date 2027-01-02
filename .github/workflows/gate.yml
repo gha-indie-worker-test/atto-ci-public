@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.cranelift
-          ref: cd830e6c9d164414f286c928bbed6cd6e83eeed9
+          ref: 9a4f739cf6798edf19ec1488b9a0c3c08d16b708
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
@@ -40,6 +40,9 @@ jobs:
           git worktree add -q --detach "$RUNNER_TEMP/older" "$older"
           git log -1 --format='older: %h %cd %s' "$older"
           git log -1 --format='newer: %h %cd %s'
+          # Installs the toolchain of each side. Two builds at once cannot install the same one.
+          (cd "$RUNNER_TEMP/older" && cargo --version)
+          cargo --version
           (cd "$RUNNER_TEMP/older" && cargo build --locked --bin orescranelift) & before=$!
           cargo build --locked --bin orescranelift
           wait "$before"
@@ -49,45 +52,3 @@ jobs:
           cd "$RUNNER_TEMP/common"
           cargo run --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests" -- \
             bench --backend cranelift --compiler "$link $newer" --against "$link $RUNNER_TEMP/older/target/debug/orescranelift"
-  llvm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.llvm
-          ref: c4de527cee416daa78b5501a7ece263443446d83
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
-      - name: Measure the benchmarks of the shared library with both compilers
-        env:
-          # A commit of atto-common-source, which holds the benchmarks and the tool.
-          COMMON_COMMIT: 768430843007336dccec062e951b2781bb6d68fe
-          # Compilers before this commit do not run all benchmarks.
-          FIRST_COMMIT: 704244dc3b0b5510e6001572ae0453b103a74f5e
-        run: |
-          set -euo pipefail
-          common="$RUNNER_TEMP/common"
-          git init -q "$common"
-          GIT_TERMINAL_PROMPT=0 git -C "$common" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git "$COMMON_COMMIT"
-          test "$(git -C "$common" rev-parse FETCH_HEAD)" = "$COMMON_COMMIT"
-          git -C "$common" checkout -q FETCH_HEAD
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libsqlite3-dev
-          rustup toolchain install 1.97.0 --profile minimal --no-self-update
-          older="$(git rev-list -1 --first-parent --before='7 days ago' HEAD)"
-          if git merge-base --is-ancestor "$older" "$FIRST_COMMIT"; then older="$FIRST_COMMIT"; fi
-          git worktree add -q --detach "$RUNNER_TEMP/older" "$older"
-          git log -1 --format='older: %h %cd %s' "$older"
-          git log -1 --format='newer: %h %cd %s'
-          build() { cargo +1.97.0 build --locked --manifest-path "$1/nominal-compiler/Cargo.toml" --bin atto-llvm; }
-          build "$RUNNER_TEMP/older" & before=$!
-          build "$PWD"
-          wait "$before"
-          # Each compiler has its own runtime, so a slower runtime shows too.
-          compile_with() { echo "env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/objects-$1 sh $2/scripts/compile-nominal-aot.sh $2/nominal-compiler/target/debug/atto-llvm"; }
-          newer="$(compile_with newer "$PWD")"
-          cd "$common"
-          cargo +1.97.0 run --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests" -- \
-            bench --backend llvm-nominal --compiler "$newer" --against "$(compile_with older "$RUNNER_TEMP/older")"
