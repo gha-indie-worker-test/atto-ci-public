@@ -1,22 +1,45 @@
-name: Rust jobs that ran out of memory, 1a71215c9
+name: Rust after the merge of main, a6973e82f
 on: push
 permissions: { contents: read }
-env: { RUST_MIN_STACK: '16777216', CARGO_INCREMENTAL: 0 }
+env: { RUST_MIN_STACK: '16777216', CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0 }
 jobs:
-  one:
+  cargo:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy: { fail-fast: false, max-parallel: 3, matrix: { w: [durable-scalar-entry, pipe-template-v1, receiverless-mtd-exact-head, shared-return-selector-guest, typed-actor-contract-mainline, vrtl-dsp-actor, vrtl-timeline] } }
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { side: [a6973e82f97ffd055be5b3a1ffa424616dcf98e8, 702e78909402626183a3cdbfa7f0b19c252547aa], shard: [0, 1, 2] }
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: '${{ matrix.side }}', persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: 24 }
-      - run: |
-          git clone -q --depth 1 https://github.com/atto-lang/atto-automated-jobs.git tool
-          (cd tool/tools/workflow-replay && cargo build --release --locked)
-          R=$PWD/tool/tools/workflow-replay/target/release/workflow-replay
-          git clone -q https://github.com/atto-lang/atto-source.rs.git atto-source.rs
-          git -C atto-source.rs checkout -q 1a71215c904c443b16d4180da37e3cba5f441147
-          $R plan --source atto-source.rs --out all.json | tail -3
-          jq --arg w "${{ matrix.w }}.yml" 'map(select([.[]?|strings]|any(.==$w or endswith("/"+$w))))' all.json > plan.json
-          n=$(jq length plan.json); echo "jobs chosen: $n"; test "$n" -gt 0
-          $R run --plan plan.json --source atto-source.rs --repository atto-lang/atto-source.rs --sha 1a71215c904c443b16d4180da37e3cba5f441147 --shard 0/1 --step-minutes 50 --summary "$GITHUB_STEP_SUMMARY"
+      - shell: bash {0}
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown; rustup default 1.85.1
+          sudo apt-get update -qq; sudo apt-get install -y -qq clang libsqlite3-dev wabt
+          A=$(ls tests/*.rs | awk 'NR%3==${{ matrix.shard }}' | sed 's#tests/##;s#\.rs##;s#^#--test #'); test ${{ matrix.shard }} = 0 && A="$A --lib --bins"
+          cargo test --locked --no-fail-fast $A > "$RUNNER_TEMP/out" 2>&1; rc=$?
+          echo "passed $(grep -cE '^test .* ok$' "$RUNNER_TEMP/out")"; grep -E '^test .* FAILED|^error' "$RUNNER_TEMP/out" | sort -u
+          grep -A12 -E '^---- .* stdout' "$RUNNER_TEMP/out" | cut -c1-400 | head -200; exit $rc
+  more:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { part: [conformance, nominal] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.rs, ref: a6973e82f97ffd055be5b3a1ffa424616dcf98e8, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - if: matrix.part == 'conformance'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release --bin attoc
+          cargo rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib -- -C link-arg=--max-memory=67108864
+          ATTOC="$PWD/target/release/attoc" node tests/conformance.mjs > "$RUNNER_TEMP/log" 2>&1 || { tail -40 "$RUNNER_TEMP/log"; exit 1; }
+          tail -3 "$RUNNER_TEMP/log"
+      - if: matrix.part == 'nominal'
+        shell: bash {0}
+        run: |
+          rustup target add wasm32-unknown-unknown; sudo apt-get update -qq; sudo apt-get install -y -qq clang lld libsqlite3-dev wabt
+          cd nominal; if test -f Cargo.toml; then cargo test --locked --no-fail-fast --workspace; else rc=0; for m in */Cargo.toml; do cargo test --locked --no-fail-fast --manifest-path $m || rc=1; done; exit $rc; fi
