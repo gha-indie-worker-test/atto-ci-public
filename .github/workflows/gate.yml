@@ -1,0 +1,68 @@
+name: gate
+on: push
+permissions:
+  contents: read
+jobs:
+  part:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [saved-0, saved-1, saved-thread, upgrade-0, upgrade-1, others-0, others-1]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm > build.log 2>&1 || { grep -A14 -E "^error" build.log | head -150; exit 1; }
+      - name: Test
+        run: |
+          set -euo pipefail
+          C="--compiler nominal-compiler/target/release/atto-llvm"
+          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          part=${{ matrix.part }}; san=${part#*-}
+          case "$part" in
+            saved-*)
+              clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -I src/main/cpp tests/saved_actor_v1_test.cpp -lsqlite3 -o "$RUNNER_TEMP/t"
+              "$RUNNER_TEMP/t"
+              if [ "$san" = thread ]; then sudo sysctl -w vm.mmap_rnd_bits=28; fi
+              node tests/saved_actor_host_v1.mjs $C --sanitize $san ;;
+            upgrade-*) node tests/general_actor_upgrade_v1.mjs $C --sanitize $san ;;
+            others-*)
+              node tests/general_actor_heap_v1.mjs $C --sanitize $san
+              node tests/loop_rounds_v1.mjs $C --sanitize $san
+              node tests/general_actor_mailbox_v1.mjs $C --sanitize $san
+              node tests/actor_events_v1.mjs $C --sanitize $san
+              if [ "$san" = 0 ]; then node tests/schedule_control_v1.mjs $C; fi ;;
+          esac
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: "25"}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { dotnet-version: '10.0.x' }
+      - name: Test
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm > build.log 2>&1 & B=$!
+          git clone -q --filter=blob:none https://github.com/atto-lang/atto-source.net.git ../net
+          git -C ../net checkout -q 660cefa4918d9866699065d1bf31ec16f1ba5dcc
+          git clone -q --filter=blob:none https://github.com/atto-lang/atto-source.java.git ../java
+          git -C ../java checkout -q a0d36aecb138693b7ac4cca2349c50bdc1e5fec1
+          sed -i 's/^trap .*/echo "$work" > \/tmp\/work/' ../net/ci/test-durable-general-actors.sh
+          bash ../net/ci/test-durable-general-actors.sh 2 > net.log 2>&1 || { tail -40 net.log; exit 1; }
+          (cd ../java; mvn -B -q test-compile dependency:build-classpath -Dmdep.outputFile=/tmp/cp > b.log 2>&1 || { tail -40 b.log; exit 1; }
+          printf '#!/bin/bash\nn=${1#p}\n[ $((n / 2 %% 2)) = 0 ] && exec /tmp/ledger-cli share "$@"\nexec java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 --enable-native-access=ALL-UNNAMED -cp %s dev.oreslang.runtime.AttoSharedShardsHost "$@"\n' "$PWD/target/test-classes:$PWD/target/classes:$(cat /tmp/cp)" > /tmp/mix; chmod +x /tmp/mix)
+          wait $B || { grep -A14 -E "^error" build.log | head -150; exit 1; }
+          sed -i "s|^  const list = Object.entries(made).*|  await run('cp', [binary, '/tmp/ledger-cli']);\n&|" tests/saved_actor_host_v1.mjs
+          node tests/saved_actor_host_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize 0 --carriers 2 --kills 30 --sharing 40 --power-cuts 10 --also "dotnet $(cat /tmp/work)/clr/Ores.Net.DurableGeneralActors.dll"
+          dotnet "$(cat /tmp/work)/clr/Ores.Net.DurableGeneralActors.dll" --shared-with 60 /tmp/mix 2> e.log || { grep -v WARN e.log | head -60; exit 1; }
