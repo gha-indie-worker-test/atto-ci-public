@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 842a6b496ebf257e59db026df3817923deabaa09, path: cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: 8e66b85e4c3fbc9e1592f12c511e6fcb4f505061, path: cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.llvm, ref: b63efcfd356ed76c67323b714953172ec4dc2486, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -42,11 +42,13 @@ jobs:
           lint)
             cd cranelift; cargo clippy --locked --all-targets -- -D warnings > log.txt 2>&1 && echo "TOTAL 1 lint clean" || { grep -E '^(error|warning)' -A6 log.txt | head -40; exit 1; } ;;
           library)
+            export ATTO_NATIVE_RUNTIME="$PWD/llvm/src/main/cpp/oreslang/runtime" PYTHONDONTWRITEBYTECODE=1
+            sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
             (cd cranelift && cargo build --locked --release)
             cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
             (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $GITHUB_WORKSPACE/cranelift/target/release/orescranelift" --revision local --out "$RUNNER_TEMP/guests.tsv" --jobs 4) > guests.log 2>&1 || tail -5 guests.log
             echo "GUESTS $(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l) pass"
-            awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"; test -s "$RUNNER_TEMP/guests.tsv" ;;
+            awk -F'\t' '!/^#/ && $2!="pass" {print "GUEST " $0}' "$RUNNER_TEMP/guests.tsv"; test "$(awk -F'\t' '$2=="pass"' "$RUNNER_TEMP/guests.tsv" | wc -l)" -ge 170 ;;
           programs:*)
             sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
             (cd cranelift && cargo build --locked --bin attoc-cranelift)
