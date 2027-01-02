@@ -1,248 +1,124 @@
-name: Nominal native guests
+name: LLVM upgrades
 on:
   push:
 permissions:
   contents: read
 jobs:
-  guests:
+  upgrade:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["0", "1"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: atto-lang/atto-source.cranelift
-          ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa
+          repository: atto-lang/atto-source.llvm
+          ref: 02a755533933beedc71286449ff94f0d75df6427
           persist-credentials: false
-      - name: Run emitted guests against the pinned native record and array runtime
-        env:
-          # A commit of atto-source.llvm main. Compiled code calls its array views, error and loop round functions.
-          RUNTIME_COMMIT: 02a755533933beedc71286449ff94f0d75df6427
+      - name: Shared upgrade rules (atto-common-source main)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          path: _common
+          persist-credentials: false
+      - name: Upgrade live actors
         run: |
           set -euo pipefail
-          git init -q "$RUNNER_TEMP/native"
-          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$RUNTIME_COMMIT"
-          test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = "$RUNTIME_COMMIT"
-          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD -- src/main/cpp/oreslang/runtime
-          cargo build --locked --bin orescranelift
-          runtime="$RUNNER_TEMP/native/src/main/cpp/oreslang/runtime"
-          python3 tests/native_nominal_identity.py --compiler target/debug/orescranelift --runtime "$runtime"
-          python3 tests/native_nominal_identity.py --compiler target/debug/orescranelift --runtime "$runtime" --sanitize
-  shared-library:
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Go back to the code and state from before an upgrade
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_trial_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Compare waiting actors with the shared rules
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/general_actor_upgrade_rules_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --common _common --sanitize ${{ matrix.sanitize }}
+      - name: Run programs in chosen orders
+        if: matrix.sanitize == '0'
+        run: |
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/schedule_control_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm
+      - name: Keep actors in a file
+        run: |
+          clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -I src/main/cpp \
+            tests/saved_actor_v1_test.cpp -lsqlite3 -o "$RUNNER_TEMP/saved-actor-v1-test"
+          "$RUNNER_TEMP/saved-actor-v1-test"
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/saved_actor_host_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Keep what a receive creates in its actor's heap
+        run: |
+          node tests/general_actor_heap_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Free what each round of a loop made
+        run: |
+          node tests/loop_rounds_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+          node tests/general_actor_mailbox_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Record what actors did
+        run: |
+          node tests/actor_events_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+          node tests/actor_events_upgrade_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+      - name: Release what ended actors held
+        run: |
+          node tests/actor_retirement_v1.mjs \
+            --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
+  deploy:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa
-          persist-credentials: false
-      - name: Run the shared library's guest programs and compare with the recorded results
-        env:
-          # Commits of atto-common-source and atto-source.llvm. Move COMMON_COMMIT when
-          # contracts/stdlib-guests-v1/results/cranelift.tsv is recorded again.
-          COMMON_COMMIT: 967e030f37d881b569a9276b15203401e5cc9522
-          RUNTIME_COMMIT: 02a755533933beedc71286449ff94f0d75df6427
-        run: |
-          set -euo pipefail
-          fetch() {
-            git init -q "$RUNNER_TEMP/$1"
-            GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/$1" -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/$2.git" "$3"
-            test "$(git -C "$RUNNER_TEMP/$1" rev-parse FETCH_HEAD)" = "$3"
-          }
-          fetch common atto-common-source "$COMMON_COMMIT"
-          git -C "$RUNNER_TEMP/common" checkout -q FETCH_HEAD
-          fetch native atto-source.llvm "$RUNTIME_COMMIT"
-          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD -- src/main/cpp/oreslang/runtime
-          cargo build --locked --bin orescranelift
-          compiler="env ATTO_NATIVE_RUNTIME=$RUNNER_TEMP/native/src/main/cpp/oreslang/runtime sh $PWD/scripts/compile-nominal-aot.sh $PWD/target/debug/orescranelift"
-          cd "$RUNNER_TEMP/common"
-          cargo build --release --locked --manifest-path tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-          guests="$RUNNER_TEMP/guests/release/atto-guests"
-          "$guests" run --backend cranelift --compiler "$compiler" --revision "74818ba1cdbbd27f27cbbc2624aba64cf0a156aa" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/cranelift.tsv"
-          "$guests" gate --baseline contracts/stdlib-guests-v1/results/cranelift.tsv --results "$RUNNER_TEMP/cranelift.tsv"
-  threads:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        sanitize: ['0', '1', thread]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+        sanitize: ["0", "1"]
+    env:
+      DEPLOY_COMMIT: aa3af2cc7cab3902e10904391ce449fa404eb529
+      # Also builds images for processes of this compiler, and says who sends what.
+      CRANELIFT_COMMIT: 46da201a7ca0887798f8e765f659d308339c1fb5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: atto-lang/atto-source.cranelift
-          ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa
+          repository: atto-lang/atto-source.llvm
+          ref: 02a755533933beedc71286449ff94f0d75df6427
           persist-credentials: false
-      - name: Run the programs with threads, tasks and isolated actors
-        env:
-          # A commit of atto-source.llvm, which holds the runtime.
-          RUNTIME_COMMIT: 02a755533933beedc71286449ff94f0d75df6427
-          SANITIZE: ${{ matrix.sanitize }}
-        run: |
-          set -euo pipefail
-          git init -q "$RUNNER_TEMP/native"
-          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$RUNTIME_COMMIT"
-          test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = "$RUNTIME_COMMIT"
-          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libsqlite3-dev
-          cargo build --locked --bin attoc-cranelift
-          ATTO_LLVM_ROOT="$RUNNER_TEMP/native" scripts/test-native-threads.sh target/debug/attoc-cranelift "$RUNNER_TEMP/threads"
-          ATTO_LLVM_ROOT="$RUNNER_TEMP/native" scripts/test-native-programs.sh target/debug/attoc-cranelift "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1 unwrap-v1 if-forms-v1 files-v1
-  actors:
-    strategy:
-      fail-fast: false
-      matrix:
-        sanitize: ['', '--sanitize']
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-deploy.rs
+          ref: ${{ env.DEPLOY_COMMIT }}
+          path: _deploy
+          persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.cranelift
-          ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa
+          ref: ${{ env.CRANELIFT_COMMIT }}
+          path: _cranelift
           persist-credentials: false
-      - name: Run the programs with general actors
-        env:
-          # A commit of atto-source.llvm, which holds the runtime.
-          RUNTIME_COMMIT: 02a755533933beedc71286449ff94f0d75df6427
+      - name: Build both compilers and atto-deploy
         run: |
           set -euo pipefail
-          git init -q "$RUNNER_TEMP/native"
-          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$RUNTIME_COMMIT"
-          test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = "$RUNTIME_COMMIT"
-          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libsqlite3-dev
-          cargo build --locked --bin attoc-cranelift
-          python3 tests/native_nominal_mail_actors.py --compiler target/debug/attoc-cranelift --native-builder "$RUNNER_TEMP/native/scripts/build-native-source-cli.sh" ${{ matrix.sanitize }}
-  retirement:
-    strategy:
-      fail-fast: false
-      matrix:
-        sanitize: ['0', '1']
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa
-          persist-credentials: false
-      - name: Compare what ended actors release with the recorded results
-        env:
-          # A commit of atto-source.llvm, which holds the runtime, the test and the results.
-          RUNTIME_COMMIT: 02a755533933beedc71286449ff94f0d75df6427
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          cargo build --locked --manifest-path _cranelift/Cargo.toml --bin attoc-cranelift
+      - name: Deploy to live actors with atto-deploy
         run: |
-          set -euo pipefail
-          git init -q "$RUNNER_TEMP/native"
-          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$RUNTIME_COMMIT"
-          test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = "$RUNTIME_COMMIT"
-          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libsqlite3-dev
-          cargo build --locked --bin orescranelift
-          node "$RUNNER_TEMP/native/tests/actor_retirement_v1.mjs" --compiler target/debug/orescranelift \
-            --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }}
-          # Actors that go back to their code and state from before an upgrade.
-          node "$RUNNER_TEMP/native/tests/general_actor_upgrade_trial_v1.mjs" --compiler target/debug/orescranelift \
-            --emit emit-hosted-nominal-object-v1 --carriers 2,8 --rounds 1 --sanitize ${{ matrix.sanitize }}
-  loop-rounds:
-    strategy:
-      fail-fast: false
-      matrix:
-        sanitize: ['0', '1']
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa
-          persist-credentials: false
-      - name: Run loops that make more text and objects than one call may hold
-        env:
-          # The test and the runtime are in atto-source.llvm.
-          RUNTIME_COMMIT: 02a755533933beedc71286449ff94f0d75df6427
-          SANITIZE: ${{ matrix.sanitize }}
+          node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler nominal-compiler/target/release/atto-llvm --carriers 1,4 --rounds 1 --sanitize ${{ matrix.sanitize }}
+      - name: Deploy an image of the other compiler
         run: |
-          set -euo pipefail
-          git init -q "$RUNNER_TEMP/native"
-          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$RUNTIME_COMMIT"
-          test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = "$RUNTIME_COMMIT"
-          git -C "$RUNNER_TEMP/native" checkout -q FETCH_HEAD
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld libsqlite3-dev
-          cargo build --locked --bin orescranelift
-          CC=clang CXX=clang++ CLANG=clang node "$RUNNER_TEMP/native/tests/loop_rounds_v1.mjs" --compiler "$PWD/target/debug/orescranelift" --emit emit-hosted-nominal-object-v1 --sanitize "$SANITIZE"
-  live-upgrades:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa
-          persist-credentials: false
-      - name: Replace the code of live actors, also with the atto-deploy command
-        env:
-          # Commits of atto-source.llvm, which holds the tests and the runtime, and of atto-deploy.rs.
-          RUNTIME_COMMIT: 02a755533933beedc71286449ff94f0d75df6427
-          DEPLOY_COMMIT: 956821a4dd594d230001462f5848f9e359135c19
+          node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler nominal-compiler/target/release/atto-llvm \
+            --image-compiler _cranelift/target/debug/attoc-cranelift --image-emit emit-hosted-nominal-object-v1 \
+            --carriers 1 --rounds 1 --only "new source changes" --sanitize ${{ matrix.sanitize }}
+      - name: Release a new version of a whole program
         run: |
-          set -euo pipefail
-          fetch() {
-            git init -q "$RUNNER_TEMP/$1"
-            GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/$1" -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/$2.git" "$3"
-            test "$(git -C "$RUNNER_TEMP/$1" rev-parse FETCH_HEAD)" = "$3"
-            git -C "$RUNNER_TEMP/$1" checkout -q FETCH_HEAD
-          }
-          fetch native atto-source.llvm "$RUNTIME_COMMIT"
-          fetch client atto-deploy.rs "$DEPLOY_COMMIT"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang libsqlite3-dev
-          cargo build --locked --bin attoc-cranelift
-          (cd "$RUNNER_TEMP/client" && cargo build --release --locked --workspace)
-          export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime-objects"
-          node "$RUNNER_TEMP/native/tests/general_actor_upgrade_v1.mjs" --compiler "$PWD/target/debug/attoc-cranelift" --emit emit-hosted-nominal-object-v1
-          node "$RUNNER_TEMP/native/tests/atto_deploy_general_actors_v1.mjs" --deploy "$RUNNER_TEMP/client/target/release/atto-deploy" --compiler "$PWD/target/debug/attoc-cranelift" --emit emit-hosted-nominal-object-v1
-  cargo-tests-0:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa, persist-credentials: false }
-      - run: |
-          set -uo pipefail
-          if [ 0 = 0 ]; then targets="--lib --bins"; else targets=$(ls tests/*.rs | sed 's|tests/||; s|\.rs$||' | awk 'NR%2==0-1{printf "--test %s ", $1}'); fi
-          status=0; cargo test --locked --no-fail-fast $targets > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          grep -aE '^test .*FAILED|^test result: FAILED|panicked|^error' "$RUNNER_TEMP/log" | head -60 || true
-          echo "passed: $(grep -acE '^test .* ok$' "$RUNNER_TEMP/log")"; tail -5 "$RUNNER_TEMP/log"
-          exit $status
-  cargo-tests-1:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa, persist-credentials: false }
-      - run: |
-          set -uo pipefail
-          if [ 1 = 0 ]; then targets="--lib --bins"; else targets=$(ls tests/*.rs | sed 's|tests/||; s|\.rs$||' | awk 'NR%2==1-1{printf "--test %s ", $1}'); fi
-          status=0; cargo test --locked --no-fail-fast $targets > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          grep -aE '^test .*FAILED|^test result: FAILED|panicked|^error' "$RUNNER_TEMP/log" | head -60 || true
-          echo "passed: $(grep -acE '^test .* ok$' "$RUNNER_TEMP/log")"; tail -5 "$RUNNER_TEMP/log"
-          exit $status
-  cargo-tests-2:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 74818ba1cdbbd27f27cbbc2624aba64cf0a156aa, persist-credentials: false }
-      - run: |
-          set -uo pipefail
-          if [ 2 = 0 ]; then targets="--lib --bins"; else targets=$(ls tests/*.rs | sed 's|tests/||; s|\.rs$||' | awk 'NR%2==2-1{printf "--test %s ", $1}'); fi
-          status=0; cargo test --locked --no-fail-fast $targets > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          grep -aE '^test .*FAILED|^test result: FAILED|panicked|^error' "$RUNNER_TEMP/log" | head -60 || true
-          echo "passed: $(grep -acE '^test .* ok$' "$RUNNER_TEMP/log")"; tail -5 "$RUNNER_TEMP/log"
-          exit $status
+          node tests/atto_deploy_release_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            --compiler _cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }}
