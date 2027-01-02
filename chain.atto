@@ -1,0 +1,18 @@
+define enum Next { Go { to: ActorRef<Sink> }, Stop }
+define actor Sink as
+  let int total = 0;
+  receive(ActorMail<Next> mail): void using state.write {
+    val int now = self.handle_state(critical-write |s| -> { set s.total <- s.total + 1; return s.total; });
+    do match mail.value over
+      on Go { to } -> {
+        if (now < 1000000) { to.send(Next.Go { to: to }); } else { stdio.println("done " + to_string(now)); }
+      }
+      on Stop -> { stdio.println("stop"); }
+    end
+  }
+end
+pub susp fnc main(): int {
+  val sink = spawn Sink();
+  sink.send(Next.Go { to: sink });
+  return 0;
+}
