@@ -14,13 +14,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [2850c16dd64bcac73411fad03a1415d8c7dd12e9, aa76b119b0e645a7a1f945716aa4b13fbc27496a]
+        commit: [a515b3c8f4f7d8ab4bbbadb0d91db615aec1d68a, 9f654d9cb5704b99a2d28cdf8f5f76557dfbdbfd]
         sanitize: ["0", "1"]
-        part: [upgrade, rest]
+        part: [upgrade, rest, deploy]
     env:
       SAN: ${{ matrix.sanitize }}
       COMMIT: ${{ matrix.commit }}
       PART: ${{ matrix.part }}
+      ATTO_ACTOR_BOUNDARY: "1"
     steps:
       - name: Get the commit and the shared rules
         run: |
@@ -32,6 +33,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang libsqlite3-dev >/dev/null
           cd src && cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+          if [ "$PART" = deploy ]; then cd ..; get deploy atto-deploy.rs aa3af2cc7cab3902e10904391ce449fa404eb529; cargo build --locked --workspace --manifest-path deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"; fi
       - name: Run the suites
         run: |
           set -uo pipefail
@@ -41,8 +43,11 @@ jobs:
           if [ $PART = upgrade ]; then
             suite general_actor_upgrade_v1
             suite general_actor_upgrade_trial_v1
+            suite actor_boundary_v1
             suite general_actor_upgrade_rules_v1 --common _common
             if [ $SAN = 0 ]; then ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" say schedule_control_v1 node tests/schedule_control_v1.mjs --compiler $C; fi
+          elif [ $PART = deploy ]; then
+            say deploy node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" --compiler $C --carriers 1,4 --rounds 1 --sanitize $SAN
           else
             suite app_host_v1
             for t in saved_actor_host_v1 general_actor_heap_v1 loop_rounds_v1 general_actor_mailbox_v1 actor_events_v1 actor_events_upgrade_v1 actor_retirement_v1; do suite $t; done
