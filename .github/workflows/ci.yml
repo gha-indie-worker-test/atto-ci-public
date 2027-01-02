@@ -1,0 +1,50 @@
+name: endpoint-c-tests
+on: { push: { branches: ["mirror/endpoint-compare-2"] } }
+permissions: { contents: read }
+jobs:
+  endpoint:
+    strategy:
+      fail-fast: false
+      matrix: { part: [hot-deploy] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 45ccc849c76c46a047585119510dddffc3d1059f, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-common-source, path: _common, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 51e51346875b6a84d6df586c6176675037881197, path: _deploy, persist-credentials: false }
+      - name: Build
+        if: matrix.part != 'signature'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang llvm-dev cmake ninja-build >/dev/null
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)" >/dev/null
+          cmake --build build --target oreslang-llvmc --parallel 4 2>&1 | tail -5
+      - if: matrix.part == 'hot-deploy'
+        run: |
+          set -euo pipefail
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang
+          scripts/test-atto-receive-actormail-v1.sh
+          ATTO_COMMON_SOURCE="$PWD/_common" timeout 1200 scripts/test-atto-actor-hot-deploy-v1.sh
+      - if: matrix.part == 'rules'
+        run: |
+          set -euo pipefail
+          export ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang
+          CXX=clang++ timeout 600 scripts/test-atto-actor-upgrade-check-v1.sh
+          ATTO_COMMON_SOURCE="$PWD/_common" timeout 300 scripts/test-atto-stdlib-deploy-upgrade-v1.sh
+          timeout 600 scripts/test-atto-actor-migration-v1.sh
+          timeout 300 scripts/test-atto-actor-interface-v1.sh
+      - if: matrix.part == 'signature'
+        run: |
+          set -euo pipefail
+          CC=clang ATTO_COMMON_SOURCE="$PWD/_common" scripts/test-atto-deploy-signature-v1.sh
+          CC=gcc scripts/test-atto-deploy-signature-v1.sh
+      - if: matrix.part == 'control'
+        run: |
+          set -euo pipefail
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy" 2>&1 | tail -3
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" timeout 600 scripts/test-atto-deploy-control-v1.sh | tee "$RUNNER_TEMP/control.log"
+          grep -q '^ATTO_DEPLOY_CONTROL_V1_GATE_PASS .* cli=executed crash=executed ssh=executed$' "$RUNNER_TEMP/control.log"
