@@ -12,12 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tests, "programs:0", "programs:1"]
+        part: [tests, lint, library, "programs:0", "programs:1", "programs:thread"]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 9270849f1fbabdc253ae1822fe0f31110662c266, path: cranelift, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: 56fe0a03eca14ec1649d35ceca321489db648ffe, path: cranelift, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.llvm, ref: 548078ec67c1816d9ddac7ba40613f568c69533a, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -34,7 +34,7 @@ jobs:
           case "$PART" in
           tests)
             cd cranelift; rc=0
-            cargo test --locked --no-fail-fast --bin orescranelift --test nominal_constants --test shared_library_imports --test nominal_package_namespaces --test nominal_implicit_calls --test nominal_function_values --test nominal_susp_function_values --test nominal_lambda_variables > log.txt 2>&1 || rc=$?
+            cargo test --locked --no-fail-fast --lib --bins $(ls tests/nominal_*.rs tests/shared_library_imports.rs | sed 's#tests/#--test #; s#\.rs##') > log.txt 2>&1 || rc=$?
             grep -E '^error' log.txt | head || true
             echo "TOTAL $(grep -E '^test result' log.txt | awk '{p+=$4; f+=$6} END {print p" passed "f" failed"}') rc=$rc"
             grep -E '^test .* FAILED$' log.txt | sed 's/^/FAILURE /' || true
@@ -52,5 +52,5 @@ jobs:
           programs:*)
             sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
             (cd cranelift && cargo build --locked --bin attoc-cranelift)
-            SANITIZE="${PART#programs:}" ATTO_LLVM_ROOT="$PWD/llvm" cranelift/scripts/test-native-programs.sh cranelift/target/debug/attoc-cranelift "$RUNNER_TEMP/programs" env-v1 files-v1 tasks-v1 actor-tasks-v1 | grep -v '^ok' ;;
+            SANITIZE="${PART#programs:}" ATTO_LLVM_ROOT="$PWD/llvm" cranelift/scripts/test-native-programs.sh cranelift/target/debug/attoc-cranelift "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 unwrap-v1 if-forms-v1 files-v1 env-v1 | grep -v '^ok' ;;
           esac
