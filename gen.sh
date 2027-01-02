@@ -44,6 +44,6 @@ jobs:
           "\${one[@]}" --compiler \$crane --emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "\${one[@]}" --compiler \$llvm --image-compiler \$crane --image-emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "\${one[@]}" --compiler \$llvm --carriers 1,4 --rounds 1 || fail=1
-          for t in general_actor_upgrade_v1 general_actor_mailbox_v1 general_actor_heap_v1 actor_events_v1; do echo "== \$t"; node tests/\$t.mjs --compiler \$llvm --sanitize \$SAN > "\$RUNNER_TEMP/out.txt" 2>&1 || { echo "MORE_FAILED \$t"; fail=1; }; tail -25 "\$RUNNER_TEMP/out.txt"; done
+          for t in general_actor_upgrade_v1 general_actor_upgrade_trial_v1 general_actor_mailbox_v1 general_actor_heap_v1 loop_rounds_v1 actor_retirement_v1 actor_events_v1 actor_events_upgrade_v1; do echo "== \$t"; node tests/\$t.mjs --compiler \$llvm --sanitize \$SAN > "\$RUNNER_TEMP/out.txt" 2>&1 || { echo "MORE_FAILED \$t"; fail=1; }; tail -25 "\$RUNNER_TEMP/out.txt"; done
           exit \$fail
 E
