@@ -1,153 +1,47 @@
-name: set a <- b in programs
-on:
-  push:
-    branches: ['mirror/set-programs-2']
-concurrency: {group: set-programs-2, cancel-in-progress: true}
+name: a = b needs set and an arrow
+on: {push: {branches: ['mirror/set-programs-3']}}
+concurrency: {group: set-programs-3, cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
-  cargo:
+  llvm:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {repo: atto-source.cranelift, head: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, base: 8975ae4bd9943cd3d8f25093900be518e9413d19, rust: 1.99.1, dir: ., shard: 0, of: 3}
-          - {repo: atto-source.cranelift, head: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, base: 8975ae4bd9943cd3d8f25093900be518e9413d19, rust: 1.99.1, dir: ., shard: 1, of: 3}
-          - {repo: atto-source.cranelift, head: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, base: 8975ae4bd9943cd3d8f25093900be518e9413d19, rust: 1.99.1, dir: ., shard: 2, of: 3}
-          - {repo: atto-source.rs, head: 7992191e68fbe819308f5402fb5d459ab8605608, base: 9dc5af1385086e8a381b7b299781829a3b0f6e56, rust: 1.85.1, dir: ., shard: 0, of: 3}
-          - {repo: atto-source.rs, head: 7992191e68fbe819308f5402fb5d459ab8605608, base: 9dc5af1385086e8a381b7b299781829a3b0f6e56, rust: 1.85.1, dir: ., shard: 1, of: 3}
-          - {repo: atto-source.rs, head: 7992191e68fbe819308f5402fb5d459ab8605608, base: 9dc5af1385086e8a381b7b299781829a3b0f6e56, rust: 1.85.1, dir: ., shard: 2, of: 3}
-          - {repo: atto-source.llvm, head: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, base: db3f486ae956dacc07263a0ec77370acd7e959f8, rust: 1.97.0, dir: nominal-compiler, shard: 0, of: 1}
-          - {repo: atto-source.llvm, head: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, base: db3f486ae956dacc07263a0ec77370acd7e959f8, rust: 1.97.0, dir: frontend, shard: 0, of: 1}
-          - {repo: atto-source.llvm, head: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, base: db3f486ae956dacc07263a0ec77370acd7e959f8, rust: 1.97.0, dir: ., shard: 0, of: 1}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: 'atto-lang/${{ matrix.repo }}', ref: '${{ matrix.head }}', fetch-depth: 0, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: c4819bdeb319c508911ac9cf495d83073639d36f, persist-credentials: false}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: {node-version: '24'}
-      - name: Test, and repeat on the parent commit if something fails
-        env: {RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0}
-        run: |
-          set +e
-          rustup toolchain install ${{ matrix.rust }} --profile minimal --target wasm32-unknown-unknown && rustup default ${{ matrix.rust }}
-          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev libsqlite3-dev zlib1g-dev z3 >/dev/null
-          cd ${{ matrix.dir }}; args=""; i=0
-          for f in $(ls tests/*.rs | sort); do if [ $((i % ${{ matrix.of }})) = ${{ matrix.shard }} ]; then args="$args --test $(basename $f .rs)"; fi; i=$((i+1)); done
-          [ ${{ matrix.shard }} = 0 ] && { [ -f src/lib.rs ] && args="$args --lib"; args="$args --bins"; }
-          t() {
-            cargo test --no-fail-fast $args > $1 2>&1; echo "cargo rc=$?"
-            grep -E '^error' $1 | head -20
-            echo "TOTAL $1 $(grep -E '^test result' $1 | awk '{p+=$4; f+=$6} END {print p+0 " passed " f+0 " failed"}')"
-            grep -E '^test .* FAILED$' $1 | sort -u > $1.f
-          }
-          t /tmp/head
-          if ! grep -q '^test result' /tmp/head; then tail -40 /tmp/head; exit 1; fi
-          if [ -s /tmp/head.f ]; then
-            git checkout -qf ${{ matrix.base }}; t /tmp/base
-            comm -23 /tmp/head.f /tmp/base.f > /tmp/only
-            sed 's/^/ONLY HERE /' /tmp/only; echo "ALSO ON MAIN $(comm -12 /tmp/head.f /tmp/base.f | wc -l)"
-            sed 's/^test //; s/ \.\.\. FAILED//' /tmp/only | while read n; do echo "DETAIL $n"; grep -A12 -F -e "---- $n stdout" /tmp/head | cut -c1-500; done
-            test ! -s /tmp/only
-          fi
-  rest:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix: {part: [guests, llvm-ctest]}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-common-source, ref: b30fb396b9075a7bfaa9350a697b86f9cd17741f, path: common, fetch-depth: 0, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, path: llvm, fetch-depth: 0, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, path: cranelift, fetch-depth: 0, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.rs, ref: 7992191e68fbe819308f5402fb5d459ab8605608, path: rs, fetch-depth: 0, persist-credentials: false}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: {node-version: '24'}
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        if: matrix.part == 'net'
-        with: {dotnet-version: '10.0.x'}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev libsqlite3-dev zlib1g-dev z3 >/dev/null
-      - name: Library guests, staged library from this change
-        if: matrix.part == 'guests'
+      - name: LLVM C++ tests and frontend tests
         run: |
-          set +e; export PYTHONDONTWRITEBYTECODE=1 ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime
-          rustup toolchain install 1.99.1 --profile minimal; rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
-          cargo +1.99.1 build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir /tmp/g 2>&1 | tail -2
-          (cd cranelift && cargo +1.99.1 build --locked --release 2>&1 | tail -2); (cd rs && cargo +1.85.1 build --locked --release --bin attoc 2>&1 | tail -2)
-          C=$PWD/cranelift; Q=$PWD/rs; cd common; bad=0
-          r() { /tmp/g/release/atto-guests run --library staged "$@" > /tmp/o 2>&1; rc=$?; [ $rc = 0 ] || bad=1; echo "GUESTS $2 rc=$rc $(tail -1 /tmp/o)"; grep -iE 'fail|refus|wrong|error' /tmp/o | cut -c1-300 | head -40; }
-          r --backend cranelift --compiler "sh $C/scripts/compile-nominal-aot.sh $C/target/release/orescranelift" --revision local --timeout 120 --out /tmp/a.tsv
-          r --backend rs --compiler "$Q/target/release/attoc" --runner "node tools/atto-guests/wasm-main.mjs" --revision local --jobs 4 --timeout 60 --out /tmp/b.tsv
-          head -3 /tmp/a.tsv /tmp/b.tsv; exit $bad
-      - name: .NET suite
-        if: matrix.part == 'net'
-        working-directory: net
-        run: |
-          set +e; dotnet run --project verification/Ores.Net.Tests -c Release > suite.log 2>&1; rc=$?
-          grep -a SUITE_LEDGER suite.log; grep -aiE 'fail|unhandled|exception' suite.log | head -40 | cut -c1-500; tail -15 suite.log | cut -c1-600; exit $rc
-      - name: LLVM C++ tests
-        if: matrix.part == 'llvm-ctest'
-        working-directory: llvm
-        run: |
-          set +e
-          t() {
-            cmake -S . -B $1 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null
-            cmake --build $1 --parallel 4 > $1/b.log 2>&1 || grep -A5 'error:' $1/b.log | head -40
-            ctest --test-dir $1 -j4 --timeout 300 > $1/t.log 2>&1; grep 'tests passed' $1/t.log
-            sed -n '/The following tests FAILED/,$p' $1/t.log | awk '{print $3}' | sort -u > /tmp/$1.f
-          }
-          t build-head; grep -q 'tests passed' build-head/t.log || { tail -30 build-head/t.log; exit 1; }
-          if [ -s /tmp/build-head.f ]; then
-            cp -r build-head/t.log /tmp/t.log; git checkout -qf $(git merge-base HEAD origin/main); t build-base
-            comm -23 /tmp/build-head.f /tmp/build-base.f > /tmp/only; sed 's/^/ONLY HERE /' /tmp/only
-            git checkout -qf -; head -12 /tmp/only | while read n; do ctest --test-dir build-head -R "^$n\$" --output-on-failure 2>&1 | tail -25 | cut -c1-400; done
-            test ! -s /tmp/only
-          fi
-      - name: Shared library checks
-        if: matrix.part == 'common'
-        working-directory: common
-        run: |
-          set +eo pipefail; bad=0
-          node --test tests/*.test.mjs > /tmp/n 2>&1 || bad=1; grep -E '^(#|ℹ) (pass|fail) ' /tmp/n; grep -E '^(✖|not ok)' /tmp/n | sort -u | head -40
-          for f in stdlib_profiles stdlib_ownership_spelling virtual_members; do rustc --edition=2021 --test -D warnings tests/$f.rs -o /tmp/$f && /tmp/$f > /tmp/r 2>&1 || { bad=1; tail -20 /tmp/r; }; grep 'test result' /tmp/r; done
-          for T in tools/atto-stdlib tools/atto-guests; do cargo test --locked --manifest-path $T/Cargo.toml > /tmp/r 2>&1 || { bad=1; tail -30 /tmp/r; }; grep 'test result' /tmp/r; done
-          node scripts/atto-scalar-v1/verify.mjs > /tmp/r 2>&1 || bad=1; tail -3 /tmp/r; exit $bad
-  small:
+          set +e; bad=0
+          cmake -S . -B b -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null
+          cmake --build b --parallel 4 > b/b.log 2>&1 || grep -A5 'error:' b/b.log | head -40
+          ctest --test-dir b -j4 --timeout 300 > b/t.log 2>&1 || bad=1; grep 'tests passed' b/t.log || bad=1
+          sed -n '/The following tests FAILED/,$p' b/t.log
+          ctest --test-dir b --rerun-failed --output-on-failure 2>&1 | tail -150 | cut -c1-400
+          cd frontend && cargo test --no-fail-fast > /tmp/f 2>&1 || bad=1; grep -E 'FAILED|^test result|^error' /tmp/f | sort | uniq -c | head -40
+          exit $bad
+  java:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {repo: atto-source.forge, head: 376dc4249394846f795636b4ebbcfd72aa068a0b, base: 82af7780d9d0f07192791f6766206680f3bcb7e7}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: 'atto-lang/${{ matrix.repo }}', ref: '${{ matrix.head }}', fetch-depth: 0, persist-credentials: false}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: {node-version: '24'}
-      - name: Every test here and on the parent commit
+        with: {repository: atto-lang/atto-source.java, ref: 0972f2cfd0612f256abbc5e7843e46e0cd46b5bb, persist-credentials: false}
+      - name: Install GraalVM CE 25.3.4.1
         run: |
-          set +e
-          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev libsqlite3-dev zlib1g-dev z3 python3-pytest >/dev/null
-          t() { # label
-            : > /tmp/$1.f; rm -rf /tmp/b
-            if [ -f CMakeLists.txt ]; then
-              cmake -S . -B /tmp/b -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > /tmp/c 2>&1 || tail -5 /tmp/c
-              cmake --build /tmp/b --parallel 4 -- -k > /tmp/bl 2>&1 || grep -A3 'error:' /tmp/bl | head -20
-              ctest --test-dir /tmp/b -j4 --timeout 300 > /tmp/ct 2>&1; grep 'tests passed' /tmp/ct
-              sed -n '/The following tests FAILED/,$p' /tmp/ct | awk 'NF>2 {print "ctest " $3}' >> /tmp/$1.f
-            fi
-            js=$(find tests test scripts -name '*.test.mjs' -not -path '*/node_modules/*' 2>/dev/null | sort)
-            if [ -n "$js" ]; then node --test --test-timeout=120000 --test-reporter=tap $js > /tmp/n 2>&1; echo "node $(grep -E '^# (pass|fail) ' /tmp/n | tr '\n' ' ')"; grep -E '^ *not ok' /tmp/n | sed -E 's/^ *not ok [0-9]+ - /node /' >> /tmp/$1.f; fi
-            for m in $(git ls-files '*Cargo.toml' | grep -vE 'vendor|experiments|benchmarks'); do
-              cargo test --no-fail-fast --manifest-path $m > /tmp/r 2>&1; rc=$?; echo "cargo $m rc=$rc $(grep -cE '^test .* ok$' /tmp/r) ok"
-              [ $rc = 0 ] || { echo "cargo $m"; grep -E '^test .* FAILED$' /tmp/r; } >> /tmp/$1.f; done
-            for p in $(git ls-files 'tests/test_*.py' '*/test_*.py' | grep -v vendor); do python3 -m pytest -q $p > /tmp/p 2>&1 || echo "python $p" >> /tmp/$1.f; done
-            sort -u /tmp/$1.f -o /tmp/$1.f; echo "$1 failing: $(wc -l < /tmp/$1.f)"; git status --short | head -3
-          }
-          t head; git checkout -qf ${{ matrix.base }}; t base
-          comm -23 /tmp/head.f /tmp/base.f > /tmp/only; sed 's/^/ONLY HERE /' /tmp/only | cut -c1-400 | head -40; test ! -s /tmp/only
+          set -euo pipefail
+          f=graalvm-community-jdk-25i3-25.0.4.1_linux-x64_bin.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.3.4.1/$f"
+          echo "b2bc38d0c4141426eb44d0eefa3cc172c96faf92727d703b61541699128b6fc7  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/graalvm"
+          tar xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/graalvm" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/graalvm" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graalvm/bin" >> "$GITHUB_PATH"
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Full test suite
+        run: |
+          code=0
+          mvn -B -ntp -Dores.runtime.carriers=native verify > "$RUNNER_TEMP/mvn.log" 2>&1 || code=$?
+          grep -E "Tests run:.*Fail|^\[ERROR\]|BUILD" "$RUNNER_TEMP/mvn.log" | grep -vE "Failures: 0, Errors: 0.*in " | tail -150 || true
+          exit $code
