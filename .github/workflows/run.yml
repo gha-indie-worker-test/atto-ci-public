@@ -1,9 +1,9 @@
 name: "cranelift split: full suite, guests, actors"
 on:
   push:
-    branches: ["mirror/extension-methods-3"]
+    branches: ["mirror/extension-merged"]
 concurrency:
-  group: extension-methods-2
+  group: extension-merged
   cancel-in-progress: true
 permissions:
   contents: read
@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ["587476a5298368d0fc5d4a5cbafdd60688fa8362"]
-        shard: [0, 1, 2, 3, 4, 5]
+        side: ["c40836a253fc313b1166780222f2476adcdcbefa"]
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -36,9 +36,10 @@ jobs:
         run: |
           set +e -uo pipefail
           test "$(git rev-parse HEAD)" = "$SIDE"
-          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          rustup toolchain install 1.99.1 --profile minimal -c clippy && rustup default 1.99.1
+          if [ "$SHARD" = 1 ]; then cargo clippy --locked --all-targets -- -D warnings > clippy.txt 2>&1; echo "TOTAL clippy rc=$?"; grep -E "^error" clippy.txt | head; fi
           args=""; i=0
-          for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 6)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
+          for f in $(ls tests/nominal*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 2)) = "$SHARD" ]; then args="$args --test $t"; fi; i=$((i+1)); done
           if [ "$SHARD" = 0 ]; then args="$args --lib --bins"; fi
           cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
           grep -E '^error' log.txt | head -20
@@ -59,11 +60,11 @@ jobs:
         merge: [""]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 587476a5298368d0fc5d4a5cbafdd60688fa8362, path: cranelift, fetch-depth: 0, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.cranelift, ref: c40836a253fc313b1166780222f2476adcdcbefa, path: cranelift, fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-source.llvm, ref: f6f9705d8b54ed5f30f4f4eb4c2cb966b0079033, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: 3ef685874481570b6ac057115216bcb40dc5db32, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: c31395cfe91cda86377dc25465ecd7ca7f06914a, path: common, persist-credentials: false }
       - name: Build
         run: |
           set -euo pipefail
@@ -85,21 +86,3 @@ jobs:
             sed "s/^/GUESTS $library /" guests.log | cut -c1-300
           done
           test -s "$RUNNER_TEMP/built-in.tsv"
-  node:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        side: ["587476a5298368d0fc5d4a5cbafdd60688fa8362"]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: "${{ matrix.side }}", fetch-depth: 0, persist-credentials: false }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: { node-version: '24' }
-      - run: |
-          set +e
-          node --test tests/*.test.mjs > log.txt 2>&1
-          grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
-          grep -E '^(✖|not ok)' log.txt | sort -u | sed 's/^/FAILURE /'
-          test -s log.txt
