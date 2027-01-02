@@ -15,6 +15,14 @@ jobs:
           set -o pipefail
           if [ \${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | sed -n '1,40p'; fi
           cargo test --locked --manifest-path \$m --bin \${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} \${{ matrix.part == 'llvm' && '--tests' || '--test "*nominal*"' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -400
+  launcher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-cli, ref: "$4", persist-credentials: false }
+      - run: cargo fmt --check
+      - run: cargo test --locked -p oreslang-cli --no-fail-fast
   deploy:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: [0, 1] } }
     runs-on: \${{ matrix.os }}
@@ -44,6 +52,7 @@ jobs:
           "\${one[@]}" --compiler \$crane --emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "\${one[@]}" --compiler \$llvm --image-compiler \$crane --image-emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "\${one[@]}" --compiler \$llvm --carriers 1,4 --rounds 1 || fail=1
+          node tests/atto_deploy_release_v1.mjs --deploy "\$RUNNER_TEMP/deploy/debug/atto-deploy" --compiler \$crane --emit \$mode --sanitize \$SAN || { echo "MORE_FAILED release"; fail=1; }
           for t in general_actor_upgrade_v1 general_actor_upgrade_trial_v1 general_actor_mailbox_v1 general_actor_heap_v1 loop_rounds_v1 actor_retirement_v1 actor_events_v1 actor_events_upgrade_v1; do echo "== \$t"; node tests/\$t.mjs --compiler \$llvm --sanitize \$SAN > "\$RUNNER_TEMP/out.txt" 2>&1 || { echo "MORE_FAILED \$t"; fail=1; }; tail -25 "\$RUNNER_TEMP/out.txt"; done
           exit \$fail
 E
