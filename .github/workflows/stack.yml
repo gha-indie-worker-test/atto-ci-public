@@ -1,0 +1,18 @@
+name: stack use of the nesting tests
+on: { push: { branches: ['ci/rs-stack-**'] } }
+permissions: { contents: read }
+jobs:
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { sha: ["2cd754a32ec84a2fd5b3c0acd662a95bcd907868","ffcc354d550bd9406ceec7094ae7921d73adf840","77c545b0b584c60eccb8b680daaa3aa2e26645cc"] } }
+    steps:
+      - shell: bash
+        run: |
+          git clone -q https://github.com/atto-lang/atto-source.rs.git s && cd s && git checkout -q ${{ matrix.sha }}
+          cargo test --locked --test direct_lambda_audit --no-run 2>&1 | grep -E "^error|Executable" | tee x
+          T=$(sed -n 's/.*(\(.*\)).*/\1/p' x | tail -1)
+          for t in nested_statement nested_expression; do lo=300; hi=8000; while [ $((hi-lo)) -gt 10 ]; do m=$(((lo+hi)/2)); if RUST_MIN_STACK=$((m*1024)) $T $t >/dev/null 2>&1; then hi=$m; else lo=$m; fi; done; echo "STACK $t $hi KiB"; done
+          sudo apt-get install -y -qq gdb >/dev/null 2>&1 || true
+          printf 'set pagination off\nrun nested_statement --test-threads=1\npython\nimport gdb\nf=gdb.newest_frame(); prev=None; tot={}\nwhile f is not None:\n  sp=int(f.read_register("rsp"))\n  if prev is not None:\n    n=prev[0]; t=tot.setdefault(n,[0,0]); t[0]+=sp-prev[1]; t[1]+=1\n  prev=(f.name() or "?",sp); f=f.older()\nfor n,t in sorted(tot.items(),key=lambda x:-x[1][0])[:14]: print("FRAME",t[0],t[1],n[:150])\nend\n' > g
+          RUST_MIN_STACK=1200000 gdb -q -batch -x g $T 2>&1 | grep -E "^FRAME" | tail -14
