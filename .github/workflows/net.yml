@@ -9,10 +9,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        part: [actors, unit, command, mail]
+        part: [actors, language, unit, command, mail, durablesource]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: eee7595a50dfd521af5a394eee32c2a958db1cd3, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.net, ref: 6fa31fa7c443257502cf81f0742cc93f97494b3d, persist-credentials: false }
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with: { global-json-file: global.json }
       - if: matrix.part == 'actors' || matrix.part == 'language'
@@ -21,7 +21,14 @@ jobs:
           dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/c"
           dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/r"
           if [ ${{ matrix.part }} = actors ]; then ci/test-shared-programs.sh "$RUNNER_TEMP/c" "$RUNNER_TEMP/r" actor-pools-v1 tasks-v1 actor-tasks-v1 task-scope-v1 enum-actors-v1
-          else ci/test-shared-programs.sh "$RUNNER_TEMP/c" "$RUNNER_TEMP/r" cleanup-v1 threads-v1 return-owner-v1 enums-v1 if-forms-v1; ci/test-nominal-programs.sh "$RUNNER_TEMP/c" "$RUNNER_TEMP/r"; fi
+          else ci/test-shared-programs.sh "$RUNNER_TEMP/c" "$RUNNER_TEMP/r" cleanup-v1 threads-v1 return-owner-v1 enums-v1 if-forms-v1 protocol-actors-v1; ci/test-nominal-programs.sh "$RUNNER_TEMP/c" "$RUNNER_TEMP/r"; fi
+      - if: matrix.part == 'durablesource'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev binutils
+          dotnet publish compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/n" -warnaserror | tail -3
+          export ATTO_NET_COMPILER="$RUNNER_TEMP/n/oresnet"; rc=0
+          for t in durable_counter_nativeaot durable_scalar_nativeaot durable_counter_worker_nativeaot; do node verification/$t.mjs || { echo "FAIL $t"; rc=1; }; done; exit $rc
       - if: matrix.part == 'unit'
         run: set -o pipefail; dotnet run --project verification/Ores.Net.Tests -c Release 2>&1 | tail -40
       - if: matrix.part == 'upgrade'
