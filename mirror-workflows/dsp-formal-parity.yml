@@ -1,0 +1,57 @@
+name: Canonical DSP mathematical and signed bit-vector parity
+on:
+  pull_request:
+    branches: [combined-check]
+    paths:
+      - 'verification/formal/dsp-*.smt2'
+      - 'contracts/atto-parity-v1/vrtl_dsp_const_set.atto'
+      - 'contracts/atto-parity-v1/vrtl_dsp_complete_main.atto'
+      - '.github/workflows/dsp-formal-parity.yml'
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: dsp-formal-parity-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact shared abstract models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object contracts/atto-parity-v1/vrtl_dsp_const_set.atto)" = 3a4c34e49784e5105dc9f712a5fd7aa3d5153da1
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          check_model() {
+            local path="verification/formal/$1.smt2" actual
+            test "$(git hash-object "$path")" = "$2"
+            actual="$(timeout 60 z3 -smt2 "$path")"
+            test "$(printf '%s\n' "$actual" | paste -sd ' ' -)" = "$3"
+            echo "DSP_MODEL_PASS|$path|$actual"
+          }
+          check_model dsp-greedy-quotient-v1 8cc050563cc6d5c38a5718dba13394d9025d1599 'unsat unsat unsat unsat sat sat'
+          check_model dsp-rolling-bounds-v1 6a47a9743ad75ab53dc3d6b681d7d8e8bdf907bc 'unsat unsat unsat unsat unsat sat sat'
+          check_model dsp-product-comparison-v1 efd223c0b83c74c3fb7b18876160f13202813513 'unsat unsat unsat unsat sat sat'
+          check_model dsp-signed-bits-v1 ed654e30386c31f45295578ff618f1cb6917f8a5 'unsat unsat unsat unsat unsat unsat sat sat'
+          echo 'DSP_ABSTRACT_PARITY_PASS models=4 unsat=19 sat=8'
+          check_model dsp-loop-inventory-v1 c623df4b55ba6279274cb68a27dd3c8008eef091 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat'
+          echo 'DSP_LOOP_INVENTORY_PASS unsat=8 sat=2 scope=abstract-normal-completion'
+          test "$(git hash-object contracts/atto-parity-v1/vrtl_dsp_complete_main.atto)" = 74f1425a449d1294df54aa196d19529472a938dc
+          check_model dsp-loop-progress-v1 86159df21bdf5d814271f7659b20a2d4a97b7fbe 'unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+          echo 'DSP_LOOP_PROGRESS_PASS unsat=7 sat=3 scope=abstract-normal-iteration'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"

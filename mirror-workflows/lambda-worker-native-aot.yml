@@ -1,0 +1,51 @@
+name: Lambda worker NativeAOT
+on:
+  pull_request:
+    paths:
+      - 'compiler/Ores.Net.Compiler/**'
+      - 'compiler/Ores.Net.Compiler.Core/LambdaText*.cs'
+      - 'examples/lambda-ping.atto'
+      - 'host/Ores.Net.LambdaNativeHost/**'
+      - 'runtime/Ores.Net.Runtime/Worker*.cs'
+      - 'runtime/Ores.Net.Runtime/BoundedGuestTextWriter.cs'
+      - 'scripts/publish-lambda-windows.ps1'
+      - 'verification/assert-lambda-worker.py'
+      - '.github/workflows/lambda-worker-native-aot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lambda-worker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
+      - name: Compile the Lambda and run it as a native worker
+        run: bash scripts/test-lambda-worker-linux.sh
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish the native Lambda
+        shell: pwsh
+        run: ./scripts/publish-lambda-windows.ps1 -Source examples/lambda-ping.atto -Rid win-x64
+      - name: Run it as a worker
+        shell: pwsh
+        run: python verification/assert-lambda-worker.py ./artifacts/lambda-apps/win-x64/oreslang-lambda-app.exe

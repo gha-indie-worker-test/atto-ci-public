@@ -1,0 +1,23 @@
+// A request actor follows the same rule: a failed turn sends nothing.
+define class Ask implements UnaryRequest<int> as pub val int n; end
+define actor Sink as
+  receive(ActorMail<int> mail): void { stdio.println("sink got " + to_string(mail.value)); }
+end
+define serial actor Old receives Ask sends int as
+  state { let ActorRef<Sink> sink; }
+  init(ActorRef<Sink> sink) using state.write { self.handle_state(critical-write |s| -> { set s.sink <- sink; }); }
+  receive(ActorMail<Ask> mail): void using state.read {
+    val sink = self.handle_state(critical-read |s| -> s.sink);
+    sink.send(mail.value.n);
+    if mail.value.n eq 5 do panic! new Error("failed after sending"); fi
+    mail.respond_with(1).unwrap();
+  }
+end
+pub susp fnc main(): int {
+  val sink = await spawn Sink();
+  val old = await spawn Old(sink) under workers;
+  val r = await old.request(new Ask(4));
+  val q = await old.request(new Ask(5));
+  stop! old; await old.get_done();
+  return 0;
+}

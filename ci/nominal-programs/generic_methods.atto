@@ -1,0 +1,43 @@
+// Methods with type parameters of their own, in plain and in generic classes.
+define class Point as
+  pub val int x;
+  pub constructor(int x) { self.x = x; }
+end
+
+define class Counter as
+  let int calls = 0;
+  pub fnc twice<T>((fnc(T) => T) step, T value): T { set self.calls <- self.calls + 1; return step(step(value)); }
+  pub fnc fold<A>(Array<int> items, A initial, (fnc(A, int) => A) step): A {
+    let mut A acc = initial;
+    for (let int i = 0; i < items.size; i++) do set acc <- step(acc, items[i]); done
+    return acc;
+  }
+  pub fnc quiet<T>(T value): T { return value; }
+  pub fnc again<T>((fnc(T) => T) step, T value): T { val T once = self.twice(step, value); return self.twice(step, once); }
+  pub static fnc pick<T>(bool first, T a, T b): T { return first ? a : b; }
+  pub fnc count(): int { return self.calls; }
+end
+
+define class Pair<A> as
+  let A left;
+  let A right;
+  pub constructor(rebind A left, rebind A right) { self.left = take! left; self.right = take! right; }
+  pub fnc both<B>((fnc(A) => B) change): Pair<B> { return new Pair<B>(change(self.left), change(self.right)); }
+  pub fnc join<B>((fnc(A, A) => B) merge): B { return merge(self.left, self.right); }
+  pub fnc same<B: Eq>(B one, B two): bool { return one == two; }
+end
+
+pub fnc main(): int {
+  let mut Counter c = new Counter();
+  val int a = c.twice(|n| -> n * 3, 5);                       // 45
+  val String s = c.twice(|String t| -> t + "ab", "x");        // xabab, 5
+  val int b = c.again<int>(|int n| -> n + 1, 10);             // 14
+  val int d = c.fold([1, 2, 3, 4], 100, |acc, n| -> acc + n); // 110
+  val bool e = c.fold<bool>([1, 2], true, |bool ok, int n| -> ok && n > 0);
+  val int f = Counter.pick(false, 7, 8) + c.quiet(1);         // 9
+  val Pair<int> p = new Pair<int>(3, 4);
+  val int g = p.both(|n| -> n > 3).join(|x, y| -> (x ? 10 : 20) + (y ? 1 : 2)); // 21
+  val int h = p.both<Point>(|int n| -> new Point(n * 2)).join<int>(|Point q, Point r| -> q.x * r.x); // 48
+  stdio.println("a=" + to_string(a) + " s=" + s + " b=" + to_string(b) + " d=" + to_string(d) + " f=" + to_string(f) + " g=" + to_string(g) + " h=" + to_string(h) + " calls=" + to_string(c.count()));
+  return e && p.same("q", "q") && !p.same(1, 2) ? c.count() : 0; // 2 + 3
+}
