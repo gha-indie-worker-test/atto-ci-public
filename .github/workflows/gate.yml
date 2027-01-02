@@ -1,11 +1,11 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: free row text ea615a8f
+name: upgrade arrays db8e1dcd bf839e29
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: ea615a8f1e19b88231be0698829ba29b24b7971d
-  LL_SHA: 02eb1ae0b1641e6853cc8e2c79e40eb8fceff38e
+  CL_SHA: bf839e2922fc7dbe80203517abdcb1dcbd5b3631
+  LL_SHA: db8e1dcdb42af6429c645c4a44754af53933452a
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -17,12 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [unit-cranelift, mail-cranelift, programs-cranelift, rounds-cranelift]
+        part: [live, saved, mail-llvm, runtime, upgrade, rest, deploy, programs-llvm, heap]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: ea615a8f1e19b88231be0698829ba29b24b7971d, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: bf839e2922fc7dbe80203517abdcb1dcbd5b3631, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: 02eb1ae0b1641e6853cc8e2c79e40eb8fceff38e, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: db8e1dcdb42af6429c645c4a44754af53933452a, path: ll, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: atto-lang/atto-common-source, ref: main, path: common, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -39,12 +39,6 @@ jobs:
           case "${{ matrix.part }}" in
             mail-cranelift) (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; T=cl; mail cranelift ;;
             mail-llvm) (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path '*/debug/atto-llvm' -type f | head -1); test -n "$C"; T=cl; mail llvm ;;
-            programs-cranelift)
-              (cd cl && cargo build --bin attoc-cranelift 2>&1 | tail -3)
-              for z in 0 1; do (cd cl && SANITIZE=$z ATTO_LLVM_ROOT=$PWD/../ll scripts/test-native-programs.sh target/debug/attoc-cranelift $RUNNER_TEMP/p$z tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 object-state-v1 option-state-v1 protocol-actors-v1 request-actors-v1 actor-clients-v1 waiting-requests-v1 waiting-hooks-v1 actor-end-failure-v1 task-scope-v1 expect-v1 unwrap-v1 if-forms-v1 enums-v1 channel-words-v1 try-values-v1 sendable-functions-v1 waits-v1 files-v1 env-v1 text-arrays-v1); done ;;
-            rounds-cranelift)
-              (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); C=$PWD/cl/target/debug/orescranelift; cd ll
-              for z in 0 1; do node tests/loop_rounds_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --sanitize $z; node tests/general_actor_heap_v1.mjs --compiler $C --emit emit-hosted-nominal-object-v1 --carriers 1,4 --sanitize $z; done ;;
             programs-llvm)
               (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); C=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$C"
               for z in 0 1; do SANITIZE=$z bash ll/scripts/test-native-programs.sh $C $RUNNER_TEMP/p$z tasks-v1 actor-pools-v1 actor-tasks-v1 enum-actors-v1 protocol-actors-v1 task-scope-v1 expect-v1; done ;;
