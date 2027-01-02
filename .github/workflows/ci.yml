@@ -1,0 +1,21 @@
+name: clif-compare
+on: { push: { branches: ["mirror/clif-compare-1"] } }
+permissions: { contents: read }
+jobs:
+  check:
+    strategy: { fail-fast: false, matrix: { part: [test, clippy] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: 308e074f58ca315e6aa30f8e029c82e11937ce3a, persist-credentials: false }
+      - if: matrix.part == 'test'
+        run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cargo test --locked --bin attoc-cranelift 2>&1 | grep -E "^error|FAILED|panicked|left:|right:|test result|outside" | head -80
+      - if: matrix.part == 'clippy'
+        run: |
+          set -eo pipefail
+          cargo fmt --check 2>&1 | head -30
+          cargo clippy --locked --bin attoc-cranelift 2>&1 | grep -A8 "nominal_purity\|nominal_messages" | head -40 || true
