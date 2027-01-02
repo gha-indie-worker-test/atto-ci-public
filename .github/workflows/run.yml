@@ -1,24 +1,24 @@
 ---
-name: 'graal: suite, guests, node'
+name: 'net split: suite, windows, guests, node'
 'on':
   push:
     branches:
-    - mirror/t-graal
+    - mirror/t-net
 concurrency:
-  group: t-graal
+  group: t-net
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   library:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.graal
-        ref: cbcf0604e7571f7399201179e7de874396fbf066
-        path: java
+        repository: atto-lang/atto-source.net
+        ref: df589e55fca23501e326396e4130e523ecc72cf7
+        path: net
         persist-credentials: false
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -26,17 +26,16 @@ jobs:
         ref: cdff273a9a85254bab2b2a8372ab320e6e33cf37
         path: common
         persist-credentials: false
-    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
       with:
-        java-version: '25'
-        distribution: graalvm
+        dotnet-version: 10.0.x
     - run: |
         set -euo pipefail
-        (cd java && mvn -B -ntp -q -Dmaven.test.skip=true compile dependency:build-classpath -Dmdep.outputFile=target/cp)
-        cp="$GITHUB_WORKSPACE/java/target/classes:$(cat java/target/cp)"
+        dotnet build net/compiler/Ores.Net.Compiler -c Release -o $RUNNER_TEMP/c 2>&1 | tail -3
+        dotnet build net/runtime/Ores.Net.Runtime.Http -c Release -o $RUNNER_TEMP/r 2>&1 | tail -3
         cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
         cd common
         for library in staged built-in; do
-          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend java --compiler "java --enable-native-access=ALL-UNNAMED -Dpolyglot.engine.WarnInterpreterOnly=false -cp $cp dev.oreslang.launcher.OresMain" --revision "cbcf0604e7571f7399201179e7de874396fbf066" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend net --compiler "sh $GITHUB_WORKSPACE/net/scripts/compile-shared-program.sh $RUNNER_TEMP/c $RUNNER_TEMP/r" --revision "df589e55fca23501e326396e4130e523ecc72cf7" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
           sed "s/^/GUESTS $library /" guests.log | cut -c1-300
         done
