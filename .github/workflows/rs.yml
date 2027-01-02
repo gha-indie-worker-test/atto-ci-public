@@ -1,24 +1,22 @@
-name: Rust compiler state block dbb84b622
+name: Rust jobs that ran out of memory, 1a71215c9
 on: push
 permissions: { contents: read }
 env: { RUST_MIN_STACK: '16777216', CARGO_INCREMENTAL: 0 }
 jobs:
-  tests:
+  one:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy: { fail-fast: false, matrix: { part: [guests, cargo] } }
+    timeout-minutes: 60
+    strategy: { fail-fast: false, max-parallel: 3, matrix: { w: [durable-scalar-entry, pipe-template-v1, receiverless-mtd-exact-head, shared-return-selector-guest, typed-actor-contract-mainline, vrtl-dsp-actor, vrtl-timeline] } }
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.rs, ref: 1a71215c904c443b16d4180da37e3cba5f441147, persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: { node-version: 24 }
-      - if: matrix.part == 'cargo'
-        run: cargo test --locked --no-fail-fast
-      - if: matrix.part == 'guests'
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo build --locked --release --bin attoc
-          cargo rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib -- -C link-arg=--max-memory=67108864
-          export ATTOC="$PWD/target/release/attoc"; rc=0; for t in tests/conformance.mjs "tests/actor_shard_route_guest.mjs target/release/attoc" tests/shared-scalar-v1.test.mjs tests/target_syntax_wasm.mjs tests/inline-receive-mtd-guest.test.mjs tests/actor-panic-skips-cleanup-guest.test.mjs tests/actor-trace-refinement.test.mjs tests/durable-counter-actor-guest.mjs; do if node $t > "$RUNNER_TEMP/log" 2>&1; then echo "ok $t"; else echo "FAIL $t"; tail -30 "$RUNNER_TEMP/log"; rc=1; fi; done; exit $rc
-      - if: matrix.part == 'nominal'
-        run: for m in nominal/wasm nominal/attoassembly; do cargo test --locked --no-fail-fast --manifest-path $m/Cargo.toml || rc=1; done; exit ${rc:-0}
+      - run: |
+          git clone -q --depth 1 https://github.com/atto-lang/atto-automated-jobs.git tool
+          (cd tool/tools/workflow-replay && cargo build --release --locked)
+          R=$PWD/tool/tools/workflow-replay/target/release/workflow-replay
+          git clone -q https://github.com/atto-lang/atto-source.rs.git atto-source.rs
+          git -C atto-source.rs checkout -q 1a71215c904c443b16d4180da37e3cba5f441147
+          $R plan --source atto-source.rs --out all.json | tail -3
+          jq --arg w "${{ matrix.w }}.yml" '.jobs |= map(select([.[]?|strings]|any(.==$w or endswith("/"+$w))))' all.json > plan.json
+          n=$(jq '.jobs|length' plan.json); echo "jobs chosen: $n"; test "$n" -gt 0
+          $R run --plan plan.json --source atto-source.rs --repository atto-lang/atto-source.rs --sha 1a71215c904c443b16d4180da37e3cba5f441147 --shard 0/1 --step-minutes 50 --summary "$GITHUB_STEP_SUMMARY"
