@@ -1,11 +1,11 @@
 ---
-name: 'net split: suite, windows, guests, node'
+name: 'rs: suite, guests, size, node'
 'on':
   push:
     branches:
-    - mirror/net-pin-0102f
+    - mirror/rs-pin-0102f
 concurrency:
-  group: net-pin-0102f
+  group: rs-pin-0102f
   cancel-in-progress: true
 permissions:
   contents: read
@@ -17,49 +17,53 @@ jobs:
       fail-fast: false
       matrix:
         side:
-        - b6f068d48ab67507bb2936ca1d187c244f75265a
+        - a1a23cbd713252491405272e7049d358dbbd8373
+        shard:
+        - 0
+        - 1
+        - 2
+        - 3
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.net
+        repository: atto-lang/atto-source.rs
         ref: "${{ matrix.side }}"
+        fetch-depth: 0
         persist-credentials: false
-    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
-        dotnet-version: 10.0.x
-    - run: |
-        sudo apt-get update -q && sudo apt-get install -yq clang zlib1g-dev binutils file >/dev/null
-        set +e
-        dotnet build verification/Ores.Net.Tests -c Release 2>&1 | grep -E ' error |Elapsed' | sort -u | head
-        dotnet run --no-build --project verification/Ores.Net.Tests -c Release > log.txt 2>&1; echo "TOTAL suite rc=$?"
-        echo "TOTAL $(grep -c . log.txt) lines, $(grep -cE '^(PASS|EXECUTED)' log.txt) PASS"; tail -5 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
-        grep -E 'FAILED|FAIL |Unhandled' log.txt | cut -c1-1200 | sed 's/^/FAILURE /' | head -40
-  windows:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-source.net
-        ref: b6f068d48ab67507bb2936ca1d187c244f75265a
-        persist-credentials: false
-    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-      with:
-        dotnet-version: 10.0.x
-    - shell: bash
+        node-version: '24'
+    - env:
+        CARGO_PROFILE_DEV_DEBUG: 0
+        CARGO_PROFILE_TEST_DEBUG: 0
       run: |
-        set +e
-        dotnet run --project verification/Ores.Net.Tests -c Release -- --interfaces > log.txt 2>&1; echo "TOTAL windows rc=$?"
-        tail -4 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
-  library:
+        set +e -uo pipefail
+        rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup component add clippy --toolchain 1.85.1 && rustup default 1.85.1
+        args=""; i=0
+        for f in $(ls tests/*.rs | sort); do t=$(basename "$f" .rs); if [ $((i % 4)) = "${{ matrix.shard }}" ]; then args="$args --test $t"; fi; i=$((i+1)); done
+        if [ "${{ matrix.shard }}" = 0 ]; then args="$args --lib --bins"; fi
+        cargo test --locked --no-fail-fast $args > log.txt 2>&1; rc=$?
+        grep -E '^error' log.txt | head -20
+        echo "TOTAL $(grep -E '^test result' log.txt | awk '{if ($3=="ok."||$3=="FAILED.") {p+=$4; f+=$6}} END {print p" passed "f" failed"}') rc=$rc"
+        grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /' || true
+        if [ "${{ matrix.shard }}" = 1 ]; then cargo clippy --locked --all-targets -- -D warnings > clippy.txt 2>&1; echo "TOTAL clippy rc=$?"; grep -E '^error' clippy.txt | sort | uniq -c | sed 's/^/FAILURE clippy /' | head; fi
+        grep -q '^test result' log.txt
+  rest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - a1a23cbd713252491405272e7049d358dbbd8373
+        - bd508f6ad7b6c12493935138953fccdbe66692ba
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.net
-        ref: b6f068d48ab67507bb2936ca1d187c244f75265a
-        path: net
+        repository: atto-lang/atto-source.rs
+        ref: "${{ matrix.side }}"
+        path: rs
+        fetch-depth: 0
         persist-credentials: false
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -67,44 +71,67 @@ jobs:
         ref: 4fd334ba3a2a83249956905e9315e6d4644a8870
         path: common
         persist-credentials: false
-    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-      with:
-        dotnet-version: 10.0.x
-    - run: |
-        set -euo pipefail
-        dotnet build net/compiler/Ores.Net.Compiler -c Release -o $RUNNER_TEMP/c 2>&1 | tail -3
-        dotnet build net/runtime/Ores.Net.Runtime.Http -c Release -o $RUNNER_TEMP/r 2>&1 | tail -3
-        cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-        cd common
-        for library in staged built-in; do
-          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend net --compiler "sh $GITHUB_WORKSPACE/net/scripts/compile-shared-program.sh $RUNNER_TEMP/c $RUNNER_TEMP/r" --revision "b6f068d48ab67507bb2936ca1d187c244f75265a" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
-          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
-        done
-  node:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        side:
-        - b6f068d48ab67507bb2936ca1d187c244f75265a
-        - 2ba85c5df2f351c9688e3e5963925d07c2c1f365
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-source.net
-        ref: "${{ matrix.side }}"
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-      with:
-        dotnet-version: 10.0.x
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: '24'
-    - run: |
+    - name: Guests
+      run: |
+        set -euo pipefail
+        rustup toolchain install stable --profile minimal
+        cargo +stable build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
+        rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.85.1
+        (cd rs && cargo build --locked --release --bin attoc)
+        cd common
+        for library in staged built-in; do
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend rs --compiler "$GITHUB_WORKSPACE/rs/target/release/attoc" --runner "node tools/atto-guests/wasm-main.mjs" --revision "${{ matrix.side }}" --jobs 4 --timeout 60 --out "$RUNNER_TEMP/$library.tsv" 2>&1 | tail -1 | sed "s/^/GUESTS $library /" || true
+        done
+    - name: Libraries and Node
+      if: always()
+      working-directory: rs
+      run: |
         set +e
+        node tests/atto_libraries.mjs target/release/attoc | tail -1 | sed 's/^/TOTAL /'
         node --test tests/*.test.mjs > log.txt 2>&1
         grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
         grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
         test -s log.txt
+    - name: Size and browser
+      if: always()
+      working-directory: rs
+      run: |
+        set +e
+        cargo fetch --locked
+        bash ci/verify-rust-browser-wasm.sh > size.txt 2>&1; echo "TOTAL browser rc=$?"
+        grep -E 'COMPILER_SIZE|^PASS|^(#|ℹ) (pass|fail) ' size.txt | sed 's/^/TOTAL /'
+        tail -4 size.txt | cut -c1-300
+  nominal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - a1a23cbd713252491405272e7049d358dbbd8373
+        - bd508f6ad7b6c12493935138953fccdbe66692ba
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.rs
+        ref: "${{ matrix.side }}"
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+    - env:
+        CARGO_PROFILE_DEV_DEBUG: 0
+        CARGO_PROFILE_TEST_DEBUG: 0
+      run: |
+        set +e -uo pipefail
+        rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.99.1
+        for crate in nominal/frontend/nominal_shared nominal/wasm nominal/attoassembly; do
+          (cd $crate && cargo test --locked --no-fail-fast) > log.txt 2>&1; rc=$?
+          grep -E '^error' log.txt | head -5
+          echo "TOTAL $crate $(awk '/^test result/ {p+=$4; f+=$6} END {print p" passed "f" failed"}' log.txt) rc=$rc"
+          grep -E '^test .* FAILED$' log.txt | sort | sed 's/^/FAILURE /'
+        done
