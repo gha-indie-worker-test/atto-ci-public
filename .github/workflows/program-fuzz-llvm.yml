@@ -1,0 +1,80 @@
+name: Program fuzz differential, LLVM (EXPLORATORY, not parity evidence)
+# Fixed-seed runs of harness/compiler-parity/tools/parity-runner `program-fuzz` against the pinned
+# atto-source.llvm compiler; program-fuzz.yml runs the atto-source.rs one. Nothing is
+# avoided, so a job fails on any disagreement with the oracle. The results
+# never update manifest.json, a status file or any backend verdict.
+on: { push: { branches: ["ci/fuzz-**"] } }
+permissions:
+  contents: read
+env:
+  # The compiler under test. Bump deliberately; a new pin can surface findings.
+  ATTO_SOURCE_LLVM_REPO: atto-lang/atto-source.llvm
+  ATTO_SOURCE_LLVM_SHA: b2968ac5227e5b56b896654a3bb53c926e12700a
+jobs:
+  program-fuzz-llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: harness/compiler-parity
+    steps:
+      - name: Checkout exact head, no persistent credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          repository: atto-lang/atto-platform-conformance
+          ref: afcd6407ae75688a88378a43270131f5bff40952
+      - name: Verify filter-free exact checkout and raw Git blob identity
+        env:
+          EXPECTED_SHA: afcd6407ae75688a88378a43270131f5bff40952
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/verify_raw_checkout.py
+          printf 'HEAD=%s\nTREE=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - name: Fetch the pinned atto-source.llvm compiler outside the source tree
+        run: |
+          set -euo pipefail
+          [[ "$ATTO_SOURCE_LLVM_SHA" =~ ^[0-9a-f]{40}$ ]]
+          DEP="$RUNNER_TEMP/atto-source.llvm"
+          git init -q "$DEP"
+          git -C "$DEP" fetch -q --depth 1 "https://github.com/$ATTO_SOURCE_LLVM_REPO.git" "$ATTO_SOURCE_LLVM_SHA"
+          git -C "$DEP" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$DEP" rev-parse HEAD)" = "$ATTO_SOURCE_LLVM_SHA"
+          echo "ATTO_SOURCE_LLVM=$ATTO_SOURCE_LLVM_REPO@$ATTO_SOURCE_LLVM_SHA"
+      - name: Install LLVM 18 and the build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang-18 llvm-18-dev cmake ninja-build zlib1g-dev
+      - name: Build oreslang-llvmc (native host build of the compiler)
+        run: |
+          set -euo pipefail
+          BUILD="$RUNNER_TEMP/atto-llvm-build"
+          cmake -G Ninja -S "$RUNNER_TEMP/atto-source.llvm" -B "$BUILD" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build "$BUILD" --target oreslang-llvmc --parallel 4
+          ATTO_LLVMC="$BUILD/oreslang-llvmc"
+          sha256sum "$ATTO_LLVMC"
+          clang-18 --version
+          echo "ATTO_LLVMC=$ATTO_LLVMC" >> "$GITHUB_ENV"
+          echo "CLANG=clang-18" >> "$GITHUB_ENV"
+      - name: Fixed-seed differential run (llvm vs oracle)
+        env:
+          SEED: ${{ inputs.seed || '20261219' }}
+          COUNT: ${{ inputs.count || '300' }}
+        run: |
+          set -euo pipefail
+          cargo run --release --locked --manifest-path tools/parity-runner/Cargo.toml --bin program-fuzz -- \
+            --backends llvm --seed "$SEED" --count "$COUNT" \
+            --out fuzz-findings --quiet --fail-on-findings
+      - name: Upload receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: program-fuzz-llvm-receipts
+          path: harness/compiler-parity/fuzz-findings/
+          if-no-files-found: ignore
+      - name: State evidence limitation
+        if: always()
+        run: echo "EXPLORATORY_DIFFERENTIAL_ONLY_LLVM_VS_REFERENCE_ORACLE_NOT_PARITY_EVIDENCE"

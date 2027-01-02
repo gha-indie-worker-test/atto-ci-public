@@ -1,0 +1,82 @@
+name: Program fuzz differential (EXPLORATORY, not parity evidence)
+# Fixed-seed runs of harness/compiler-parity/tools/parity-runner `program-fuzz` against the pinned
+# atto-source.rs compiler; program-fuzz-llvm.yml runs the atto-source.llvm one. Nothing is
+# avoided, so a job fails on any disagreement with the oracle. The results
+# never update manifest.json, a status file or any backend verdict.
+on: { push: { branches: ["ci/fuzz-**"] } }
+permissions:
+  contents: read
+env:
+  # The compiler under test. Bump deliberately; a new pin can surface findings.
+  ATTO_SOURCE_RS_REPO: atto-lang/atto-source.rs
+  ATTO_SOURCE_RS_SHA: a4545ba72ff6f4e29ac17e86d1735a6a9defebcf
+jobs:
+  program-fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: harness/compiler-parity
+    steps:
+      - name: Checkout exact head, no persistent credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          repository: atto-lang/atto-platform-conformance
+          ref: afcd6407ae75688a88378a43270131f5bff40952
+      - name: Verify filter-free exact checkout and raw Git blob identity
+        env:
+          EXPECTED_SHA: afcd6407ae75688a88378a43270131f5bff40952
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/verify_raw_checkout.py
+          printf 'HEAD=%s\nTREE=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - name: Fetch the pinned atto-source.rs compiler outside the source tree
+        run: |
+          set -euo pipefail
+          [[ "$ATTO_SOURCE_RS_SHA" =~ ^[0-9a-f]{40}$ ]]
+          DEP="$RUNNER_TEMP/atto-source.rs"
+          git init -q "$DEP"
+          git -C "$DEP" fetch -q --depth 1 "https://github.com/$ATTO_SOURCE_RS_REPO.git" "$ATTO_SOURCE_RS_SHA"
+          git -C "$DEP" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$DEP" rev-parse HEAD)" = "$ATTO_SOURCE_RS_SHA"
+          echo "ATTO_SOURCE_RS=$ATTO_SOURCE_RS_REPO@$ATTO_SOURCE_RS_SHA"
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Build attoc (native host build of the compiler)
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          cargo build --locked --release --bin attoc --manifest-path "$RUNNER_TEMP/atto-source.rs/Cargo.toml"
+          ATTOC="$RUNNER_TEMP/atto-source.rs/target/release/attoc"
+          sha256sum "$ATTOC"
+          echo "ATTOC=$ATTOC" >> "$GITHUB_ENV"
+      - name: Golden fixture is current with the JS reference
+        run: node tools/program-fuzz-v1/golden.mjs | diff -u tools/parity-runner/tests/fixtures/program-fuzz-v1-golden.json -
+      - name: JS reference tests (rs adapter smoke included)
+        run: node --test tests/program-fuzz-v1.test.mjs
+      - name: Rust program-fuzz tests (golden cross-check, rs adapter smoke included)
+        run: cargo test --locked --manifest-path tools/parity-runner/Cargo.toml --bin program-fuzz
+      - name: Fixed-seed differential run (rs vs oracle)
+        env:
+          SEED: ${{ inputs.seed || '20261219' }}
+          COUNT: ${{ inputs.count || '300' }}
+        run: |
+          set -euo pipefail
+          cargo run --release --locked --manifest-path tools/parity-runner/Cargo.toml --bin program-fuzz -- \
+            --backends rs --seed "$SEED" --count "$COUNT" \
+            --out fuzz-findings --quiet --fail-on-findings
+      - name: Upload receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: program-fuzz-receipts
+          path: harness/compiler-parity/fuzz-findings/
+          if-no-files-found: ignore
+      - name: State evidence limitation
+        if: always()
+        run: echo "EXPLORATORY_DIFFERENTIAL_ONLY_RS_VS_REFERENCE_ORACLE_NOT_PARITY_EVIDENCE"
