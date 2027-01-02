@@ -3,9 +3,9 @@ name: 'cranelift split: full suite, guests, actors'
 'on':
   push:
     branches:
-    - mirror/cranelift-pin-0102f
+    - mirror/cranelift-read-0102f
 concurrency:
-  group: cranelift-pin-0102f
+  group: cranelift-read-0102f
   cancel-in-progress: true
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         side:
-        - f38a0a5d47eb01d9a5b388b126449da21618053d
+        - 95f2fd61eec2f6e917f6136f1e49c8d74247470a
         shard:
         - 0
         - 1
@@ -59,80 +59,6 @@ jobs:
       with:
         name: cl-${{ matrix.side }}-${{ matrix.shard }}
         path: log.txt
-  library:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        merge:
-        - ''
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-source.cranelift
-        ref: f38a0a5d47eb01d9a5b388b126449da21618053d
-        path: cranelift
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-source.llvm
-        ref: b18a087f4a4db7922c55f90aa17c018b859d3cee
-        path: llvm
-        persist-credentials: false
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-common-source
-        ref: 4fd334ba3a2a83249956905e9315e6d4644a8870
-        path: common
-        persist-credentials: false
-    - name: Build
-      run: |
-        set -euo pipefail
-        rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
-        if [ -n "${{ matrix.merge }}" ]; then
-          git -C cranelift -c user.name=ci -c user.email=ci@example.invalid merge --no-edit "${{ matrix.merge }}"
-        fi
-        (cd cranelift && cargo build --locked --release)
-        cargo build --release --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
-        echo "ATTO_NATIVE_RUNTIME=$PWD/llvm/src/main/cpp/oreslang/runtime" >> "$GITHUB_ENV"
-        echo "COMPILER=$PWD/cranelift/target/release/orescranelift" >> "$GITHUB_ENV"
-        echo "BUILDER=$(find "$PWD/llvm" -name build-native-source-cli.sh | head -1)" >> "$GITHUB_ENV"
-        echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
-    - name: Library guests
-      if: always()
-      run: |
-        for library in staged built-in; do
-          (cd common && "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "sh $GITHUB_WORKSPACE/cranelift/scripts/compile-nominal-aot.sh $COMPILER" --revision local --timeout 120 --out "$RUNNER_TEMP/$library.tsv" --jobs 4) > guests.log 2>&1
-          sed "s/^/GUESTS $library /" guests.log | cut -c1-300
-        done
-        test -s "$RUNNER_TEMP/built-in.tsv"
-  node:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        side:
-        - f38a0a5d47eb01d9a5b388b126449da21618053d
-        - bf839e2922fc7dbe80203517abdcb1dcbd5b3631
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        repository: atto-lang/atto-source.cranelift
-        ref: "${{ matrix.side }}"
-        fetch-depth: 0
-        persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '24'
-    - run: |
-        set +e
-        node --test tests/*.test.mjs > log.txt 2>&1
-        grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
-        grep -E '^(✖|not ok)' log.txt | sort -u | sed 's/^/FAILURE /'
-        test -s log.txt
   programs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -140,7 +66,7 @@ jobs:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
         repository: atto-lang/atto-source.cranelift
-        ref: f38a0a5d47eb01d9a5b388b126449da21618053d
+        ref: 95f2fd61eec2f6e917f6136f1e49c8d74247470a
         path: cranelift
         persist-credentials: false
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
