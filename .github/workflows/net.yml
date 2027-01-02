@@ -1,4 +1,4 @@
-name: net state block a23032d44
+name: net state block merged with main
 on: push
 permissions: { contents: read }
 jobs:
@@ -9,10 +9,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        part: [actors, language, unit, upgrade, durable, image, mail]
+        part: [actors, language, unit, upgrade, command, durable, image, mail]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.net, ref: a23032d449614cd0a5fdbd0395bec130ecddc005, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.net, ref: bb92d53d72b9ae5f1ace0971dcce94cb69449efe, persist-credentials: false }
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with: { global-json-file: global.json }
       - if: matrix.part == 'actors' || matrix.part == 'language'
@@ -32,3 +32,13 @@ jobs:
         run: bash ci/test-actor-image.sh && node compiler/actor-init/check.mjs && bash compiler/actor-init/native.sh
       - if: matrix.part == 'mail'
         run: python3 verification/verify-mail-actors.py
+      - if: matrix.part == 'command'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, path: client, persist-credentials: false }
+      - if: matrix.part == 'command'
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path client/Cargo.toml
+          export ATTO_DEPLOY="$PWD/client/target/release/atto-deploy"
+          bash ci/test-general-actor-upgrade.sh | tee log
+          grep -Fx 'ATTO_NET_GENERAL_ACTOR_UPGRADE_PASS scenarios=111' log
