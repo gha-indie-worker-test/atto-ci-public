@@ -1,0 +1,25 @@
+name: java-boundary-1
+on: { push: { branches: ["mirror/java-boundary-1"] } }
+permissions: { contents: read }
+jobs:
+  actors:
+    strategy:
+      fail-fast: false
+      matrix: { check: ["true", "false"], part: [0, 1, 2, 3, 4] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: e0d04f7c9386f0c69d7961e075fa8816b2b8c554, persist-credentials: false }
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with: { java-version: "25", distribution: graalvm }
+      - name: tests
+        run: |
+          set -uo pipefail
+          t=$(grep -rlE 'ActorRuntime|\bactor\b|spawn' src/test/java --include='*Test.java' | sort | awk 'NR%5==${{ matrix.part }}' | sed 's#.*/##; s#\.java$##' | paste -sd,)
+          mvn -B -ntp test -Dsurefire.failIfNoSpecifiedTests=false -DforkCount=4 -DreuseForks=false -Dmaven.test.failure.ignore=true -DargLine=-Datto.actor.boundary=${{ matrix.check }} -Dtest="$t" > log.txt 2>&1
+          echo "mvn $?"; grep -aE '^\[(ERROR|INFO)\] Tests run|BUILD|COMPILATION' log.txt | tail -3
+          echo "VIOLATIONS"; grep -rahE -A1 'cannot happen here' log.txt target/surefire-reports/*.dumpstream 2>/dev/null | grep -v 'actor test' | head -40
+          echo "FAILED"; grep -lE '<(failure|error)' target/surefire-reports/*.xml | sed 's#.*TEST-##' | sort
+          echo "CRASHED"; grep -aE 'Crashed tests|forked VM terminated' -A3 log.txt | head -20
+          ls target/surefire-reports/*.xml | wc -l
