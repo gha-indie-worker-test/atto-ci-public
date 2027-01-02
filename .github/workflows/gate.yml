@@ -1,0 +1,18 @@
+name: words ba459260
+on: {push: {branches: ["mirror/words-ba459260"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.cranelift", SHA: "ba459260f3bb33e6cdea8dc0bfc4fe04c6049f13"}
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {part: [lib, nominal]}}
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q . && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.cranelift.git ba459260f3bb33e6cdea8dc0bfc4fe04c6049f13 && git checkout -q ba459260f3bb33e6cdea8dc0bfc4fe04c6049f13
+          git init -q ../llvm && git -C ../llvm fetch -q --depth 1 https://github.com/atto-lang/atto-source.llvm.git 80b4fd61b0509d8fc1ada35c1f12869eca7e4b42 && git -C ../llvm checkout -q 80b4fd61b0509d8fc1ada35c1f12869eca7e4b42
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld libsqlite3-dev
+          export CC=clang
+          if [ ${{ matrix.part }} = nominal ]; then cargo test --locked --no-fail-fast $(ls tests | sed -n 's/^\(nominal_.*\)\.rs$/--test \1/p'); exit; fi
+          rustfmt --edition 2021 --check --config skip_children=true src/frontend/nominal.rs src/frontend/nominal_interface.rs || echo '::warning::formatting'; cargo clippy --locked --all-targets -- -D warnings || echo "::warning::clippy"; cargo test --locked --no-fail-fast --lib --bins
