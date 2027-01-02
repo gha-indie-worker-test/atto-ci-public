@@ -8,23 +8,23 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: "atto-lang/atto-source.${{ matrix.part }}", ref: "${{ matrix.part == 'llvm' && '91278ef946bba4119945f7c843832acabf363fd2' || '27667cf0d7dee3e5570f522b973dfe7c76806741' }}", persist-credentials: false }
+        with: { repository: "atto-lang/atto-source.${{ matrix.part }}", ref: "${{ matrix.part == 'llvm' && 'ae830f4bc0ec5bc3d44c08009c69bd0428503de2' || '503152462be43e7cada3c7dad6089cf27a0f753d' }}", persist-credentials: false }
       - run: sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
       - run: |
           set -o pipefail
           if [ ${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | sed -n '1,40p'; fi
-          cargo test --locked --manifest-path $m --bin ${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -150
+          cargo test --locked --manifest-path $m --bin ${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} ${{ matrix.part == 'llvm' && '--tests' || '--test "*nominal*"' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -400
   deploy:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: [0, 1] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 91278ef946bba4119945f7c843832acabf363fd2, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: ae830f4bc0ec5bc3d44c08009c69bd0428503de2, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.cranelift, ref: 27667cf0d7dee3e5570f522b973dfe7c76806741, persist-credentials: false, path: _crane }
+        with: { repository: atto-lang/atto-source.cranelift, ref: 503152462be43e7cada3c7dad6089cf27a0f753d, persist-credentials: false, path: _crane }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-deploy.rs, ref: ad7b4ec6fa35c922300dc2a6186522f1b3dd043f, persist-credentials: false, path: _deploy }
+        with: { repository: atto-lang/atto-deploy.rs, ref: 71e0bcf5e4538764b4378c506bee35e24540ad1c, persist-credentials: false, path: _deploy }
       - run: |
           set -eo pipefail
           sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
@@ -35,11 +35,13 @@ jobs:
       - run: |
           for f in crew shop; do for c in "nominal-compiler/target/release/atto-llvm --print-actor-code-v1" "_crane/target/debug/attoc-cranelift print-actor-code-v1"; do echo "DIGESTS $f $c"; $c tests/fixtures/general-actor-upgrade-v1/$f.atto; done; done
       - run: |
-          one=(node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy")
+          export SAN=${{ matrix.sanitize }}
+          one=(node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" --sanitize $SAN)
           llvm=nominal-compiler/target/release/atto-llvm; crane=_crane/target/debug/attoc-cranelift; mode=emit-hosted-nominal-object-v1
           fail=0
           "${one[@]}" --compiler $llvm --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "${one[@]}" --compiler $crane --emit $mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "${one[@]}" --compiler $llvm --image-compiler $crane --image-emit $mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "${one[@]}" --compiler $llvm --carriers 1,4 --rounds 1 || fail=1
+          for t in general_actor_upgrade_v1 general_actor_mailbox_v1 general_actor_heap_v1 actor_events_v1; do echo "== $t"; node tests/$t.mjs --compiler $llvm --sanitize $SAN > "$RUNNER_TEMP/out.txt" 2>&1 || { echo "MORE_FAILED $t"; fail=1; }; tail -25 "$RUNNER_TEMP/out.txt"; done
           exit $fail

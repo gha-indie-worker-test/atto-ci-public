@@ -14,9 +14,9 @@ jobs:
       - run: |
           set -o pipefail
           if [ \${{ matrix.part }} = llvm ]; then m=nominal-compiler/Cargo.toml; else m=Cargo.toml; cargo fmt --check | sed -n '1,40p'; fi
-          cargo test --locked --manifest-path \$m --bin \${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -150
+          cargo test --locked --manifest-path \$m --bin \${{ matrix.part == 'llvm' && 'atto-llvm' || 'orescranelift' }} \${{ matrix.part == 'llvm' && '--tests' || '--test "*nominal*"' }} --no-fail-fast 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)|\.\.\. ok$" | tail -400
   deploy:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], sanitize: [0, 1] } }
     runs-on: \${{ matrix.os }}
     timeout-minutes: 50
     steps:
@@ -36,12 +36,14 @@ jobs:
       - run: |
           for f in crew shop; do for c in "nominal-compiler/target/release/atto-llvm --print-actor-code-v1" "_crane/target/debug/attoc-cranelift print-actor-code-v1"; do echo "DIGESTS \$f \$c"; \$c tests/fixtures/general-actor-upgrade-v1/\$f.atto; done; done
       - run: |
-          one=(node tests/atto_deploy_general_actors_v1.mjs --deploy "\$RUNNER_TEMP/deploy/debug/atto-deploy")
+          export SAN=\${{ matrix.sanitize }}
+          one=(node tests/atto_deploy_general_actors_v1.mjs --deploy "\$RUNNER_TEMP/deploy/debug/atto-deploy" --sanitize \$SAN)
           llvm=nominal-compiler/target/release/atto-llvm; crane=_crane/target/debug/attoc-cranelift; mode=emit-hosted-nominal-object-v1
           fail=0
           "\${one[@]}" --compiler \$llvm --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "\${one[@]}" --compiler \$crane --emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "\${one[@]}" --compiler \$llvm --image-compiler \$crane --image-emit \$mode --carriers 1 --rounds 1 --only "new source changes" || fail=1
           "\${one[@]}" --compiler \$llvm --carriers 1,4 --rounds 1 || fail=1
+          for t in general_actor_upgrade_v1 general_actor_mailbox_v1 general_actor_heap_v1 actor_events_v1; do echo "== \$t"; node tests/\$t.mjs --compiler \$llvm --sanitize \$SAN > "\$RUNNER_TEMP/out.txt" 2>&1 || { echo "MORE_FAILED \$t"; fail=1; }; tail -25 "\$RUNNER_TEMP/out.txt"; done
           exit \$fail
 E
