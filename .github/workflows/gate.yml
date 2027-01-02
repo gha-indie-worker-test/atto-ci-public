@@ -1,0 +1,24 @@
+name: atab9b 5df2f75e
+on: {push: {branches: ["mirror/atab9b-5df2f75e"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-assembly-conformance", SHA: "5df2f75e73fd1dfa7aaec9f83bda5b4f9ed0e7e2"}
+jobs:
+  tenant:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], only: [v9, hostile, a_library]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the exact commits
+        run: |
+          get() { git init -q $3 && git -C $3 fetch -q --depth 1 https://github.com/atto-lang/$1.git $2 && git -C $3 checkout -q FETCH_HEAD; test "$(git -C $3 rev-parse HEAD)" = $2; }
+          get atto-assembly-conformance 5df2f75e73fd1dfa7aaec9f83bda5b4f9ed0e7e2 tests; get atto-source.llvm 1e0d6e03525b137d70c1904a8e5541f49bfb3d2a runtime
+      - run: cd tests && ATTO_LLVM_SOURCE=$PWD/../runtime cargo test --test tenant_vm ${{ matrix.only }} -- --ignored --nocapture
+  backends:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], repo: ["atto-assembly-aot.cranelift 8cc5524f8bb238c0e16fb8ea3202dfff13d51446", "atto-assembly-conformance 5df2f75e73fd1dfa7aaec9f83bda5b4f9ed0e7e2"]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the exact commit
+        run: |
+          set -- ${{ matrix.repo }}; git init -q . && git fetch -q --depth 1 https://github.com/atto-lang/$1.git $2 && git checkout -q FETCH_HEAD; test "$(git rev-parse HEAD)" = $2
+      - run: clang --version; cargo test --all-targets -- ${{ !contains(matrix.repo, 'conformance') && '--include-ignored' || '' }}
