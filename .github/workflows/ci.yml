@@ -1,0 +1,50 @@
+name: llvm receipts on current main
+on: push
+permissions: { contents: read }
+env: { HEAD_COMMIT: 91ddd5437de9d4a075b8767864a551fbf9011158 }
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 91ddd5437de9d4a075b8767864a551fbf9011158, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 9706bba41b0f7d8bccb2671299387ca2869cef24, path: _deploy, persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev cmake ninja-build
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 4
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_DEPLOY_CLI="$RUNNER_TEMP/deploy/debug/atto-deploy" \
+            ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" timeout 900 scripts/test-atto-deploy-control-v1.sh | tee "$RUNNER_TEMP/control.log"
+          grep -q '^ATTO_DEPLOY_CONTROL_V1_GATE_PASS .* cli=executed crash=executed ssh=executed$' "$RUNNER_TEMP/control.log"
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { sanitize: ["0", "1"] }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 91ddd5437de9d4a075b8767864a551fbf9011158, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: 9706bba41b0f7d8bccb2671299387ca2869cef24, path: _deploy, persist-credentials: false }
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libsqlite3-dev
+          cargo build --locked -p atto-deploy --bin atto-deploy --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+      - name: Deploy to live actors
+        run: node tests/atto_deploy_general_actors_v1.mjs --deploy "$RUNNER_TEMP/deploy/debug/atto-deploy" --compiler nominal-compiler/target/release/atto-llvm --carriers 1,4 --rounds 1 --sanitize ${{ matrix.sanitize }}
+      - name: Saved actors
+        if: always()
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined -I src/main/cpp tests/saved_actor_v1_test.cpp -lsqlite3 -o "$RUNNER_TEMP/saved"
+          "$RUNNER_TEMP/saved"
+          node tests/saved_actor_host_v1.mjs --compiler nominal-compiler/target/release/atto-llvm --sanitize ${{ matrix.sanitize }}
