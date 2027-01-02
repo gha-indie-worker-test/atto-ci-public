@@ -1,0 +1,28 @@
+name: actor-compare
+on: { push: { branches: ["mirror/actor-compare-4"] } }
+permissions: { contents: read }
+jobs:
+  compare:
+    strategy: { fail-fast: false, matrix: { include: [{ sanitize: "1", os: ubuntu-24.04 }, { sanitize: thread, os: ubuntu-24.04-arm }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.cranelift, ref: ab5633422a8c4fca12540c79176408fcb98496ae, path: cranelift, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 50f8cb12e0b1ff81645a2550a9da5551f2820bcf, path: llvm, persist-credentials: false }
+      - run: |
+          set -eo pipefail
+          sudo apt-get update -qq; sudo apt-get install -y clang libsqlite3-dev >/dev/null
+          cd cranelift; cargo build --locked --bin attoc-cranelift 2>&1 | tail -3
+      - name: Compare versions
+        run: |
+          cd llvm; export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          node tests/general_actor_compare_v1.mjs --compiler ../cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }} 2>&1 | cut -c1-300 | head -150
+          exit ${PIPESTATUS[0]}
+      - name: The upgrade tests still pass
+        if: always() && matrix.sanitize != 'thread'
+        run: |
+          cd llvm; export ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime"
+          node tests/general_actor_upgrade_trial_v1.mjs --compiler ../cranelift/target/debug/attoc-cranelift --emit emit-hosted-nominal-object-v1 --sanitize ${{ matrix.sanitize }} 2>&1 | tail -40
+          exit ${PIPESTATUS[0]}
