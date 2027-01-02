@@ -1,0 +1,41 @@
+name: java-boundary-5
+on: { push: { branches: ["mirror/java-boundary-5"] } }
+permissions: { contents: read }
+jobs:
+  actors:
+    strategy:
+      fail-fast: false
+      matrix: { check: ["true"], part: [0, 1, 2, 3, 4] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 1288ff686106c69a942daeeb57ac9cc721eab437, persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { java-version: "25", distribution: temurin }
+      - name: tests
+        run: |
+          set +e; set -u
+          t=$(grep -rlE 'ActorRuntime|\bactor\b|spawn' src/test/java --include='*Test.java' | sort | awk 'NR%5==${{ matrix.part }}' | sed 's#.*/##; s#\.java$##' | paste -sd,)
+          mvn -B -ntp test -Dsurefire.failIfNoSpecifiedTests=false -DforkCount=4 -DreuseForks=false -Dmaven.test.failure.ignore=true -DargLine=-Datto.actor.boundary=${{ matrix.check }} -Dtest="$t" > log.txt 2>&1
+          echo "mvn $?"; grep -aE '^\[(ERROR|INFO)\] Tests run|BUILD|COMPILATION' log.txt | tail -3
+          echo "VIOLATIONS"; grep -rahE -A1 'cannot happen here' log.txt target/surefire-reports/*.dumpstream 2>/dev/null | grep -v 'actor test' | head -40
+          echo "FAILED"; grep -aE '<<< (FAILURE|ERROR)' log.txt | cut -c1-250 | head -60; grep -lE '<(failure|error)' target/surefire-reports/*.xml | sed 's#.*TEST-##' | sort
+          echo "CRASHED"; grep -aE 'Crashed tests|forked VM terminated' -A3 log.txt | head -20
+          ls target/surefire-reports/*.xml | wc -l
+          for f in $(grep -lE "<(failure|error)" target/surefire-reports/*.xml); do echo "-- $f"; grep -A14 -E "<(failure|error)" $f | cut -c1-240 | head -40; done
+  http:
+    strategy: { fail-fast: false, matrix: { check: ["true", "false"] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: 1288ff686106c69a942daeeb57ac9cc721eab437, persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { java-version: "25", distribution: temurin }
+      - name: repeat the HTTP test, four at a time
+        run: |
+          set +e
+          mvn -B -ntp test-compile > log.txt 2>&1; echo "compile $?"
+          mvn -B -ntp dependency:build-classpath -Dmdep.outputFile=cp.txt -Dmdep.includeScope=test > cp.log 2>&1; echo "classpath $?"
+          for i in $(seq 1 12); do mvn -B -ntp surefire:test -Dsurefire.failIfNoSpecifiedTests=false -DforkCount=4 -DreuseForks=false -Dmaven.test.failure.ignore=true -DargLine=-Datto.actor.boundary=${{ matrix.check }} -Dtest='HttpReceiveAotCompilerTest,ActorHotUpgradeTest,AttoActorCohortGuestTest,SourceActorUpgradeRulesGuestTest' > r.txt 2>&1; grep -aE '<<< (FAILURE|ERROR)|cannot happen|^\[(ERROR|INFO)\] Tests run: [0-9]+, F[^-]*$' r.txt | cut -c1-220; grep -lE '<(failure|error)' target/surefire-reports/*.xml | while read f; do grep -A14 -E '<(failure|error)' $f | cut -c1-240 | head -30; done; done
