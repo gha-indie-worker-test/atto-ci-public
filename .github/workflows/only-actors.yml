@@ -1,0 +1,32 @@
+name: only actors deploy
+on: push
+permissions: { contents: read }
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { test: [general-actor-upgrade] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.net, ref: 234b212b65ff457a48f153a742eab7a61ff5de91, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: e33a65a704f20639cd5a8dafc678f237299e8f95, path: _deploy, persist-credentials: false }
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with: { global-json-file: global.json }
+      - run: |
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          ATTO_DEPLOY="$RUNNER_TEMP/deploy/debug/atto-deploy" ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" bash ci/test-${{ matrix.test }}.sh
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: e4a8695b9419b07d89343916d292cb69490cc326, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: e33a65a704f20639cd5a8dafc678f237299e8f95, path: _deploy, persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          cargo build --locked --workspace --manifest-path _deploy/Cargo.toml --target-dir "$RUNNER_TEMP/deploy"
+          ATTO_DEPLOY="$RUNNER_TEMP/deploy/debug/atto-deploy" ATTO_DEPLOY_CRASH="$RUNNER_TEMP/deploy/debug/atto-deploy-crash" \
+            mvn -B -ntp -DfailIfNoTests=true -Dtest='CompiledActorDeployTest' test
