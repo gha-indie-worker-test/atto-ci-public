@@ -1,0 +1,251 @@
+//! What a host that runs an actor by itself has to know: every type that goes
+//! in or out of the actor, or that it keeps, by full name and by shape.
+use super::*;
+
+/// A type and how its values are laid out. `name` is written out as in an
+/// actor's upgrade contract, so equal names mean equal types in any build.
+pub struct ActorType {
+    pub name: String,
+    pub layout: ActorValueLayout,
+}
+pub enum ActorKind {
+    /// `receive(ActorMail<T>): void`. Its position among the general actors.
+    Mail(usize),
+    /// An actor that `receives` requests and `sends` replies.
+    Request,
+}
+pub struct ActorInterface {
+    /// Position in `Program::actors`.
+    pub actor: usize,
+    pub name: String,
+    pub kind: ActorKind,
+    pub init: Vec<ActorType>,
+    pub messages: Vec<ActorType>,
+    /// One for each message of a request actor, none for a general actor.
+    pub replies: Vec<ActorType>,
+    /// One for each state field, in order. `None` if its values cannot leave the actor.
+    pub state: Vec<Option<ActorType>>,
+}
+
+/// For a compiler that keeps no record in memory: the words that hold a value.
+/// An `Option` or `Result` takes one for its case and then those of its content.
+/// An enum has those of its cells, a class those of its fields, or one that says
+/// nothing if it has none, and everything else is one word.
+#[derive(Default)]
+pub struct Widths(BTreeMap<i64, Record>);
+/// A word that holds a reference to an actor if each of these words has this
+/// value, which is the number of a case.
+pub type Reference = (usize, Vec<(usize, i64)>);
+struct Record {
+    words: Vec<Ty>,
+    /// For each word that holds something else in other cases.
+    references: Vec<Reference>,
+    /// First word and number of words of each field or cell, or of the content.
+    parts: Vec<(usize, usize)>,
+}
+/// A class that needs more is left as it is, and so is one that holds itself.
+const MAX_WORDS: usize = 64;
+impl Widths {
+    fn schema(ty: Ty) -> Option<i64> {
+        match ty {
+            Ty::Data(id) | Ty::EnumCase(id, _) => Some(Declarations::enum_schema(id)),
+            Ty::Class(id) => Some(id as i64 + 1),
+            ty => Declarations::sum_schema(ty),
+        }
+    }
+    pub fn of(&self, ty: Ty) -> usize {
+        Self::schema(ty).map_or(1, |schema| self.of_schema(schema))
+    }
+    /// The same for the record of a `Value`.
+    pub fn of_schema(&self, schema: i64) -> usize {
+        self.0.get(&schema).map_or(1, |record| record.words.len())
+    }
+    /// What each word is. `Void` stands for one that is a reference in some cases
+    /// and something else in others.
+    pub fn words(&self, ty: Ty) -> Vec<Ty> {
+        let record = Self::schema(ty).and_then(|schema| self.0.get(&schema));
+        record.map_or_else(|| vec![ty], |record| record.words.clone())
+    }
+    /// When such a word is a reference. It says nothing about those of a `Result`.
+    pub fn references(&self, ty: Ty) -> &[Reference] {
+        let record = Self::schema(ty).and_then(|schema| self.0.get(&schema));
+        record.map_or(&[], |record| &record.references)
+    }
+    /// The first word of this field, cell or content, and how many it has.
+    pub fn part(&self, schema: i64, at: usize) -> (usize, usize) {
+        let part = self.0.get(&schema).and_then(|record| record.parts.get(at));
+        part.copied().unwrap_or((0, 1))
+    }
+}
+
+impl Declarations {
+    fn words(&self, ty: Ty, inside: &mut Vec<Ty>) -> Vec<Ty> {
+        if inside.contains(&ty) {
+            return vec![ty; MAX_WORDS + 1];
+        }
+        inside.push(ty);
+        let words: Vec<Ty> = match ty {
+            Ty::Option(index) => {
+                let content = self.option_types.borrow()[index];
+                [vec![Ty::Int], self.words(content, inside)].concat()
+            }
+            Ty::Result(index) => {
+                let (ok, err) = self.result_types.borrow()[index];
+                let (ok, err) = (self.words(ok, inside), self.words(err, inside));
+                let shared = ok.iter().zip(&err).map(|(ok, err)| either(*ok, *err));
+                let longer = if ok.len() > err.len() { &ok } else { &err };
+                let rest = &longer[ok.len().min(err.len())..];
+                [vec![Ty::Int], shared.collect(), rest.to_vec()].concat()
+            }
+            // Nothing to keep, but it has a place.
+            Ty::Void if inside.len() > 1 && !matches!(inside[inside.len() - 2], Ty::Data(_)) => vec![Ty::Int],
+            _ => match self.record_parts(ty) {
+                Some(parts) if parts.is_empty() => vec![Ty::Int],
+                Some(parts) => {
+                    let words = parts.iter().flat_map(|part| self.words(*part, inside));
+                    words.take(MAX_WORDS + 1).collect()
+                }
+                None => vec![ty],
+            },
+        };
+        inside.pop();
+        if inside.is_empty() && words.len() > MAX_WORDS {
+            return vec![ty];
+        }
+        words
+    }
+    /// Every cell that a case uses, and whether as a reference.
+    fn enum_uses(&self, id: usize) -> Vec<(Reference, bool)> {
+        let mut uses = vec![((0, vec![]), false)];
+        for (case, fields) in self.enum_places(id).enumerate() {
+            let case = (0, case as i64);
+            for (ty, places) in fields {
+                let Ty::Data(nested) = ty else {
+                    uses.push(((places[0], vec![case]), matches!(ty, Ty::ActorRef(_))));
+                    continue;
+                };
+                for ((cell, when), reference) in self.enum_uses(nested) {
+                    let when = when.iter().map(|(cell, case)| (places[*cell], *case));
+                    uses.push(((places[cell], [case].into_iter().chain(when).collect()), reference));
+                }
+            }
+        }
+        uses
+    }
+    /// The references in cells that hold something else in other cases.
+    fn mixed_cells(&self, id: usize) -> Vec<Reference> {
+        let uses = self.enum_uses(id);
+        let other = |cell| uses.iter().any(|((used, _), reference)| *used == cell && !reference);
+        let mixed = uses.iter().filter(|((cell, _), reference)| *reference && other(*cell));
+        mixed.map(|(reference, _)| reference.clone()).collect()
+    }
+    /// The same for a value of any type, by the number of its word.
+    fn references(&self, ty: Ty) -> Vec<Reference> {
+        let parts = match ty {
+            Ty::Data(id) => return self.mixed_cells(id),
+            Ty::Option(index) => vec![Ty::Int, self.option_types.borrow()[index]],
+            ty => self.record_parts(ty).unwrap_or_default(),
+        };
+        let (mut first, mut all) = (0, Vec::new());
+        for part in parts {
+            for (word, when) in self.references(part) {
+                let when = when.iter().map(|(word, case)| (first + word, *case)).collect();
+                all.push((first + word, when));
+            }
+            first += self.words(part, &mut vec![]).len();
+        }
+        all
+    }
+    /// The fields of a class or the cells of an enum.
+    fn record_parts(&self, ty: Ty) -> Option<Vec<Ty>> {
+        match ty {
+            // The checker says int for a reference.
+            Ty::Data(id) => {
+                let mut cells = self.enum_cells(ty)?.to_vec();
+                let uses = self.enum_uses(id);
+                for ((cell, _), _) in uses.iter().filter(|(_, reference)| *reference) {
+                    let other = uses.iter().any(|((used, _), reference)| used == cell && !reference);
+                    cells[*cell] = if other { Ty::Void } else { Ty::ActorRef(0) };
+                }
+                Some(cells)
+            }
+            Ty::Class(id) => Some(self.classes[id].fields.iter().map(|field| field.ty).collect()),
+            _ => None,
+        }
+    }
+    pub(super) fn widths(&self) -> Widths {
+        let options = (0..self.option_types.borrow().len()).map(Ty::Option);
+        let results = (0..self.result_types.borrow().len()).map(Ty::Result);
+        let enums = (0..self.enums.len()).map(Ty::Data);
+        let classes = (0..self.classes.len()).map(Ty::Class);
+        let record = |ty| {
+            let words = self.words(ty, &mut vec![]);
+            let parts = match self.record_parts(ty) {
+                _ if words == [ty] => vec![],
+                Some(parts) => {
+                    let mut first = 0;
+                    let place = |part: &Ty| {
+                        let count = self.words(*part, &mut vec![]).len();
+                        first += count;
+                        (first - count, count)
+                    };
+                    parts.iter().map(place).collect()
+                }
+                None => vec![(1, words.len() - 1)],
+            };
+            let references = if words == [ty] { vec![] } else { self.references(ty) };
+            Some((Widths::schema(ty)?, Record { words, references, parts }))
+        };
+        Widths(options.chain(results).chain(enums).chain(classes).filter_map(record).collect())
+    }
+    fn actor_type(&self, ty: Ty) -> Result<ActorType, String> {
+        Ok(ActorType {
+            name: self.contract_type(ty),
+            layout: self.actor_value_layout(ty)?,
+        })
+    }
+    fn actor_types(&self, types: &[Ty]) -> Result<Vec<ActorType>, String> {
+        types.iter().map(|ty| self.actor_type(*ty)).collect()
+    }
+    /// Actors that stream or serve HTTP are left out.
+    pub(super) fn actor_interfaces(&self) -> Result<Vec<ActorInterface>, String> {
+        let mut interfaces = Vec::new();
+        for (index, actor) in self.actors.iter().enumerate() {
+            let (kind, init, messages, replies) = if let Some(mail) = &actor.mail {
+                let kind = ActorKind::Mail(self.mail_index(index));
+                (kind, &mail.init_types, mail.messages.clone(), vec![])
+            } else if let Some(request) = &actor.generic {
+                let messages = request.protocols.iter().map(|p| Ty::Class(p.message));
+                let replies = request.protocols.iter().map(|p| p.reply).collect();
+                let messages = messages.collect();
+                (ActorKind::Request, &request.init_types, messages, replies)
+            } else {
+                continue;
+            };
+            interfaces.push(ActorInterface {
+                actor: index,
+                name: actor.name.clone(),
+                kind,
+                init: self.actor_types(init)?,
+                messages: self.actor_types(&messages)?,
+                replies: self.actor_types(&replies)?,
+                state: (actor.fields.iter())
+                    .map(|field| self.actor_type(field.ty).ok())
+                    .collect(),
+            });
+        }
+        Ok(interfaces)
+    }
+}
+
+/// A word that two cases of a `Result` share. Nobody can look into an error.
+fn either(ok: Ty, err: Ty) -> Ty {
+    let error = |ty| matches!(ty, Ty::Error | Ty::ErrorClass(_));
+    let reference = |ty| matches!(ty, Ty::ActorRef(_));
+    match (ok, err) {
+        (ok, err) if ok == err || error(err) => ok,
+        (ok, err) if error(ok) => err,
+        (ok, err) if reference(ok) || reference(err) => Ty::Void,
+        _ => Ty::Int,
+    }
+}

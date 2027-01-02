@@ -1,0 +1,31 @@
+name: Native checked call-site CLI
+# Runs nightly, and on a change to its own files. ci.yml tests every change.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/native-static-call-sites-cli-v1.yml
+      - native/scripts/check-static-call-sites-cli.mjs
+  pull_request:
+    paths:
+      - .github/workflows/native-static-call-sites-cli-v1.yml
+      - native/scripts/check-static-call-sites-cli.mjs
+  schedule:
+    - cron: 25 7 * * *
+  workflow_dispatch:
+
+permissions:
+  contents: read
+# A newer push to a branch or pull request replaces the older run. Runs on main are kept.
+concurrency:
+  group: native-static-call-sites-cli-v1-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  actual:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --manifest-path native/Cargo.toml --locked --bin oresc
+      - run: node native/scripts/check-static-call-sites-cli.mjs native/target/debug/oresc
