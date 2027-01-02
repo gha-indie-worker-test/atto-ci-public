@@ -10,9 +10,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: afd1e574f4005f174d4bd7ff18485dfa0d549a8d, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 71fdd992b09f2e9f4a8bb467d47e8486b7a5d91b, path: llvm, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-common-source, ref: cae7335be0ec93400b2e13744e8baf47b1c518aa, path: common, persist-credentials: false }
+        with: { repository: atto-lang/atto-common-source, ref: 5ed9850d7a9a6990f930b7ef62e5029701243ab1, path: common, persist-credentials: false }
       - name: Guests
         run: |
           set -euo pipefail
@@ -22,7 +22,7 @@ jobs:
           cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests" 2>&1 | tail -1
           compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/llvm/scripts/compile-nominal-aot.sh $PWD/llvm/nominal-compiler/target/release/atto-llvm"
           cd common
-          "$RUNNER_TEMP/guests/release/atto-guests" run --backend cranelift --compiler "$compiler" --revision afd1e574f4005f174d4bd7ff18485dfa0d549a8d --jobs 4 --timeout 120 --out "$RUNNER_TEMP/r.tsv" | tail -3 || true
+          "$RUNNER_TEMP/guests/release/atto-guests" run --backend llvm-nominal --compiler "$compiler" --revision 71fdd992b09f2e9f4a8bb467d47e8486b7a5d91b --jobs 4 --timeout 120 --out "$RUNNER_TEMP/r.tsv" | tail -3 || true
           echo "GUESTS $(awk -F'\t' '!/^#/{print $2}' "$RUNNER_TEMP/r.tsv" | sort | uniq -c | tr '\n' ' ')"
           awk -F'\t' '!/^#/&&$2!="pass"{print "GUESTS",$1,$2,substr($3,1,140)}' "$RUNNER_TEMP/r.tsv"
           "$RUNNER_TEMP/guests/release/atto-guests" gate --baseline contracts/stdlib-guests-v1/results/llvm-nominal.tsv --results "$RUNNER_TEMP/r.tsv"
