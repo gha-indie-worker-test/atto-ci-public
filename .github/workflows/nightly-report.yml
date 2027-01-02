@@ -37,16 +37,6 @@ jobs:
           git fetch -q --depth 1 https://github.com/atto-lang/atto-automated-jobs.git "$TOOL_COMMIT"
           git checkout -q FETCH_HEAD
           cargo build --release --locked --manifest-path tools/workflow-replay/Cargo.toml
-      - name: Read the real repository
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          "$RUNNER_TEMP/tool/tools/workflow-replay/target/release/workflow-replay" nightly \
-            --source . --repository atto-lang/atto-source.java --skip-workflow nightly-report.yml \
-            --since "$(date -u -d '50 hours ago' +%FT%TZ)" --run "$RUN_URL" \
-            --date "$(date -u +%F)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Update the issue
         shell: bash
         env:
@@ -57,13 +47,15 @@ jobs:
             --source . --repository "$GITHUB_REPOSITORY" --skip-workflow nightly-report.yml \
             --since "$(date -u -d '50 hours ago' +%FT%TZ)" --run "$RUN_URL" \
             --date "$(date -u +%F)" --publish | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Update the issue again
+      - name: Close the issue
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          sleep 30
+          mkdir -p empty/.github/workflows
           "$RUNNER_TEMP/tool/tools/workflow-replay/target/release/workflow-replay" nightly \
-            --source . --repository "$GITHUB_REPOSITORY" --skip-workflow nightly-report.yml \
+            --source empty --repository "$GITHUB_REPOSITORY" --skip-workflow nightly-report.yml \
             --since "$(date -u -d '50 hours ago' +%FT%TZ)" --run "$RUN_URL" \
             --date "$(date -u +%F)" --publish | tee -a "$GITHUB_STEP_SUMMARY"
