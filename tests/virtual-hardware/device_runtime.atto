@@ -1,0 +1,79 @@
+// Native Atto device lifecycle and bounded FIFO, serial scalar profile.
+// Trusted orchestration commands: -1 start, -2 retire, -3 dequeue,
+// -4 queue depth, -5 lifecycle. Nonnegative values are payloads.
+// Responses: -10 wrong state, -11 full, -12 empty, -13 unknown command.
+// Lifecycle: 0 created, 1 running, 2 retired (terminal).
+// Host must authenticate orchestration and bind actor references.
+// This actor is not a sandbox or a host authorization service.
+define serial actor VirtualDeviceRuntime as
+    state { let int phase = 0; let int used = 0; let int first = 0; let int second = 0; }
+
+    receive(ActorMail<int> mail): void {
+        if mail.value == -5 then
+            stdio.println(self.handle_state(critical-read |s| -> s.phase));
+            return;
+        fi
+        if mail.value == -1 then
+            if self.handle_state(critical-read |s| -> s.phase) != 0 then
+                stdio.println(-10);
+                return;
+            fi
+            self.handle_state(critical-write |s| -> { s.phase = 1; });
+            stdio.println(-1);
+            return;
+        fi
+        if self.handle_state(critical-read |s| -> s.phase) != 1 then
+            stdio.println(-10);
+            return;
+        fi
+        if mail.value == -2 then
+            self.handle_state(critical-write |s| -> {
+                s.first = 0;
+                s.second = 0;
+                s.used = 0;
+                s.phase = 2;
+            });
+            stdio.println(-2);
+            return;
+        fi
+        if mail.value == -4 then
+            stdio.println(self.handle_state(critical-read |s| -> s.used));
+            return;
+        fi
+        if mail.value == -3 then
+            if self.handle_state(critical-read |s| -> s.used) == 0 then
+                stdio.println(-12);
+                return;
+            fi
+            stdio.println(self.handle_state(critical-read |s| -> s.first));
+            self.handle_state(critical-write |s| -> {
+                s.first = s.second;
+                s.second = 0;
+                s.used = s.used - 1;
+            });
+            return;
+        fi
+        if mail.value < 0 then
+            stdio.println(-13);
+            return;
+        fi
+        if self.handle_state(critical-read |s| -> s.used) == 2 then
+            stdio.println(-11);
+            return;
+        fi
+        if self.handle_state(critical-read |s| -> s.used) == 0 then
+            self.handle_state(critical-write |s| -> {
+                s.first = mail.value;
+                s.used = 1;
+            });
+            stdio.println(1);
+            return;
+        fi
+        self.handle_state(critical-write |s| -> {
+            s.second = mail.value;
+            s.used = 2;
+        });
+        stdio.println(2);
+        return;
+    }
+end
