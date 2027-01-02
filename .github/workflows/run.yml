@@ -1,74 +1,65 @@
 ---
-name: 'graal: suite, guests, node'
+name: 'net split: suite, windows, guests, node'
 'on':
   push:
     branches:
-    - mirror/graal-pin-0102b
+    - mirror/net-pin-0102b
 concurrency:
-  group: graal-pin-0102b
+  group: net-pin-0102b
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         side:
-        - c6709b043551bbee7a0dafc0e08a20979db05d92
-        part:
-        - 0
-        - 1
-        - 2
-        - 3
-        - 4
-        - 5
-        - 6
-        - 7
+        - 05adad57b5336ec7ffeaaeeb20f31c9dfb2cc4e1
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.graal
+        repository: atto-lang/atto-source.net
         ref: "${{ matrix.side }}"
         persist-credentials: false
-    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
       with:
-        java-version: '25'
-        distribution: graalvm
-    - name: Corpora and solver
-      run: |
-        set -euo pipefail
-        sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends z3 >/dev/null
-        mkdir -p target
-        node contracts/queue-delivery-v1/materialize-boundaries.mjs target/queue-lease-portable
-        curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-platform-conformance/d61f481a5351fd4411cedb7458aaaf19cf1c2499/fixtures/nested-closure-checked-v1/corpus.mjs -o "$RUNNER_TEMP/nested-corpus.mjs"
-        node --input-type=module - "$RUNNER_TEMP/nested-corpus.mjs" <<'JS' > "$RUNNER_TEMP/nested.tsv"
-        import {pathToFileURL} from 'node:url';
-        const {nestedCases,sourceFor}=await import(pathToFileURL(process.argv[2]));
-        for(const row of nestedCases())for(const profile of ['direct-angle','direct-bullet'])console.log([row.id+'-'+profile,row.expected.outcome==='trap'?'trap':row.expected.value,sourceFor(row,profile)].join('\t'));
-        JS
-    - name: Tests
-      run: |
+        dotnet-version: 10.0.x
+    - run: |
+        sudo apt-get update -q && sudo apt-get install -yq clang zlib1g-dev binutils file >/dev/null
         set +e
-        git ls-files src/test/java | grep -E 'Test(s|Case)?\.java$' | sed 's#^src/test/java/##' | sort | awk 'NR % 8 == ${{ matrix.part }}' > "$RUNNER_TEMP/list"
-        echo "TOTAL files $(wc -l < "$RUNNER_TEMP/list")"
-        mvn -B -ntp -Dores.runtime.carriers=native -Datto.nested.closure.corpus="$RUNNER_TEMP/nested.tsv" \
-          -Dsurefire.includesFile="$RUNNER_TEMP/list" -Dsurefire.failIfNoSpecifiedTests=false test > log.txt 2>&1
-        echo "TOTAL suite rc=$?"
-        grep -aE 'Tests run:.*[0-9]$' log.txt | tail -1 | sed 's/^/TOTAL /'
-        grep -aE '^\[ERROR\] +[A-Za-z].*(:[0-9]+|»|expected)|COMPILATION ERROR|The forked VM|OutOfMemory|There was a timeout' log.txt | cut -c1-400 | sort -u | sed 's/^/FAILURE /' | head -60
-        tail -3 log.txt | cut -c1-300
-  library:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+        dotnet build verification/Ores.Net.Tests -c Release 2>&1 | grep -E ' error |Elapsed' | sort -u | head
+        dotnet run --no-build --project verification/Ores.Net.Tests -c Release > log.txt 2>&1; echo "TOTAL suite rc=$?"
+        echo "TOTAL $(grep -c . log.txt) lines, $(grep -cE '^(PASS|EXECUTED)' log.txt) PASS"; tail -5 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
+        grep -E 'FAILED|FAIL |Unhandled' log.txt | cut -c1-1200 | sed 's/^/FAILURE /' | head -40
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.graal
-        ref: c6709b043551bbee7a0dafc0e08a20979db05d92
-        path: java
+        repository: atto-lang/atto-source.net
+        ref: 05adad57b5336ec7ffeaaeeb20f31c9dfb2cc4e1
+        persist-credentials: false
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+      with:
+        dotnet-version: 10.0.x
+    - shell: bash
+      run: |
+        set +e
+        dotnet run --project verification/Ores.Net.Tests -c Release -- --interfaces > log.txt 2>&1; echo "TOTAL windows rc=$?"
+        tail -4 log.txt | cut -c1-400 | sed 's/^/TOTAL end: /'
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.net
+        ref: 05adad57b5336ec7ffeaaeeb20f31c9dfb2cc4e1
+        path: net
         persist-credentials: false
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -76,40 +67,38 @@ jobs:
         ref: 29f37d8492d51cab56ed15770f95ee5562f26e64
         path: common
         persist-credentials: false
-    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
       with:
-        java-version: '25'
-        distribution: graalvm
+        dotnet-version: 10.0.x
     - run: |
         set -euo pipefail
-        (cd java && mvn -B -ntp -q -Dmaven.test.skip=true compile dependency:build-classpath -Dmdep.outputFile=target/cp)
-        cp="$GITHUB_WORKSPACE/java/target/classes:$(cat java/target/cp)"
+        dotnet build net/compiler/Ores.Net.Compiler -c Release -o $RUNNER_TEMP/c 2>&1 | tail -3
+        dotnet build net/runtime/Ores.Net.Runtime.Http -c Release -o $RUNNER_TEMP/r 2>&1 | tail -3
         cargo build --release --locked --manifest-path common/tools/atto-guests/Cargo.toml --target-dir "$RUNNER_TEMP/guests"
         cd common
         for library in staged built-in; do
-          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend java --compiler "java --enable-native-access=ALL-UNNAMED -Dpolyglot.engine.WarnInterpreterOnly=false -cp $cp dev.oreslang.launcher.OresMain" --revision "c6709b043551bbee7a0dafc0e08a20979db05d92" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend net --compiler "sh $GITHUB_WORKSPACE/net/scripts/compile-shared-program.sh $RUNNER_TEMP/c $RUNNER_TEMP/r" --revision "05adad57b5336ec7ffeaaeeb20f31c9dfb2cc4e1" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
           sed "s/^/GUESTS $library /" guests.log | cut -c1-300
         done
   node:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         side:
-        - c6709b043551bbee7a0dafc0e08a20979db05d92
-        - ab900e387d527a9e284a7133b679ab03ad369243
+        - 05adad57b5336ec7ffeaaeeb20f31c9dfb2cc4e1
+        - 1749fa9232f6f329f8a5985a4813eee87519fef8
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
-        repository: atto-lang/atto-source.graal
+        repository: atto-lang/atto-source.net
         ref: "${{ matrix.side }}"
         fetch-depth: 0
         persist-credentials: false
-    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
       with:
-        java-version: '25'
-        distribution: graalvm
+        dotnet-version: 10.0.x
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: '24'
