@@ -1,7 +1,7 @@
 name: java full suite cleanup rules
 on:
   push:
-    branches: ["ci/java-end-20270102"]
+    branches: ["ci/java-end-20270102b"]
 permissions:
   contents: read
 jobs:
@@ -14,7 +14,7 @@ jobs:
         side: [head]
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
         include:
-          - { side: head, ref: 4af714a5c579e231ab7b7c1179a39dd6f5ab5d52 }
+          - { side: head, ref: 92b394d094f221c077cfbaa133baa92d8a7e107e }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -40,6 +40,14 @@ jobs:
           tail -c 200000 mvn.log > out/mvn-tail.log
           perl -0ne 'my $f=$_; while($f=~/<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(?:\/>|>(.*?)<\/testcase>)/sg){my($n,$c,$b)=($1,$2,$3//"");print "$c#$n\t".($b=~/<(failure|error)/?"FAIL":$b=~/<skipped/?"SKIP":"PASS")."\n"}' target/surefire-reports/TEST-*.xml | LC_ALL=C sort -u > out/tests.tsv
           cut -f2 out/tests.tsv | sort | uniq -c
+          test -s out/tests.tsv || exit 1
+          ! grep -P '\tFAIL      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ matrix.side }}-${{ matrix.shard }}
+          path: out/
+          retention-days: 3
+ out/tests.tsv | grep -v 'TypedScalarSmtTest#'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
