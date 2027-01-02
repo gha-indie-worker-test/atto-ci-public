@@ -1,0 +1,87 @@
+name: ready await on other compilers
+on: push
+permissions: {contents: read}
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [llvm, cranelift, dotnet]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-platform-conformance, ref: ac2f69a7ce14c53f7ee559532a2ef2d22cf580e6, path: conf, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: contains('llvm cranelift', matrix.backend)
+        with: {repository: atto-lang/atto-source.llvm, ref: ${{ matrix.backend == 'cranelift' && '1588750360c83828b4fe1fc0fd6239b13988cb28' || '67815df856684c231b1b5786e81ac848c24bfb9d' }}, path: llvm, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: contains('cranelift', matrix.backend)
+        with: {repository: atto-lang/atto-source.cranelift, ref: 5278fde595705242e2dee6fea9f8db094a30c514, path: cranelift, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: contains('dotnet', matrix.backend)
+        with: {repository: atto-lang/atto-source.net, ref: f545b8f5ea55c56fd1ca6beb86aa36cc9851e6a3, path: net, persist-credentials: false}
+      - name: run
+        run: |
+          set -eu
+          base64 -d > conf/fixtures/actor-heap-v1/cases.json <<'CASES'
+          ewogInNjaGVtYSI6ICJhdHRvLWFjdG9yLWhlYXAtdjEiLAogImNhc2VzIjogWwogIHsKICAgIm5hbWUiOiAiZmluaXNoZWQtc2xlZXAiLAogICAicnVsZSI6ICJTLTY3IiwKICAgInJlc3VsdCI6ID
+          AsCiAgICJzdGRvdXQiOiBbCiAgICAiMTIwIgogICBdLAogICAic291cmNlIjogWwogICAgImRlZmluZSBhY3RvciBTdGVwcyBhcyIsCiAgICAiICBzdGF0ZSB7IGxldCBpbnQgbiA9IDA7IH0iLAog
+          ICAgIiAgc3VzcCByZWNlaXZlKEFjdG9yTWFpbDxpbnQ+IG1haWwpOiB2b2lkIHVzaW5nIHN0YXRlLnJlYWQsIHN0YXRlLndyaXRlIHsiLAogICAgIiAgICB2YWwgaW50IGsgPSBtYWlsLnZhbHVlOy
+          IsCiAgICAiICAgIHZhbCBlYXJseSA9IHByb2Nlc3Muc2xlZXBfYXN5bmMoMSk7IiwKICAgICIgICAgYXdhaXQgcHJvY2Vzcy5zbGVlcF9hc3luYyg1MCk7IiwKICAgICIgICAgc2VsZi5oYW5kbGVf
+          c3RhdGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IHsgcy5uID0gcy5uICsgMTA7IH0pOyIsCiAgICAiICAgIGF3YWl0IGVhcmx5OyIsCiAgICAiICAgIHNlbGYuaGFuZGxlX3N0YXRlKGNyaXRpY2FsLX
+          dyaXRlIHxzfCAtPiB7IHMubiA9IHMubiArIDEwMDsgfSk7IiwKICAgICIgICAgaWYgayA9PSAxIGRvIHRocm93ISBuZXcgRXJyb3IoXCJhZnRlciB0aGUgYXdhaXRcIik7IGZpIiwKICAgICIgICAg
+          c3RkaW8ucHJpbnRsbih0b19zdHJpbmcoc2VsZi5oYW5kbGVfc3RhdGUoY3JpdGljYWwtcmVhZCB8c3wgLT4gcy5uKSkpOyIsCiAgICAiICB9IiwKICAgICJlbmQiLAogICAgInB1YiBzdXNwIGZuYy
+          BtYWluKCk6IGludCB7IiwKICAgICIgIHZhbCBzID0gc3Bhd24gU3RlcHMoKTsiLAogICAgIiAgcy5zZW5kKDEpOyIsCiAgICAiICBhd2FpdCBwcm9jZXNzLnNsZWVwX2FzeW5jKDQwMCk7IiwKICAg
+          ICIgIHMuc2VuZCgyKTsiLAogICAgIiAgYXdhaXQgcHJvY2Vzcy5zbGVlcF9hc3luYyg0MDApOyIsCiAgICAiICByZXR1cm4gMDsiLAogICAgIn0iCiAgIF0KICB9LAogIHsKICAgIm5hbWUiOiAicG
+          VuZGluZy1zbGVlcCIsCiAgICJydWxlIjogIlMtNjciLAogICAicmVzdWx0IjogMCwKICAgInN0ZG91dCI6IFsKICAgICIxMjAiCiAgIF0sCiAgICJzb3VyY2UiOiBbCiAgICAiZGVmaW5lIGFjdG9y
+          IFN0ZXBzIGFzIiwKICAgICIgIHN0YXRlIHsgbGV0IGludCBuID0gMDsgfSIsCiAgICAiICBzdXNwIHJlY2VpdmUoQWN0b3JNYWlsPGludD4gbWFpbCk6IHZvaWQgdXNpbmcgc3RhdGUucmVhZCwgc3
+          RhdGUud3JpdGUgeyIsCiAgICAiICAgIHZhbCBpbnQgayA9IG1haWwudmFsdWU7IiwKICAgICIgICAgIiwKICAgICIgICAgc2VsZi5oYW5kbGVfc3RhdGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IHsg
+          cy5uID0gcy5uICsgMTA7IH0pOyIsCiAgICAiICAgIGF3YWl0IHByb2Nlc3Muc2xlZXBfYXN5bmMoNSk7IiwKICAgICIgICAgc2VsZi5oYW5kbGVfc3RhdGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IH
+          sgcy5uID0gcy5uICsgMTAwOyB9KTsiLAogICAgIiAgICBpZiBrID09IDEgZG8gdGhyb3chIG5ldyBFcnJvcihcImFmdGVyIHRoZSBhd2FpdFwiKTsgZmkiLAogICAgIiAgICBzdGRpby5wcmludGxu
+          KHRvX3N0cmluZyhzZWxmLmhhbmRsZV9zdGF0ZShjcml0aWNhbC1yZWFkIHxzfCAtPiBzLm4pKSk7IiwKICAgICIgIH0iLAogICAgImVuZCIsCiAgICAicHViIHN1c3AgZm5jIG1haW4oKTogaW50IH
+          siLAogICAgIiAgdmFsIHMgPSBzcGF3biBTdGVwcygpOyIsCiAgICAiICBzLnNlbmQoMSk7IiwKICAgICIgIGF3YWl0IHByb2Nlc3Muc2xlZXBfYXN5bmMoNDAwKTsiLAogICAgIiAgcy5zZW5kKDIp
+          OyIsCiAgICAiICBhd2FpdCBwcm9jZXNzLnNsZWVwX2FzeW5jKDQwMCk7IiwKICAgICIgIHJldHVybiAwOyIsCiAgICAifSIKICAgXQogIH0sCiAgewogICAibmFtZSI6ICJmdWxsLWNoYW5uZWwtcm
+          VhZCIsCiAgICJydWxlIjogIlMtNjciLAogICAicmVzdWx0IjogMCwKICAgInN0ZG91dCI6IFsKICAgICIxMjAiCiAgIF0sCiAgICJzb3VyY2UiOiBbCiAgICAiZGVmaW5lIGFjdG9yIFN0ZXBzIGFz
+          IiwKICAgICIgIHN0YXRlIHsgbGV0IGludCBuID0gMDsgfSIsCiAgICAiICBzdXNwIHJlY2VpdmUoQWN0b3JNYWlsPGludD4gbWFpbCk6IHZvaWQgdXNpbmcgc3RhdGUucmVhZCwgc3RhdGUud3JpdG
+          UgeyIsCiAgICAiICAgIHZhbCBpbnQgayA9IG1haWwudmFsdWU7IiwKICAgICIgICAgdmFsIENoYW5uZWw8aW50PiBjaCA9IENoYW5uZWwubmV3PGludD4oNCk7IiwKICAgICIgICAgd3JpdGVjaCBj
+          aCwgNTsiLAogICAgIiAgICBzZWxmLmhhbmRsZV9zdGF0ZShjcml0aWNhbC13cml0ZSB8c3wgLT4geyBzLm4gPSBzLm4gKyAxMDsgfSk7IiwKICAgICIgICAgdmFsIGludCBnb3QgPSByZWFkY2ggY2
+          g7IiwKICAgICIgICAgc2VsZi5oYW5kbGVfc3RhdGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IHsgcy5uID0gcy5uICsgMTAwOyB9KTsiLAogICAgIiAgICBpZiBrID09IDEgZG8gdGhyb3chIG5ldyBF
+          cnJvcihcImFmdGVyIHRoZSB3YWl0XCIpOyBmaSIsCiAgICAiICAgIHN0ZGlvLnByaW50bG4odG9fc3RyaW5nKHNlbGYuaGFuZGxlX3N0YXRlKGNyaXRpY2FsLXJlYWQgfHN8IC0+IHMubikpKTsiLA
+          ogICAgIiAgfSIsCiAgICAiZW5kIiwKICAgICJwdWIgc3VzcCBmbmMgbWFpbigpOiBpbnQgeyIsCiAgICAiICB2YWwgcyA9IHNwYXduIFN0ZXBzKCk7IiwKICAgICIgIHMuc2VuZCgxKTsiLAogICAg
+          IiAgYXdhaXQgcHJvY2Vzcy5zbGVlcF9hc3luYygzMDApOyIsCiAgICAiICBzLnNlbmQoMik7IiwKICAgICIgIGF3YWl0IHByb2Nlc3Muc2xlZXBfYXN5bmMoMzAwKTsiLAogICAgIiAgcmV0dXJuID
+          A7IiwKICAgICJ9IgogICBdCiAgfSwKICB7CiAgICJuYW1lIjogImNoYW5uZWwtd3JpdGUtd2l0aC1yb29tIiwKICAgInJ1bGUiOiAiUy02NyIsCiAgICJyZXN1bHQiOiAwLAogICAic3Rkb3V0Ijog
+          WwogICAgIjEyMCIKICAgXSwKICAgInNvdXJjZSI6IFsKICAgICJkZWZpbmUgYWN0b3IgU3RlcHMgYXMiLAogICAgIiAgc3RhdGUgeyBsZXQgaW50IG4gPSAwOyB9IiwKICAgICIgIHN1c3AgcmVjZW
+          l2ZShBY3Rvck1haWw8aW50PiBtYWlsKTogdm9pZCB1c2luZyBzdGF0ZS5yZWFkLCBzdGF0ZS53cml0ZSB7IiwKICAgICIgICAgdmFsIGludCBrID0gbWFpbC52YWx1ZTsiLAogICAgIiAgICB2YWwg
+          Q2hhbm5lbDxpbnQ+IGNoID0gQ2hhbm5lbC5uZXc8aW50Pig0KTsiLAogICAgIiIsCiAgICAiICAgIHNlbGYuaGFuZGxlX3N0YXRlKGNyaXRpY2FsLXdyaXRlIHxzfCAtPiB7IHMubiA9IHMubiArID
+          EwOyB9KTsiLAogICAgIiAgICB3cml0ZWNoIGNoLCA1OyIsCiAgICAiICAgIHNlbGYuaGFuZGxlX3N0YXRlKGNyaXRpY2FsLXdyaXRlIHxzfCAtPiB7IHMubiA9IHMubiArIDEwMDsgfSk7IiwKICAg
+          ICIgICAgaWYgayA9PSAxIGRvIHRocm93ISBuZXcgRXJyb3IoXCJhZnRlciB0aGUgd2FpdFwiKTsgZmkiLAogICAgIiAgICBzdGRpby5wcmludGxuKHRvX3N0cmluZyhzZWxmLmhhbmRsZV9zdGF0ZS
+          hjcml0aWNhbC1yZWFkIHxzfCAtPiBzLm4pKSk7IiwKICAgICIgIH0iLAogICAgImVuZCIsCiAgICAicHViIHN1c3AgZm5jIG1haW4oKTogaW50IHsiLAogICAgIiAgdmFsIHMgPSBzcGF3biBTdGVw
+          cygpOyIsCiAgICAiICBzLnNlbmQoMSk7IiwKICAgICIgIGF3YWl0IHByb2Nlc3Muc2xlZXBfYXN5bmMoMzAwKTsiLAogICAgIiAgcy5zZW5kKDIpOyIsCiAgICAiICBhd2FpdCBwcm9jZXNzLnNsZW
+          VwX2FzeW5jKDMwMCk7IiwKICAgICIgIHJldHVybiAwOyIsCiAgICAifSIKICAgXQogIH0sCiAgewogICAibmFtZSI6ICJyZWFkeS1zZWxlY3QtdmFsdWUiLAogICAicnVsZSI6ICJTLTY3IiwKICAg
+          InJlc3VsdCI6IDAsCiAgICJzdGRvdXQiOiBbCiAgICAiMTIwIgogICBdLAogICAic291cmNlIjogWwogICAgImRlZmluZSBhY3RvciBTdGVwcyBhcyIsCiAgICAiICBzdGF0ZSB7IGxldCBpbnQgbi
+          A9IDA7IH0iLAogICAgIiAgc3VzcCByZWNlaXZlKEFjdG9yTWFpbDxpbnQ+IG1haWwpOiB2b2lkIHVzaW5nIHN0YXRlLnJlYWQsIHN0YXRlLndyaXRlIHsiLAogICAgIiAgICB2YWwgaW50IGsgPSBt
+          YWlsLnZhbHVlOyIsCiAgICAiICAgIHZhbCBDaGFubmVsPGludD4gY2ggPSBDaGFubmVsLm5ldzxpbnQ+KDQpOyIsCiAgICAiICAgIHdyaXRlY2ggY2gsIDU7IiwKICAgICIgICAgc2VsZi5oYW5kbG
+          Vfc3RhdGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IHsgcy5uID0gcy5uICsgMTA7IH0pOyIsCiAgICAiICAgIHZhbCBpbnQgZ290ID0gYXdhaXQgc2VsZWN0IHsgY2FzZSByZWFkY2ggY2g6IHZhbCBn
+          b3QgLT4gZ290IH07IiwKICAgICIgICAgc2VsZi5oYW5kbGVfc3RhdGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IHsgcy5uID0gcy5uICsgMTAwOyB9KTsiLAogICAgIiAgICBpZiBrID09IDEgZG8gdG
+          hyb3chIG5ldyBFcnJvcihcImFmdGVyIHRoZSB3YWl0XCIpOyBmaSIsCiAgICAiICAgIHN0ZGlvLnByaW50bG4odG9fc3RyaW5nKHNlbGYuaGFuZGxlX3N0YXRlKGNyaXRpY2FsLXJlYWQgfHN8IC0+
+          IHMubikpKTsiLAogICAgIiAgfSIsCiAgICAiZW5kIiwKICAgICJwdWIgc3VzcCBmbmMgbWFpbigpOiBpbnQgeyIsCiAgICAiICB2YWwgcyA9IHNwYXduIFN0ZXBzKCk7IiwKICAgICIgIHMuc2VuZC
+          gxKTsiLAogICAgIiAgYXdhaXQgcHJvY2Vzcy5zbGVlcF9hc3luYygzMDApOyIsCiAgICAiICBzLnNlbmQoMik7IiwKICAgICIgIGF3YWl0IHByb2Nlc3Muc2xlZXBfYXN5bmMoMzAwKTsiLAogICAg
+          IiAgcmV0dXJuIDA7IiwKICAgICJ9IgogICBdCiAgfSwKICB7CiAgICJuYW1lIjogInJlYWR5LXNlbGVjdCIsCiAgICJydWxlIjogIlMtNjciLAogICAicmVzdWx0IjogMCwKICAgInN0ZG91dCI6IF
+          sKICAgICJnb3QiLAogICAgImdvdCIsCiAgICAiMTIwIgogICBdLAogICAic291cmNlIjogWwogICAgImRlZmluZSBhY3RvciBTdGVwcyBhcyIsCiAgICAiICBzdGF0ZSB7IGxldCBpbnQgbiA9IDA7
+          IH0iLAogICAgIiAgc3VzcCByZWNlaXZlKEFjdG9yTWFpbDxpbnQ+IG1haWwpOiB2b2lkIHVzaW5nIHN0YXRlLnJlYWQsIHN0YXRlLndyaXRlIHsiLAogICAgIiAgICB2YWwgaW50IGsgPSBtYWlsLn
+          ZhbHVlOyIsCiAgICAiICAgIHZhbCBDaGFubmVsPGludD4gY2ggPSBDaGFubmVsLm5ldzxpbnQ+KDQpOyIsCiAgICAiICAgIHdyaXRlY2ggY2gsIDU7IiwKICAgICIgICAgc2VsZi5oYW5kbGVfc3Rh
+          dGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IHsgcy5uID0gcy5uICsgMTA7IH0pOyIsCiAgICAiICAgIGRvIHNlbGVjdCB7IGNhc2UgcmVhZGNoIGNoOiB2YWwgZ290IHsgc3RkaW8ucHJpbnRsbihcIm
+          dvdFwiKTsgfSB9IiwKICAgICIgICAgc2VsZi5oYW5kbGVfc3RhdGUoY3JpdGljYWwtd3JpdGUgfHN8IC0+IHsgcy5uID0gcy5uICsgMTAwOyB9KTsiLAogICAgIiAgICBpZiBrID09IDEgZG8gdGhy
+          b3chIG5ldyBFcnJvcihcImFmdGVyIHRoZSB3YWl0XCIpOyBmaSIsCiAgICAiICAgIHN0ZGlvLnByaW50bG4odG9fc3RyaW5nKHNlbGYuaGFuZGxlX3N0YXRlKGNyaXRpY2FsLXJlYWQgfHN8IC0+IH
+          MubikpKTsiLAogICAgIiAgfSIsCiAgICAiZW5kIiwKICAgICJwdWIgc3VzcCBmbmMgbWFpbigpOiBpbnQgeyIsCiAgICAiICB2YWwgcyA9IHNwYXduIFN0ZXBzKCk7IiwKICAgICIgIHMuc2VuZCgx
+          KTsiLAogICAgIiAgYXdhaXQgcHJvY2Vzcy5zbGVlcF9hc3luYygzMDApOyIsCiAgICAiICBzLnNlbmQoMik7IiwKICAgICIgIGF3YWl0IHByb2Nlc3Muc2xlZXBfYXN5bmMoMzAwKTsiLAogICAgIi
+          AgcmV0dXJuIDA7IiwKICAgICJ9IgogICBdCiAgfQogXQp9
+          CASES
+          case ${{ matrix.backend }} in
+            llvm) cargo build --locked --release --manifest-path llvm/nominal-compiler/Cargo.toml 2>&1 | tail -2; set -- native.mjs llvm llvm/nominal-compiler/target/release/atto-llvm ./llvm 4 0 ;;
+            cranelift) (cd cranelift && cargo build --locked --release --bin attoc-cranelift 2>&1 | tail -2); set -- native.mjs cranelift cranelift/target/release/attoc-cranelift ./llvm 4 0 ;;
+            dotnet) (cd net && dotnet build compiler/Ores.Net.Compiler -c Release -o ../nc 2>&1 | tail -3; dotnet build runtime/Ores.Net.Runtime.Http -c Release -o ../nr 2>&1 | tail -3); set -- dotnet.mjs ./net ./nc ./nr ;;
+          esac
+          r=0; node conf/fixtures/actor-heap-v1/run.mjs --jobs 2 --rounds 3 "$@" || r=$?
+          echo "AWAIT_SUITE exit $r"; [ $r = 0 ] || [ $r = 2 ]
