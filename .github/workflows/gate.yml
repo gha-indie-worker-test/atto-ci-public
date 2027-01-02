@@ -1,0 +1,49 @@
+name: java kept state
+on: [push]
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+        ref: [c6ef4067e4bd963cd50eb08940da7fa13c631788]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { java-version: '25', distribution: 'graalvm', cache: maven }
+      - name: Compile
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends z3
+          mvn -B -ntp -q test-compile
+      - name: Tests
+        run: |
+          (cd target/test-classes && find . -name '*Test.class' ! -name '*$*' | sort | sed 's#^\./##; s#\.class$##') | awk 'NR % 8 == ${{ matrix.part }}' | sed 's#$#.java#' > "$RUNNER_TEMP/part.txt"
+          wc -l < "$RUNNER_TEMP/part.txt"
+          mvn -B -ntp surefire:test -Dsurefire.includesFile="$RUNNER_TEMP/part.txt" -Dmaven.test.failure.ignore=true > "$RUNNER_TEMP/log.txt" 2>&1 || true
+          echo '@@@'
+          grep -a -E '^\[ERROR\] +[A-Za-z]|Tests run:.*Fail.*[0-9]$|BUILD|^\[ERROR\] Failed' "$RUNNER_TEMP/log.txt" | sort -u | cut -c1-300 | head -150
+          grep -a -q 'Tests run:' "$RUNNER_TEMP/log.txt"
+  deploy:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.java, ref: "c6ef4067e4bd963cd50eb08940da7fa13c631788", persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-deploy.rs, ref: "4c15e6c3f4259c3e524cfb785bf77596aa3eb3e9", path: client, persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: { java-version: '25', distribution: 'graalvm', cache: maven }
+      - run: cd client && cargo build --release --locked --workspace
+      - run: |
+          export ATTO_DEPLOY="$PWD/client/target/release/atto-deploy"
+          mvn -B -ntp -q test-compile
+          for round in 1 2 3; do mvn -B -ntp surefire:test -Dtest='CompiledActor*Test,AttoJavaCliTest,AttoDeployCompiledProgramTest,AttoPoolDeploy*Test' || exit 1; done
