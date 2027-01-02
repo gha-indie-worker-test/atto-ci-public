@@ -1,4 +1,4 @@
-name: LLVM state block 58849cd38
+name: LLVM state block 1e457a860
 on: push
 permissions: { contents: read }
 env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0 }
@@ -9,7 +9,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4] } }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 58849cd388ded4bdd1b0d3f59ccbbb8a8794a6e7, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 1e457a8608e8a7981a203492d69734a3455a76f6, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake clang llvm-dev python3 ninja-build
       - run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > /dev/null && cmake --build build --parallel 4 -- -k 0 | tail -3
       - run: |
@@ -23,7 +23,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { part: [oldfront, root, nominal, programs, upgrade0, upgrade1, command, rules, deploy, tenant] } }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: 58849cd388ded4bdd1b0d3f59ccbbb8a8794a6e7, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: 1e457a8608e8a7981a203492d69734a3455a76f6, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: { repository: atto-lang/atto-common-source, ref: 3ef685874481570b6ac057115216bcb40dc5db32, path: _common, persist-credentials: false }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm-dev cmake ninja-build libsqlite3-dev zlib1g-dev libssl-dev wabt python3
@@ -64,6 +64,15 @@ jobs:
       - name: Native compiler for deploy and tenants
         if: matrix.part == 'deploy' || matrix.part == 'tenant'
         run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build build --target oreslang-llvmc --parallel 4 | tail -2
+      - name: Durable actors
+        if: matrix.part == 'deploy'
+        run: |
+          ATTO_LLVM_COMPILER="$PWD/build/oreslang-llvmc" node tests/durable_counter_llvm_native.mjs
+          printf '%s\n' 'define durable actor Ledger as state { let int balance = -9223372036854775808; let bool open = true; let int last = 9223372036854775807; } end' > "$RUNNER_TEMP/ledger.atto"
+          build/oreslang-llvmc --durable-scalar-codec-v1 "$RUNNER_TEMP/ledger.atto" > "$RUNNER_TEMP/ledger.ll"
+          clang -Wno-override-module -fsanitize=address,undefined -c "$RUNNER_TEMP/ledger.ll" -o "$RUNNER_TEMP/ledger.o"
+          clang++ -std=c++17 -fsanitize=address,undefined -UNDEBUG -no-pie tests/durable_scalar_llvm_native.cpp "$RUNNER_TEMP/ledger.o" -o "$RUNNER_TEMP/ledger-test"
+          "$RUNNER_TEMP/ledger-test"
       - name: Hot deploy
         if: matrix.part == 'deploy'
         run: |
