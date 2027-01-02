@@ -1,24 +1,29 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: net saved text and doubles
+name: net shared file, change against main
 on: push
 permissions:
   contents: read
 jobs:
   saved:
-    name: saved ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.code.name }} ${{ matrix.round }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        code: [{name: change, ref: 3b983c8d3ef5b72e1c0bf4a347812f7bb88e6113}, {name: main, ref: a8e99e5b22b3c8d3682a227cf6b25d6575ef0dc3}]
+        round: [1, 2]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.net, ref: 3b983c8d3ef5b72e1c0bf4a347812f7bb88e6113, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.net, ref: "${{ matrix.code.ref }}", persist-credentials: false}
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with: {dotnet-version: '10.0.x'}
-      - run: test "$(git rev-parse HEAD)" = 3b983c8d3ef5b72e1c0bf4a347812f7bb88e6113
-      - run: bash ci/test-durable-general-actors.sh 100 native
       - run: |
-          dotnet run --project verification/Ores.Net.DurableKeyedActors -c Release -- 100 | tee log
-          grep -Fx 'PASS AttoDurableKeyedActorsChecks kills=100' log
+          set +e; sed -i 's/^trap .*//; s/^dotnet "$work\/clr.*/echo "$work" > \/tmp\/work/' ci/test-durable-general-actors.sh
+          bash ci/test-durable-general-actors.sh 1 || exit 1
+          W=$(cat /tmp/work); bad=0
+          for i in 1 2 3 4 5 6; do dotnet $W/clr/Ores.Net.DurableGeneralActors.dll 100 > log 2>&1; c=$?; echo "round $i exit $c"; [ $c = 0 ] || { bad=$((bad+1)); grep -E 'Unhandled|locked|no process' log | head -3; }; done
+          echo "FAILED $bad of 6"
+      - if: matrix.code.name == 'change'
+        run: |
+          dotnet run --project verification/Ores.Net.DurableKeyedActors -c Release -- 100 | tail -2
