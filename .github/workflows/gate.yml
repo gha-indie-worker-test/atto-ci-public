@@ -1,0 +1,22 @@
+name: gate
+on: push
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['13', '18']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with: {distribution: temurin, java-version: '25'}
+      - run: |
+          set -euo pipefail
+          docker run -d --name pg -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=test postgres:${{ matrix.version }} -c max_connections=200 > /dev/null
+          timeout 45m mvn -B -q test -Dtest='AttoDurable*Test,Durable*Test,AttoPostgres*Test' -Datto.durable.kills=40 "-Datto.postgres=jdbc:postgresql://127.0.0.1:5432/test?user=test" "-Datto.postgres.crash=docker kill -s KILL pg; docker start pg; until docker exec pg pg_isready; do sleep 0.1; done" > t.log 2>&1 || { grep -aE 'ERROR|ATTO_' t.log | head -60; docker logs pg 2>&1 | grep ERROR | sort | uniq -c | head; exit 1; }
+          grep -a 'ATTO_[A-Z]*_KILLS' t.log; cat target/surefire-reports/*.txt | grep 'Tests run'
