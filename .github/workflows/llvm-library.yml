@@ -3,15 +3,81 @@ name: 'llvm split: ctest, nominal, guests, node'
 'on':
   push:
     branches:
-    - mirror/llvm-pin-0102
+    - mirror/llvm-fields-0102
 concurrency:
-  group: llvm-pin-0102
+  group: llvm-fields-0102
   cancel-in-progress: true
 permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 808c10c1b332336b617d046141f7eacab0fdf90c
+        - d807d33057128c21704b82d6f1befc45a48087f1
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: "${{ matrix.side }}"
+        persist-credentials: false
+    - run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq build-essential cmake clang llvm-dev python3 libsqlite3-dev zlib1g-dev zstd >/dev/null
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        cmake --build build --parallel 4
+        tar --zstd -cf build.tar.zst build
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: build-${{ matrix.side }}
+        path: build.tar.zst
+        compression-level: 0
+        retention-days: 1
+  ctest:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - 808c10c1b332336b617d046141f7eacab0fdf90c
+        - d807d33057128c21704b82d6f1befc45a48087f1
+        shard:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: "${{ matrix.side }}"
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: build-${{ matrix.side }}
+    - run: |
+        sudo apt-get update -q && sudo apt-get install -yq build-essential cmake clang llvm-dev python3 libsqlite3-dev zlib1g-dev zstd >/dev/null
+        tar --zstd -xf build.tar.zst && rm build.tar.zst
+        set +e
+        ctest --test-dir build -I ${{ matrix.shard }},,5 --timeout 300 --parallel 3 --output-on-failure > log.txt 2>&1
+        grep -E 'tests passed|tests failed' log.txt | sed 's/^/TOTAL /'
+        sed -n '/The following tests FAILED/,$p' log.txt | grep -E '^[[:space:]]+[0-9]+ - ' | sed 's/^/FAILURE /'
+        grep -q 'tests passed' log.txt
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: ctest-${{ matrix.side }}-${{ matrix.shard }}
+        path: log.txt
   nominal:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -19,8 +85,8 @@ jobs:
       fail-fast: false
       matrix:
         side:
-        - f49f8071cd25f91425788124fe9dda35c1f63bf8
-        - 1e491523742e465b654b2f8d3312ddd4e5523ee6
+        - 808c10c1b332336b617d046141f7eacab0fdf90c
+        - d807d33057128c21704b82d6f1befc45a48087f1
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -48,7 +114,7 @@ jobs:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
         repository: atto-lang/atto-source.llvm
-        ref: f49f8071cd25f91425788124fe9dda35c1f63bf8
+        ref: 808c10c1b332336b617d046141f7eacab0fdf90c
         path: llvm
         persist-credentials: false
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -66,7 +132,7 @@ jobs:
         compiler="env CC=clang ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/runtime sh $PWD/llvm/scripts/compile-nominal-aot.sh $PWD/llvm/nominal-compiler/target/release/atto-llvm"
         cd common
         for library in staged built-in; do
-          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "$compiler" --revision "f49f8071cd25f91425788124fe9dda35c1f63bf8" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
+          "$RUNNER_TEMP/guests/release/atto-guests" run --library $library --backend cranelift --compiler "$compiler" --revision "808c10c1b332336b617d046141f7eacab0fdf90c" --jobs 4 --timeout 120 --out "$RUNNER_TEMP/$library.tsv" > guests.log 2>&1 || true
           sed "s/^/GUESTS $library /" guests.log | cut -c1-300
         done
         test -s "$RUNNER_TEMP/built-in.tsv"
@@ -83,8 +149,8 @@ jobs:
       fail-fast: false
       matrix:
         side:
-        - f49f8071cd25f91425788124fe9dda35c1f63bf8
-        - 1e491523742e465b654b2f8d3312ddd4e5523ee6
+        - 808c10c1b332336b617d046141f7eacab0fdf90c
+        - d807d33057128c21704b82d6f1befc45a48087f1
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -102,3 +168,36 @@ jobs:
         grep -E '^(#|ℹ) (pass|fail) ' log.txt | sed 's/^/TOTAL /'
         grep -E '^(✖|not ok)' log.txt | sed 's/ ([0-9.]*ms)//' | sort -u | sed 's/^/FAILURE /'
         test -s log.txt
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize:
+        - '0'
+        - '1'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: atto-lang/atto-source.llvm
+        ref: 808c10c1b332336b617d046141f7eacab0fdf90c
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+    - env:
+        SANITIZE: "${{ matrix.sanitize }}"
+        ATTO_ACTOR_BOUNDARY: '1'
+      run: |
+        set -euo pipefail
+        sudo apt-get update -q && sudo apt-get install -yq clang lld libsqlite3-dev zlib1g-dev >/dev/null
+        cargo build --release --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm
+        A=nominal-compiler/target/release/atto-llvm
+        set +e
+        for t in loop_rounds_v1 general_actor_mailbox_v1 general_actor_heap_v1 general_actor_capacity_v1 actor_retirement_v1 actor_boundary_v1; do
+          ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/runtime" node tests/$t.mjs --compiler $A --sanitize $SANITIZE > log.txt 2>&1; rc=$?
+          echo "TOTAL $t rc=$rc $(tail -1 log.txt | cut -c1-200)"; [ $rc = 0 ] || tail -40 log.txt
+        done
+        scripts/test-native-threads.sh $A "$RUNNER_TEMP/threads" > log.txt 2>&1; echo "TOTAL threads rc=$? $(tail -1 log.txt)"
+        scripts/test-native-programs.sh $A "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 enum-actors-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 > log.txt 2>&1; echo "TOTAL programs rc=$? $(tail -1 log.txt)"; grep -A12 '^FAIL' log.txt | head -60
