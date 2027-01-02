@@ -1,11 +1,11 @@
 # Authored by Claude (Claude Opus 5.6, through Claude Code).
-name: llvm saved text 0c356ee2
+name: upgrade arrays 2d69b6c9 6160c0e9
 on: push
 permissions:
   contents: read
 env:
-  CL_SHA: 417930b1cce8bad6ed4ea5326a1d327dca85120a
-  LL_SHA: 0c356ee2bfd367d0e43d8f5788f0b0a595fed362
+  CL_SHA: 6160c0e91bf577e4a63316f2c61a4e589d464d83
+  LL_SHA: 2d69b6c98d3b2afa422279f0887411cd29550212
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -17,14 +17,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [saved, mail-llvm, runtime]
+        part: [live, saved, mail-llvm, runtime, upgrade, rest, deploy, unit-cranelift, mail-cranelift]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 417930b1cce8bad6ed4ea5326a1d327dca85120a, path: cl, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 6160c0e91bf577e4a63316f2c61a4e589d464d83, path: cl, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: 0c356ee2bfd367d0e43d8f5788f0b0a595fed362, path: ll, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: 2d69b6c98d3b2afa422279f0887411cd29550212, path: ll, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 1bc27e2968a1ebc15e2c4707c5256fcd8e09fe96, path: old, persist-credentials: false}
+        with: {repository: atto-lang/atto-common-source, ref: main, path: common, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {repository: atto-lang/atto-deploy.rs, ref: f83bc7f1c8c06377fa1e7043aaf1123ab4109a43, path: deploy, persist-credentials: false}
       - name: ${{ matrix.part }}
         run: |
           set -euo pipefail
@@ -59,6 +61,27 @@ jobs:
             saved)
               (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; cd ll; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt
               for z in 0 1; do node tests/saved_actor_host_v1.mjs --compiler $L --sanitize $z --carriers 1,4 --kills 20; node tests/general_actor_mailbox_v1.mjs --compiler $L; done ;;
+            live)
+              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; cd ll
+              for z in 0 1; do
+                node tests/general_actor_upgrade_trial_v1.mjs --compiler $L --sanitize $z
+                node tests/actor_boundary_v1.mjs --compiler $L --sanitize $z
+                node tests/general_actor_upgrade_rules_v1.mjs --compiler $L --common ../common --sanitize $z
+              done
+              node tests/schedule_control_v1.mjs --compiler $L ;;
+            rest)
+              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; cd ll
+              for z in 0 1; do for t in general_actor_heap_v1 general_actor_capacity_v1 loop_rounds_v1 general_actor_mailbox_v1 actor_events_v1 actor_events_upgrade_v1 actor_retirement_v1; do echo "== $t $z"; node tests/$t.mjs --compiler $L --sanitize $z; done; done ;;
+            deploy)
+              (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3); L=$(find $PWD/ll -path "*/debug/atto-llvm" -type f | head -1); test -n "$L"; export ATTO_RUNTIME_OBJECTS=$RUNNER_TEMP/rt; (cd cl && cargo build --bin attoc-cranelift 2>&1 | tail -3); cargo build --locked --workspace --manifest-path deploy/Cargo.toml --target-dir $RUNNER_TEMP/deploy 2>&1 | tail -3
+              D=$RUNNER_TEMP/deploy/debug/atto-deploy; C=$PWD/cl/target/debug/attoc-cranelift; E=emit-hosted-nominal-object-v1; cd ll
+              for z in 0 1; do
+                node tests/atto_deploy_general_actors_v1.mjs --deploy $D --compiler $L --carriers 1,4 --rounds 1 --sanitize $z
+                node tests/atto_deploy_general_actors_v1.mjs --deploy $D --compiler $L --image-compiler $C --image-emit $E --carriers 1 --rounds 1 --only "new source changes" --sanitize $z
+                node tests/atto_deploy_release_v1.mjs --deploy $D --compiler $C --emit $E --sanitize $z
+                node tests/atto_deploy_release_v1.mjs --deploy $D --compiler $L --sanitize $z
+                node tests/general_actor_compare_v1.mjs --deploy $D --compiler $L --sanitize $z
+              done ;;
             unit-cranelift) cd cl; cargo test --no-fail-fast ;;
             upgrade)
               (cd cl && cargo build --bin orescranelift 2>&1 | tail -3); (cd ll && cargo build --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm 2>&1 | tail -3)
