@@ -1,8 +1,8 @@
 name: set a <- b in programs
 on:
   push:
-    branches: ['mirror/set-programs']
-concurrency: {group: set-programs, cancel-in-progress: true}
+    branches: ['mirror/set-programs-2']
+concurrency: {group: set-programs-2, cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   cargo:
@@ -12,15 +12,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {repo: atto-source.cranelift, head: 53c06241f150afb719955c7757a53d18ab3d2bb3, base: b0fa1f5c3d8c9e742acdf0f765fa4e755352166a, rust: 1.99.1, dir: ., shard: 0, of: 3}
-          - {repo: atto-source.cranelift, head: 53c06241f150afb719955c7757a53d18ab3d2bb3, base: b0fa1f5c3d8c9e742acdf0f765fa4e755352166a, rust: 1.99.1, dir: ., shard: 1, of: 3}
-          - {repo: atto-source.cranelift, head: 53c06241f150afb719955c7757a53d18ab3d2bb3, base: b0fa1f5c3d8c9e742acdf0f765fa4e755352166a, rust: 1.99.1, dir: ., shard: 2, of: 3}
-          - {repo: atto-source.rs, head: 51a5e5a4e3f704f04192030346a313cf2cdabb4c, base: 2cd754a32ec84a2fd5b3c0acd662a95bcd907868, rust: 1.85.1, dir: ., shard: 0, of: 3}
-          - {repo: atto-source.rs, head: 51a5e5a4e3f704f04192030346a313cf2cdabb4c, base: 2cd754a32ec84a2fd5b3c0acd662a95bcd907868, rust: 1.85.1, dir: ., shard: 1, of: 3}
-          - {repo: atto-source.rs, head: 51a5e5a4e3f704f04192030346a313cf2cdabb4c, base: 2cd754a32ec84a2fd5b3c0acd662a95bcd907868, rust: 1.85.1, dir: ., shard: 2, of: 3}
-          - {repo: atto-source.llvm, head: dec56a414e61d84fb0e8824c869783c91ac096c8, base: c6c8ddecf2afb1df4ea3247d5a6f4ff5070e48aa, rust: 1.97.0, dir: nominal-compiler, shard: 0, of: 1}
-          - {repo: atto-source.llvm, head: dec56a414e61d84fb0e8824c869783c91ac096c8, base: c6c8ddecf2afb1df4ea3247d5a6f4ff5070e48aa, rust: 1.97.0, dir: frontend, shard: 0, of: 1}
-          - {repo: atto-source.llvm, head: dec56a414e61d84fb0e8824c869783c91ac096c8, base: c6c8ddecf2afb1df4ea3247d5a6f4ff5070e48aa, rust: 1.97.0, dir: ., shard: 0, of: 1}
+          - {repo: atto-source.cranelift, head: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, base: 8975ae4bd9943cd3d8f25093900be518e9413d19, rust: 1.99.1, dir: ., shard: 0, of: 3}
+          - {repo: atto-source.cranelift, head: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, base: 8975ae4bd9943cd3d8f25093900be518e9413d19, rust: 1.99.1, dir: ., shard: 1, of: 3}
+          - {repo: atto-source.cranelift, head: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, base: 8975ae4bd9943cd3d8f25093900be518e9413d19, rust: 1.99.1, dir: ., shard: 2, of: 3}
+          - {repo: atto-source.rs, head: 7992191e68fbe819308f5402fb5d459ab8605608, base: 9dc5af1385086e8a381b7b299781829a3b0f6e56, rust: 1.85.1, dir: ., shard: 0, of: 3}
+          - {repo: atto-source.rs, head: 7992191e68fbe819308f5402fb5d459ab8605608, base: 9dc5af1385086e8a381b7b299781829a3b0f6e56, rust: 1.85.1, dir: ., shard: 1, of: 3}
+          - {repo: atto-source.rs, head: 7992191e68fbe819308f5402fb5d459ab8605608, base: 9dc5af1385086e8a381b7b299781829a3b0f6e56, rust: 1.85.1, dir: ., shard: 2, of: 3}
+          - {repo: atto-source.llvm, head: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, base: db3f486ae956dacc07263a0ec77370acd7e959f8, rust: 1.97.0, dir: nominal-compiler, shard: 0, of: 1}
+          - {repo: atto-source.llvm, head: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, base: db3f486ae956dacc07263a0ec77370acd7e959f8, rust: 1.97.0, dir: frontend, shard: 0, of: 1}
+          - {repo: atto-source.llvm, head: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, base: db3f486ae956dacc07263a0ec77370acd7e959f8, rust: 1.97.0, dir: ., shard: 0, of: 1}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: 'atto-lang/${{ matrix.repo }}', ref: '${{ matrix.head }}', fetch-depth: 0, persist-credentials: false}
@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm-dev libsqlite3-dev zlib1g-dev z3 >/dev/null
           cd ${{ matrix.dir }}; args=""; i=0
           for f in $(ls tests/*.rs | sort); do if [ $((i % ${{ matrix.of }})) = ${{ matrix.shard }} ]; then args="$args --test $(basename $f .rs)"; fi; i=$((i+1)); done
-          [ ${{ matrix.shard }} = 0 ] && args="$args --lib --bins"
+          [ ${{ matrix.shard }} = 0 ] && { [ -f src/lib.rs ] && args="$args --lib"; args="$args --bins"; }
           t() {
             cargo test --no-fail-fast $args > $1 2>&1; echo "cargo rc=$?"
             grep -E '^error' $1 | head -20
@@ -55,18 +55,16 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: {part: [guests, net, llvm-ctest, common]}
+      matrix: {part: [guests, llvm-ctest]}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-common-source, ref: 2e23e20f9545ce40fb0adedee70a4d77d6496eee, path: common, fetch-depth: 0, persist-credentials: false}
+        with: {repository: atto-lang/atto-common-source, ref: b30fb396b9075a7bfaa9350a697b86f9cd17741f, path: common, fetch-depth: 0, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.llvm, ref: dec56a414e61d84fb0e8824c869783c91ac096c8, path: llvm, fetch-depth: 0, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.llvm, ref: ba6b6d1985698d5d7fb9460a46f543ce32eb2d7d, path: llvm, fetch-depth: 0, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.cranelift, ref: 53c06241f150afb719955c7757a53d18ab3d2bb3, path: cranelift, fetch-depth: 0, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.cranelift, ref: 3f819fdf5d0ee79f572436c5f2f159d83046ad85, path: cranelift, fetch-depth: 0, persist-credentials: false}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.rs, ref: 51a5e5a4e3f704f04192030346a313cf2cdabb4c, path: rs, fetch-depth: 0, persist-credentials: false}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {repository: atto-lang/atto-source.net, ref: 56bd131d4637e699611cb7b09106f8a2be98cb75, path: net, fetch-depth: 0, persist-credentials: false}
+        with: {repository: atto-lang/atto-source.rs, ref: 7992191e68fbe819308f5402fb5d459ab8605608, path: rs, fetch-depth: 0, persist-credentials: false}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: {node-version: '24'}
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
@@ -125,11 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {repo: atto-proof-of-concepts, head: f6133e4c694f55a93ba6f6e0198a55401b78a7e8, base: b26c250965dc50eb87395bcfd975b8a546e4df42}
-          - {repo: atto-source.forge, head: 155bb9afbb23eb4eb2e5c15e7a367f6f10d974cd, base: 82af7780d9d0f07192791f6766206680f3bcb7e7}
-          - {repo: atto-source.hdl, head: 162649e0df105d080107a08e158794b53358b631, base: afa68027e218904c98b43916df737c66088c7bcd}
-          - {repo: atto-source.atto, head: 13b4426c540509407b2af8e08ac9595ac3f572ff, base: 171bd542f9a90b051dbaca15451427e8bf762c07}
-          - {repo: atto-source.js, head: 281c2e31555389acd6e5a4dc12efd8ccd4c119ec, base: 40d20d7bbf3a8489a1baacf8d4a4edfdd133500c}
+          - {repo: atto-source.forge, head: 376dc4249394846f795636b4ebbcfd72aa068a0b, base: 82af7780d9d0f07192791f6766206680f3bcb7e7}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {repository: 'atto-lang/${{ matrix.repo }}', ref: '${{ matrix.head }}', fetch-depth: 0, persist-credentials: false}
@@ -157,43 +151,3 @@ jobs:
           }
           t head; git checkout -qf ${{ matrix.base }}; t base
           comm -23 /tmp/head.f /tmp/base.f > /tmp/only; sed 's/^/ONLY HERE /' /tmp/only | cut -c1-400 | head -40; test ! -s /tmp/only
-  graal:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    strategy: {fail-fast: false, matrix: {shard: [0, 1, 2]}}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: {path: tool, persist-credentials: false}
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with: {java-version: '25', distribution: graalvm}
-      - run: |
-          set -euo pipefail
-          for p in "mine c602ed60cbfd9919f8e9b52980224108a4e2c70c" "main 2a7ec47a702fc6955d972be8099909d3885c6678"; do set -- $p
-            git clone -q --no-tags --depth 1 https://github.com/atto-lang/atto-source.graal.git "$HOME/$1"
-            git -C "$HOME/$1" fetch -q --depth 1 origin $2; git -C "$HOME/$1" checkout -qf $2
-          done
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends z3
-      - name: Build both
-        run: |
-          set -euo pipefail
-          for t in mine main; do cd "$HOME/$t"; mvn -B -ntp -q test-compile dependency:build-classpath -Dmdep.outputFile="$HOME/$t.cp"; mkdir -p target; node contracts/queue-delivery-v1/materialize-boundaries.mjs target/queue-lease-portable; done
-          mvn -B -ntp -q dependency:get -Dartifact=org.junit.platform:junit-platform-launcher:1.11.4
-          mvn -B -ntp -q dependency:get -Dartifact=org.junit.platform:junit-platform-engine:1.11.4
-          find ~/.m2 -name 'junit-platform-*-1.11.4.jar' | tr '\n' ':' > "$HOME/junit.cp"
-          mkdir -p "$HOME/probe"; javac -d "$HOME/probe" -cp "$(cat $HOME/junit.cp):$(cat $HOME/mine.cp)" "$GITHUB_WORKSPACE/tool/RunTests.java"
-      - name: Test
-        run: |
-          set -euo pipefail
-          T="$GITHUB_WORKSPACE/tool/jsuite.mjs"
-          SHARD=${{ matrix.shard }}/3 node "$T" mine "$HOME/out/mine" 3
-          cut -c1-400 "$HOME/out/mine/all.txt" | grep -E '^(FAIL|DIED)' || true
-          B=$(grep -E '^(FAIL|DIED) ' "$HOME/out/mine/all.txt" | cut -d' ' -f2 | cut -d/ -f1 | sort -u || true)
-          if [ -n "$B" ]; then
-            node "$T" mine "$HOME/out/mine2" 1 $B; node "$T" main "$HOME/out/main" 1 $B
-            f() { grep -E '^(FAIL|DIED) ' "$1" | cut -d' ' -f1,2 | sort -u || true; }
-            f "$HOME/out/mine2/all.txt" > a; f "$HOME/out/main/all.txt" > b
-            echo "ALSO ON MAIN $(comm -12 a b | wc -l)"; comm -12 a b | sed 's/^/  both /'
-            echo "ONLY HERE $(comm -23 a b | wc -l)"; comm -23 a b | sed 's/^/  ONLY /'
-            comm -23 a b | cut -d' ' -f2- | while read n; do grep -F " $n" "$HOME/out/mine2/all.txt" | cut -c1-900; done
-            test -z "$(comm -23 a b)"
-          fi
