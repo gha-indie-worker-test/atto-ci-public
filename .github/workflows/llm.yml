@@ -1,0 +1,20 @@
+name: LLVM restart cleanup, main merged 17cbb4233
+on: push
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0 }
+jobs:
+  part:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { part: [programs, unit, hosts] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: 17cbb423385cdea0f4333bb2bd64fb63144ca05d, persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld libsqlite3-dev zlib1g-dev python3 && python3 frontend/nominal_shared/tools/check_upstream_delta.py && cargo build --locked --manifest-path nominal-compiler/Cargo.toml --bin atto-llvm && echo "C=$(find $PWD -path '*/debug/atto-llvm' -type f | head -1)" >> $GITHUB_ENV
+      - if: matrix.part == 'programs'
+        run: for s in 0 1 thread; do SANITIZE=$s scripts/test-native-programs.sh $C $RUNNER_TEMP/p$s tasks-v1 actor-pools-v1 actor-tasks-v1 task-scope-v1 enum-actors-v1; done
+      - if: matrix.part == 'unit'
+        run: cargo test --locked --no-fail-fast --manifest-path nominal-compiler/Cargo.toml
+      - if: matrix.part == 'hosts'
+        run: |
+          for s in 0 1; do node tests/saved_actor_host_v1.mjs --compiler $C --sanitize $s; ATTO_RUNTIME_OBJECTS="$RUNNER_TEMP/rt$s" node tests/general_actor_upgrade_v1.mjs --compiler "$C" --sanitize $s; done
