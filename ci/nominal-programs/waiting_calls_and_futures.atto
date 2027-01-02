@@ -1,0 +1,124 @@
+// A suspending call that is used as a value waits, without `await`.
+// Also: functions that differ in their number of arguments, `flat_map`, comparing how
+// a Future ended, tuples and channels in channels, and types inferred from a list.
+define pub class Parcel as
+  pub val string label;
+  pub constructor(string label) { self.label = label; }
+end
+
+fnc pick<T: Sendable>(rebind T only): T { return only; }
+fnc pick<T: Sendable>(rebind T first, int second): int { return second; }
+
+susp fnc later(int ms, int value): int { await sleep(ms); return value; }
+susp fnc parcel(string label): Parcel { await sleep(1); return new Parcel(label); }
+susp fnc put(Channel<int> into, int value): void { writech into, value; return; }
+
+fnc started(int value): Future<int> { return task { return value; }; }
+fnc failing(string reason): Future<int> { return task { throw new Error(reason); }; }
+fnc packed(string label): Future<Parcel> { return task { return new Parcel(label); }; }
+fnc cancelled(): Future<int> {
+  val Channel<int> never = Channel.new<int>(1);
+  val Future<int> waiting = task { return readch never; };
+  waiting.cancel();
+  return waiting;
+}
+
+susp fnc next_of<T: Sendable>(Channel<T> ch): Option<T> {
+  try { return Some(readch ch); }
+  catch (e) {
+    if ch.is_closed(); do return None; fi
+    val Error failure = take! e;
+    throw failure;
+  }
+}
+
+fnc first_result<T: Sendable, U: Sendable>(rebind List<T> items, Sendable<fnc(T) -> U> worker): Future<U> {
+  return task {
+    let mut List<T> rest = take! items;
+    return worker(rest.pop().unwrap());
+  };
+}
+
+susp fnc run_last<U: Sendable>(rebind List<Sendable<fnc() -> U>> steps): U {
+  let mut List<Sendable<fnc() -> U>> rest = take! steps;
+  val Sendable<fnc() -> U> step = rest.pop().unwrap();
+  return step();
+}
+
+fnc message(Result<int, Error> outcome): string {
+  match outcome over
+    on Ok(value) -> { return "ok"; }
+    on Err(failure) -> { return failure.message; }
+  end
+}
+
+susp fnc two(): int { return later(1, 2); }
+
+pub susp fnc main(): int {
+  // Calls wait, one after the other, also inside an expression and before a member.
+  val Channel<int> box = Channel.new<int>(2);
+  put(box, 4);
+  val int sum = later(3, 10) + later(1, 1) + readch box;
+  stdio.println("calls " + sum.to_string());
+  stdio.println("member " + parcel("red").label);
+  val int awaited = await later(1, 5);
+  stdio.println("await " + awaited.to_string());
+
+  stdio.println("overload " + pick("one") + " " + pick("one", 2).to_string());
+
+  // flat_map: the end of the inner Future is the end of the new one.
+  val int chained = await started(20).flat_map(|int x| : Future<int> -> started(x + 1));
+  stdio.println("flat_map " + chained.to_string());
+  val inner = await Future.settle(started(1).flat_map(|int x| : Future<int> -> { return cancelled(); }));
+  val outer = await Future.settle(cancelled().flat_map(|int x| : Future<int> -> started(x)));
+  val broken = await Future.settle(started(1).flat_map(|int x| : Future<int> -> failing("no")));
+  stdio.println("ends " + (inner == Err(#cancelled)).to_string() + " " + (outer == Err(#cancelled)).to_string() + " " + (broken == Err(#cancelled)).to_string());
+
+  // A program can say "cancelled" itself, but that is an ordinary error.
+  val said = await Future.settle(failing("cancelled"));
+  val fine = await Future.settle(started(7));
+  stdio.println("compare " + (said == Err(#cancelled)).to_string() + " " + (fine == Ok(7)).to_string() + " " + (fine != Ok(8)).to_string() + " " + (said == Ok(7)).to_string());
+  // It also holds where the value is an object.
+  val Future<Parcel> lost = packed("blue").flat_map(|Parcel p| : Future<Parcel> -> {
+    val Channel<Parcel> never = Channel.new<Parcel>(1);
+    val Future<Parcel> waiting = task { return readch never; };
+    waiting.cancel();
+    return waiting;
+  });
+  val lost_end = await Future.settle(take! lost);
+  stdio.println("object " + (lost_end == Err(#cancelled)).to_string());
+
+  val Result<int, Error> trapped = trap await failing("caught");
+  stdio.println("trap " + message(trapped));
+
+  // Tuples and channels travel through channels.
+  val Channel<(int, string)> pairs = Channel.new<(int, string)>(2);
+  val kept = try writech pairs, (1 + 1, "b");
+  writech pairs, (3, "c");
+  val (at, name) = (try readch pairs).unwrap();
+  val (last, end_name) = readch pairs;
+  stdio.println("pairs " + at.to_string() + name + " " + last.to_string() + end_name);
+  val Channel<Channel<int>> turn = Channel.new<Channel<int>>(1);
+  writech turn, box;
+  val Channel<int> same = readch turn;
+  stdio.println("channel " + (same == box).to_string() + " " + (same != box).to_string());
+
+  let mut List<string> names = ["a", "b"];
+  names[0] = "c";
+  names[1] = names[0] + names[1];
+  stdio.println("element " + names[0] + " " + names[1]);
+
+  put(box, 6);
+  box.close();
+  val Option<int> six = next_of(box);
+  val Option<int> gone = next_of(box);
+  stdio.println("closed " + (six == Some(6)).to_string() + " " + (gone == None).to_string());
+
+  // The elements of a list say what the type arguments are.
+  val int doubled = await first_result([1, 21], susp |int x| -> later(1, x * 2));
+  val string greeting = await first_result(["a", "b"], |string x| -> "hi " + x);
+  val int three = 3;
+  val int step = run_last([|| -> three, two]);
+  stdio.println("inferred " + doubled.to_string() + " " + greeting + " " + step.to_string());
+  return 42;
+}

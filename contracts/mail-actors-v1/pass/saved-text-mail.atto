@@ -1,0 +1,17 @@
+// A suspended receive can still read its String message, more than once and
+// after other messages were handled.
+define actor Echo receives String as
+  susp receive(ActorMail<String> mail): void {
+    val String first = mail.value;
+    await process.sleep_async(5);
+    if (first neq mail.value) { stdio.println("changed"); }
+    await process.sleep_async(5);
+    stdio.println(mail.value + "|" + first);
+    return;
+  }
+end
+pub fnc main(): int {
+  val echo = spawn Echo();
+  echo.send(""); echo.send("a"); echo.send("é😀"); echo.send("0123456789012345678901234567890123456789");
+  return 0;
+}
