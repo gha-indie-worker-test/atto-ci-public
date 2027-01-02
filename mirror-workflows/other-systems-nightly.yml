@@ -1,0 +1,166 @@
+# Runs the checks that need Windows, macOS or ARM, every night, on main.
+#
+# The combined check covers Linux only. These checks used to start on every commit,
+# where they waited behind hundreds of older runs and seldom started. They are called
+# from one run because GitHub limits how many runs can wait in a repository.
+#
+# To check a branch first, start one of them, or all, by hand:
+#   gh workflow run windows-native-aot.yml --ref BRANCH
+#   gh workflow run other-systems-nightly.yml --ref BRANCH
+name: Nightly checks for other systems
+
+on:
+  schedule:
+    - cron: '41 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: other-systems-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  actor-image:
+    uses: ./.github/workflows/actor-image.yml
+  actor-memory-native-aot:
+    uses: ./.github/workflows/actor-memory-native-aot.yml
+  actor-native-state-frames-exact-head:
+    uses: ./.github/workflows/actor-native-state-frames-exact-head.yml
+  actor-pipe-guest:
+    uses: ./.github/workflows/actor-pipe-guest.yml
+  actor-slab-heap-host:
+    uses: ./.github/workflows/actor-slab-heap-host.yml
+  async-interop-i01:
+    uses: ./.github/workflows/async-interop-i01.yml
+  async-source-slice:
+    uses: ./.github/workflows/async-source-slice.yml
+  atto-actor-nativeaot-gc:
+    uses: ./.github/workflows/atto-actor-nativeaot-gc.yml
+  atto-collection-factory-nativeaot:
+    uses: ./.github/workflows/atto-collection-factory-nativeaot.yml
+  atto-core-slice-iter-cmp-net:
+    uses: ./.github/workflows/atto-core-slice-iter-cmp-net.yml
+  atto-xo-checked-debit:
+    uses: ./.github/workflows/atto-xo-checked-debit.yml
+  canonical-core-native-aot:
+    uses: ./.github/workflows/canonical-core-native-aot.yml
+  desktop-atto-nativeaot:
+    uses: ./.github/workflows/desktop-atto-nativeaot.yml
+  event-sourced-actors:
+    uses: ./.github/workflows/event-sourced-actors.yml
+  fixed-array-option-nativeaot:
+    uses: ./.github/workflows/fixed-array-option-nativeaot.yml
+  frozen-task-integration:
+    uses: ./.github/workflows/frozen-task-integration.yml
+  guard-forward-port:
+    uses: ./.github/workflows/guard-forward-port.yml
+  guest-result-cil:
+    uses: ./.github/workflows/guest-result-cil.yml
+  option-i64-nativeaot:
+    uses: ./.github/workflows/option-i64-nativeaot.yml
+  root-task-forward-port:
+    uses: ./.github/workflows/root-task-forward-port.yml
+  root-task-lifecycle-managed:
+    uses: ./.github/workflows/root-task-lifecycle-managed.yml
+  safe-collection-source-admission:
+    uses: ./.github/workflows/safe-collection-source-admission.yml
+  select-native-aot:
+    uses: ./.github/workflows/select-native-aot.yml
+  shared-bool-nativeaot:
+    uses: ./.github/workflows/shared-bool-nativeaot.yml
+  shared-programs:
+    uses: ./.github/workflows/shared-programs.yml
+  signed-remainder-native-aot:
+    uses: ./.github/workflows/signed-remainder-native-aot.yml
+  source-modules-native-aot:
+    uses: ./.github/workflows/source-modules-native-aot.yml
+  spin-http-native-aot:
+    uses: ./.github/workflows/spin-http-native-aot.yml
+  strict-macos-native-aot:
+    uses: ./.github/workflows/strict-macos-native-aot.yml
+  supervisor-terminal-host:
+    uses: ./.github/workflows/supervisor-terminal-host.yml
+  task-inline-cil:
+    uses: ./.github/workflows/task-inline-cil.yml
+  windows-native-aot:
+    uses: ./.github/workflows/windows-native-aot.yml
+
+  # Every check runs every night, so the issue shows this night only.
+  report:
+    name: Report failed checks
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    needs:
+      - actor-image
+      - actor-memory-native-aot
+      - actor-native-state-frames-exact-head
+      - actor-pipe-guest
+      - actor-slab-heap-host
+      - async-interop-i01
+      - async-source-slice
+      - atto-actor-nativeaot-gc
+      - atto-collection-factory-nativeaot
+      - atto-core-slice-iter-cmp-net
+      - atto-xo-checked-debit
+      - canonical-core-native-aot
+      - desktop-atto-nativeaot
+      - event-sourced-actors
+      - fixed-array-option-nativeaot
+      - frozen-task-integration
+      - guard-forward-port
+      - guest-result-cil
+      - option-i64-nativeaot
+      - root-task-forward-port
+      - root-task-lifecycle-managed
+      - safe-collection-source-admission
+      - select-native-aot
+      - shared-bool-nativeaot
+      - shared-programs
+      - signed-remainder-native-aot
+      - source-modules-native-aot
+      - spin-http-native-aot
+      - strict-macos-native-aot
+      - supervisor-terminal-host
+      - task-inline-cil
+      - windows-native-aot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: Nightly checks for Windows, macOS and ARM are failing on main
+    steps:
+      - name: Update the issue
+        shell: bash
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '
+            .jobs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped")
+            | ([.steps[]? | select(.conclusion != "success" and .conclusion != "skipped") | .name][0]
+                // "no step was started") as $step
+            | "- [\(.name)](\(.html_url)): \($step)"' > failed.txt
+          issue="$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITLE\")][0].number // \"\"")"
+          if [ ! -s failed.txt ]; then
+            echo "All checks passed" >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "All checks passed in [the last nightly run]($RUN_URL)."
+            fi
+            exit
+          fi
+          {
+            echo "$(wc -l < failed.txt) jobs did not pass in [the last nightly run]($RUN_URL)."
+            echo "This text is replaced every night by \`other-systems-nightly.yml\`."
+            echo
+            cat failed.txt
+          } > issue.md
+          cat issue.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file issue.md
+          else
+            gh issue create --title "$TITLE" --body-file issue.md
+          fi

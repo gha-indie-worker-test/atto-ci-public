@@ -1,0 +1,31 @@
+// flags: --carriers 1
+// flags: --carriers 4
+// order: caught alone 1 | caught wait 2 | before 3 | finally | caught alone 4 | ended
+// says: actor Worker restarted after a failure
+// never: WRONG
+// Inside an actor the error of a `finally` is an ordinary error while no other
+// one is on its way. A second error is a panic: nothing catches it, no more
+// cleanup runs, and the actor restarts.
+fnc alone(int n): void { try { val int x = n; } finally { throw! new Error("alone " + to_string(n)); } }
+fnc both(): void { try { throw! new Error("first"); } finally { stdio.println("finally"); throw! new Error("second"); } }
+define serial actor Worker as
+  susp receive(ActorMail<int> mail): void {
+    val n = mail.value;
+    try {
+      if n == 2 do try { await process.sleep_async(1); } finally { throw! new Error("wait 2"); } fi
+      if n == 3 do stdio.println("before 3"); both(); fi
+      alone(n);
+    } catch (e) {
+      if n == 3 do stdio.println("WRONG caught"); fi
+      stdio.println("caught " + e.message);
+    } finally { if n == 3 do stdio.println("WRONG cleanup"); fi }
+  }
+end
+pub susp fnc main(): int {
+  val w = await spawn Worker();
+  w.send(1); w.send(2); w.send(3); w.send(4);
+  stop! w;
+  await w.get_done();
+  stdio.println("ended");
+  return 42;
+}

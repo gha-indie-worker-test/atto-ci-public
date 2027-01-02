@@ -1,0 +1,11 @@
+// exit: 42
+// The local lives across a wait before it is returned.
+define class P as pub val int v; end
+fnc make(int n): P { val p = new P(n); return p; }
+susp fnc later(int n): Result<P, Error> { val p = new P(n); await process.sleep_async(1); return Ok(p); }
+susp fnc pick(bool a): Option<P> { val p = new P(1); val q = new P(2); await process.sleep_async(1); return a ? Some(p) : Some(q); }
+pub susp fnc main(): int {
+  val r = await later(41); if r.is_err() { return 1; }
+  val a = await pick(false); if a.is_none() { return 2; }
+  val q = make(42); return q.v;
+}
