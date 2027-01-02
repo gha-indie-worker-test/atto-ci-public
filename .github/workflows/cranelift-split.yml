@@ -1,9 +1,9 @@
-name: "llvm: file programs"
+name: "llvm: front end copy"
 on:
   push:
-    branches: ["mirror/llvm-files-20270102"]
+    branches: ["mirror/llvm-frontend-20270102"]
 concurrency:
-  group: llvm-files
+  group: llvm-frontend
   cancel-in-progress: true
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: { repository: atto-lang/atto-source.llvm, ref: d5cb87d63e1d18a8a37e646f3fb30004e7dfaf4c, path: llvm, persist-credentials: false }
+        with: { repository: atto-lang/atto-source.llvm, ref: ef0bf37278b0fc5e97ad3e751ffa8d737e88749f, path: llvm, persist-credentials: false }
       - name: Build
         run: |
           set -euo pipefail
@@ -29,4 +29,24 @@ jobs:
           SANITIZE: ${{ matrix.sanitize }}
         run: |
           set -o pipefail
-          cd llvm && scripts/test-native-programs.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 enum-actors-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 susp-function-values-v1 lambda-variables-v1 if-forms-v1 files-v1 | grep -v '^ok'
+          cd llvm && scripts/test-native-programs.sh nominal-compiler/target/debug/atto-llvm "$RUNNER_TEMP/programs" tasks-v1 actor-pools-v1 actor-tasks-v1 waiting-hooks-v1 enum-actors-v1 option-state-v1 protocol-actors-v1 task-scope-v1 expect-v1 contracts-v1 taken-mail-v1 susp-function-values-v1 lambda-variables-v1 if-forms-v1 files-v1 env-v1 | grep -v '^ok'
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [nominal-compiler, frontend/nominal_shared]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { repository: atto-lang/atto-source.llvm, ref: ef0bf37278b0fc5e97ad3e751ffa8d737e88749f, path: llvm, persist-credentials: false }
+      - name: Tests
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libsqlite3-dev
+          cd llvm
+          cargo test --manifest-path ${{ matrix.part }}/Cargo.toml --no-fail-fast > "$RUNNER_TEMP/t.log" 2>&1 || status=$?
+          grep -E "^test .*FAILED|^error|panicked at" -A6 "$RUNNER_TEMP/t.log" | head -150 || true
+          grep "^test result" "$RUNNER_TEMP/t.log" | awk '{p+=$4;f+=$6;i+=$8} END{print "RESULT",p,"passed",f,"failed",i,"ignored"}'
+          exit "${status:-0}"
