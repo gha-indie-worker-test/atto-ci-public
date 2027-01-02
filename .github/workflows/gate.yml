@@ -1,0 +1,24 @@
+name: netfin 08c4646a
+on: {push: {branches: ["mirror/netfin-08c4646a"]}}
+permissions: {contents: read}
+env: {REPO: "atto-lang/atto-source.net", SHA: "08c4646a51a89d9912ebc02e8407744295889dec"}
+jobs:
+  programs:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm], part: [cleanup, actors, language, suite]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: {PART: "${{ matrix.part }}"}
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q . && git fetch -q --depth 1 https://github.com/atto-lang/atto-source.net.git 08c4646a51a89d9912ebc02e8407744295889dec && git checkout -q 08c4646a51a89d9912ebc02e8407744295889dec
+          v=$(jq -r .sdk.version global.json); curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --version "$v" --install-dir "$HOME/dn"; export DOTNET_ROOT=$HOME/dn PATH=$HOME/dn:$PATH
+          if [ "$PART" = suite ]; then dotnet run --project verification/Ores.Net.Tests -c Release; exit; fi
+          dotnet build compiler/Ores.Net.Compiler -c Release -v q --nologo -o "$RUNNER_TEMP/compiler"
+          dotnet build runtime/Ores.Net.Runtime.Http -c Release -v q --nologo -o "$RUNNER_TEMP/runtime"
+          run() { ci/test-shared-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" "$@"; }
+          case $PART in
+            cleanup) run cleanup-v1 task-scope-v1 return-owner-v1 ;;
+            actors) run actor-pools-v1 tasks-v1 actor-tasks-v1 threads-v1 enum-actors-v1 ;;
+            language) run enums-v1 if-forms-v1; ci/test-nominal-programs.sh "$RUNNER_TEMP/compiler" "$RUNNER_TEMP/runtime" ;;
+          esac
